@@ -1,0 +1,119 @@
+# Checks the customer release channel before anything is published there:
+# Actions -> "Release channel check" -> Run workflow.
+#
+# * UPDATE_SIGNING_KEY (secret) is the private half of the update signing key
+#   whose public half is built into NGCorion (EXPECTED_PUBLIC_KEY below), and
+#   it signs and verifies.
+# * git.ngcorion.com (Gitea) can be reached from GitHub, the release repository
+#   is public, and GITEA_RELEASE_TOKEN (secret) may write releases and packages
+#   there.
+# * A large file (150 MB, above the usual CDN/WAF limit of 100 MB) uploads as a
+#   generic package; it is deleted again.
+#
+# Nothing secret is printed: the key never leaves the runner's temporary
+# directory and the token only goes to git.ngcorion.com.
+name: Release channel check
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload_test:
+        description: "Also upload (and delete) a 150 MB test file"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  GITEA: https://git.ngcorion.com
+  RELEASE_REPO: falizadeh/ngcorion-releases
+  EXPECTED_PUBLIC_KEY: MCowBQYDK2VwAyEAue4nm4pOxCLUWTlhEYP2btF9qLuSBekXAo37Urf5Ucs=
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: The signing key is the one NGCorion trusts, and signs
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          set -eu
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then echo "::error::The secret UPDATE_SIGNING_KEY is not set."; exit 1; fi
+          umask 077
+          key="$RUNNER_TEMP/k.pem"
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
+          trap 'rm -f "$key"' EXIT
+          if ! openssl pkey -in "$key" -noout 2>/dev/null; then
+            echo "::error::UPDATE_SIGNING_KEY is not a private key in PEM form (paste the whole file, BEGIN and END lines included)."; exit 1
+          fi
+          pub=$(openssl pkey -in "$key" -pubout | grep -v -- '-----')
+          if [ "$pub" != "$EXPECTED_PUBLIC_KEY" ]; then
+            echo "::error::UPDATE_SIGNING_KEY does not match the public key NGCorion trusts."; exit 1
+          fi
+          printf 'NGCorion update test\n' > "$RUNNER_TEMP/msg"
+          openssl pkey -in "$key" -pubout > "$RUNNER_TEMP/pub.pem"
+          openssl pkeyutl -sign -inkey "$key" -rawin -in "$RUNNER_TEMP/msg" -out "$RUNNER_TEMP/sig"
+          openssl pkeyutl -verify -pubin -inkey "$RUNNER_TEMP/pub.pem" -rawin -in "$RUNNER_TEMP/msg" -sigfile "$RUNNER_TEMP/sig"
+          echo "OK: Ed25519 key, matches the public key built into NGCorion, signs and verifies."
+
+      - name: git.ngcorion.com can be reached, its certificate
+        run: |
+          set -u
+          if curl -sS -o /dev/null -m 30 "$GITEA/api/v1/version"; then
+            echo "OK: the certificate verifies."
+            echo "TLS=" >> "$GITHUB_ENV"
+          else
+            rc=$?
+            if curl -sS -k -o /dev/null -m 30 "$GITEA/api/v1/version"; then
+              echo "::warning::git.ngcorion.com answers, but its certificate does not verify (curl $rc; an incomplete chain, as lic.ngcorion.com). The checks below skip certificate verification."
+              echo "TLS=-k" >> "$GITHUB_ENV"
+            else
+              echo "::error::git.ngcorion.com cannot be reached from GitHub (curl $rc). Releases cannot be published to it from GitHub Actions."; exit 1
+            fi
+          fi
+          echo "Gitea version: $(curl -sS -k -m 30 "$GITEA/api/v1/version")"
+
+      - name: The release repository is public
+        run: |
+          set -eu
+          code=$(curl -sS $TLS -m 30 -o repo.json -w '%{http_code}' "$GITEA/api/v1/repos/$RELEASE_REPO")
+          if [ "$code" != 200 ]; then echo "::error::Without signing in, $RELEASE_REPO answers HTTP $code: it must exist and be public."; exit 1; fi
+          python3 -c 'import json; r = json.load(open("repo.json")); print("OK:", r["full_name"], "private:", r["private"], "empty:", r["empty"]); assert not r["private"]'
+
+      - name: The token may write releases and packages there
+        env:
+          TOKEN: ${{ secrets.GITEA_RELEASE_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "$TOKEN" ]; then echo "::error::The secret GITEA_RELEASE_TOKEN is not set."; exit 1; fi
+          code=$(curl -sS $TLS -m 30 -o me.json -w '%{http_code}' -H "Authorization: token $TOKEN" "$GITEA/api/v1/user")
+          if [ "$code" != 200 ]; then echo "::error::GITEA_RELEASE_TOKEN is refused (HTTP $code)."; exit 1; fi
+          python3 -c 'import json; print("OK: the token is the user", json.load(open("me.json"))["login"])'
+          curl -sS $TLS -m 30 -o repo.json -H "Authorization: token $TOKEN" "$GITEA/api/v1/repos/$RELEASE_REPO"
+          python3 -c 'import json; p = json.load(open("repo.json")).get("permissions") or {}; print("permissions:", p); assert p.get("push"), "the token user cannot write to the release repository"'
+          code=$(curl -sS $TLS -m 30 -o rel.json -w '%{http_code}' -H "Authorization: token $TOKEN" "$GITEA/api/v1/repos/$RELEASE_REPO/releases?limit=1")
+          if [ "$code" != 200 ]; then echo "::error::Listing the releases with the token answers HTTP $code (the token needs repository: Read and Write)."; exit 1; fi
+          echo "OK: releases readable with the token."
+
+      - name: A 150 MB file uploads as a generic package (and is deleted)
+        if: inputs.upload_test
+        env:
+          TOKEN: ${{ secrets.GITEA_RELEASE_TOKEN }}
+        run: |
+          set -eu
+          owner=${RELEASE_REPO%%/*}
+          head -c 157286400 /dev/urandom > big.bin
+          url="$GITEA/api/packages/$owner/generic/ngcorion-channel-check/0.0.$GITHUB_RUN_ID/big.bin"
+          start=$(date +%s)
+          code=$(curl -sS $TLS -m 900 -o up.txt -w '%{http_code}' -H "Authorization: token $TOKEN" --upload-file big.bin "$url" || echo "000")
+          echo "upload: HTTP $code in $(( $(date +%s) - start )) s"; head -c 400 up.txt || true; echo
+          curl -sS $TLS -m 60 -o /dev/null -X DELETE -H "Authorization: token $TOKEN" \
+            "$GITEA/api/packages/$owner/generic/ngcorion-channel-check/0.0.$GITHUB_RUN_ID" || true
+          case "$code" in
+            201) echo "OK: 150 MB uploaded (and deleted).";;
+            413) echo "::error::413 Request Entity Too Large: a size limit in front of Gitea (WAF/CDN/reverse proxy) or in Gitea refuses 150 MB."; exit 1;;
+            401|403) echo "::error::HTTP $code: the token needs package: Read and Write."; exit 1;;
+            *) echo "::error::The upload failed (HTTP $code)."; exit 1;;
+          esac
