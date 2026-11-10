@@ -1,8 +1,9 @@
 """The Persian documents as PDF, for the evaluation file (AFTA) and the release.
 
 Each Markdown document under DOCS becomes a right-to-left A4 PDF in the Vazirmatn font: a cover
-(product, title, document id, product version, date), a linked table of contents, the text, and
-page numbers. Links between the documents point to the other PDFs. The Markdown stays the source;
+(the NGCorion logo and symbol, product, title, document id, product version, date), a linked table
+of contents, the text, the logo at the top and page numbers at the bottom of every page. The logo
+and symbol are docs/assets/ngcorion-logo.png, ngcorion-logo-small.png and ngcorion-symbol.jpg. Links between the documents point to the other PDFs. The Markdown stays the source;
 nothing here is edited by hand.
 
     pip install markdown==3.5.2 playwright==1.63.0 pypdf==5.4.0 && python -m playwright install chromium
@@ -30,6 +31,16 @@ import markdown
 
 ROOT = Path(__file__).resolve().parent.parent
 PRODUCT = "NGCorion"
+ASSETS = ROOT / "docs/assets"
+BRAND = "#0130a6"        # the blue of the logo
+INK = "#0b2470"          # headings: the same blue, darker for text
+
+
+def data_uri(name: str) -> str:
+    """An image of docs/assets inlined, so the page needs nothing from outside."""
+    f = ASSETS / name
+    kind = "png" if f.suffix == ".png" else "jpeg"
+    return f"data:image/{kind};base64," + base64.b64encode(f.read_bytes()).decode()
 FONT_PACKAGE = "@fontsource/vazirmatn@5.3.0"  # the version front/package.json uses
 
 # source, PDF name, document id (NGC-INT-*: introduction and training, the rest: the evaluation file).
@@ -90,13 +101,13 @@ CSS = """
 html { direction: rtl; }
 body { font-family: Vazirmatn, Tahoma, sans-serif; font-size: 10.5pt; line-height: 1.85; color: #1f2933;
        text-align: justify; text-justify: inter-word; }
-h1, h2, h3, h4 { color: #12355b; line-height: 1.5; text-align: right; break-after: avoid; }
-h2 { font-size: 15pt; margin: 22pt 0 8pt; padding-bottom: 4pt; border-bottom: 1.5pt solid #12355b; break-before: page; }
+h1, h2, h3, h4 { color: {INK}; line-height: 1.5; text-align: right; break-after: avoid; }
+h2 { font-size: 15pt; margin: 22pt 0 8pt; padding-bottom: 4pt; border-bottom: 1.5pt solid {INK}; break-before: page; }
 h3 { font-size: 12.5pt; margin: 16pt 0 6pt; }
 h4 { font-size: 11pt; margin: 12pt 0 4pt; }
 p, li { orphans: 3; widows: 3; }
 ul, ol { padding-inline-start: 18pt; }
-a { color: #12355b; text-decoration: none; }
+a { color: {INK}; text-decoration: none; }
 code { font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 8.8pt; direction: ltr; unicode-bidi: isolate;
        background: #f1f4f8; padding: 0 3pt; border-radius: 2pt; }
 pre { direction: ltr; text-align: left; background: #f1f4f8; border: 0.6pt solid #d5dde8; border-radius: 3pt;
@@ -105,13 +116,15 @@ pre code { background: none; padding: 0; font-size: 8.5pt; }
 table { width: 100%; border-collapse: collapse; margin: 8pt 0; font-size: 9.5pt; break-inside: auto; }
 tr { break-inside: avoid; }
 th, td { border: 0.6pt solid #c9d3df; padding: 4pt 6pt; text-align: right; vertical-align: top; }
-th { background: #e8eef5; color: #12355b; }
-blockquote { margin: 8pt 0; padding: 6pt 10pt; border-inline-start: 3pt solid #12355b; background: #f5f8fb; }
+th { background: #e8eef5; color: {INK}; }
+blockquote { margin: 8pt 0; padding: 6pt 10pt; border-inline-start: 3pt solid {INK}; background: #f5f8fb; }
 hr { border: none; border-top: 0.6pt solid #d5dde8; margin: 14pt 0; }
 
 .cover { height: 247mm; display: flex; flex-direction: column; justify-content: space-between; break-after: page; }
-.cover .brand { font-size: 13pt; font-weight: 700; color: #12355b; letter-spacing: 0.04em; direction: ltr; text-align: right; }
-.cover .band { border-top: 4pt solid #12355b; padding-top: 18pt; }
+.cover .brand { display: flex; justify-content: space-between; align-items: center; }
+.cover .brand .logo { height: 26mm; }
+.cover .brand .symbol { height: 36mm; width: 36mm; border-radius: 7mm; box-shadow: 0 2mm 6mm rgba(1, 48, 166, .25); }
+.cover .band { border-top: 4pt solid {BRAND}; padding-top: 18pt; }
 .cover h1 { font-size: 24pt; margin: 0 0 10pt; border: none; }
 .cover .kind { font-size: 12pt; color: #52606d; }
 .cover table { width: auto; min-width: 60%; font-size: 10pt; }
@@ -124,6 +137,16 @@ nav.toc ul ul { padding-inline-start: 14pt; }
 nav.toc li { margin: 2pt 0; }
 nav.toc > ul > li { font-weight: 700; margin-top: 6pt; }
 nav.toc ul ul li { font-weight: 400; }
+""".replace("{INK}", INK).replace("{BRAND}", BRAND)
+
+# the logo at the top of every page (Chromium draws the header in its own small page: inline image,
+# explicit sizes)
+HEADER = """
+<div style="width:100%;padding:0 16mm;display:flex;justify-content:space-between;align-items:center;
+            direction:rtl;font-family:Vazirmatn,Tahoma,sans-serif;font-size:7pt;color:#7b8794;">
+  <img src="{logo}" style="height:6.5mm;width:auto;">
+  <span>{kind}</span>
+</div>
 """
 
 FOOTER = """
@@ -156,7 +179,10 @@ def render(source: Path, pdf_names: dict[str, str], doc_id: str, version: str, f
 
     cover = f"""
 <section class="cover">
-  <div class="brand">{PRODUCT}</div>
+  <div class="brand">
+    <img class="logo" src="{data_uri('ngcorion-logo.png')}" alt="{PRODUCT}">
+    <img class="symbol" src="{data_uri('ngcorion-symbol.jpg')}" alt="">
+  </div>
   <div class="band">
     <h1>{html.escape(title)}</h1>
     <div class="kind">{html.escape(kind_of(doc_id))}</div>
@@ -242,9 +268,9 @@ def main() -> int:
             # outline: the headings become PDF bookmarks; tagged: a structured (accessible) PDF
             page.pdf(path=str(out / pdf), format="A4", print_background=True, display_header_footer=True,
                      outline=True, tagged=True,
-                     header_template="<span></span>",
+                     header_template=HEADER.format(logo=data_uri("ngcorion-logo-small.png"), kind=html.escape(kind_of(doc_id))),
                      footer_template=FOOTER.format(title=html.escape(title), doc_id=doc_id, version=html.escape(version)),
-                     margin={"top": "18mm", "bottom": "18mm", "left": "16mm", "right": "16mm"})
+                     margin={"top": "20mm", "bottom": "18mm", "left": "16mm", "right": "16mm"})
             headings = page.evaluate("""() => [...document.querySelectorAll(
                 'h1, h2, h3, h4, h5, h6')].map((h) => h.textContent.trim().replace(/\\s+/g, ' '))""")
             fix_outline(out / pdf, headings)
