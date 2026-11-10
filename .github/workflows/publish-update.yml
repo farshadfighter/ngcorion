@@ -1,0 +1,186 @@
+# Publishes a release's signed update package to the customers' release server:
+# Actions -> "Publish update to customers" -> Run workflow, with the version.
+#
+# Takes ngcorion-X.Y.Z.ngcupd and its manifest files from the PUBLISHED GitHub
+# release vX.Y.Z (publish the draft once the images are tried), checks the
+# signature with the key built into that version, and makes the release vX.Y.Z
+# in the public Gitea repository falizadeh/ngcorion-releases on git.ngcorion.com:
+# appliances that check online find it there, and offline customers download
+# the package from its release page.
+#
+# Nothing is ever deleted there: running it again for the same version uploads
+# only the files the release does not have yet. git.ngcorion.com's certificate
+# is not verified (its chain is incomplete, as lic.ngcorion.com's: product
+# decision); the package is signed, and appliances verify the signature.
+name: Publish update to customers
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish (X.Y.Z; the GitHub release vX.Y.Z must be published)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-update
+  cancel-in-progress: false
+
+env:
+  GITEA: https://git.ngcorion.com
+  RELEASE_REPO: falizadeh/ngcorion-releases
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Version
+        id: v
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::'$VERSION' is not a version number X.Y.Z."; exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: v${{ steps.v.outputs.version }}
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: The package from the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.v.outputs.version }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          set -eu
+          if ! gh release view "$TAG" --json isDraft -q .isDraft > draft.txt 2>/dev/null; then
+            echo "::error::There is no published GitHub release $TAG. Try the draft's images, publish it, then run this again."; exit 1
+          fi
+          if [ "$(cat draft.txt)" != false ]; then
+            echo "::error::The GitHub release $TAG is still a draft. Try its images, publish it, then run this again."; exit 1
+          fi
+          mkdir -p pub
+          gh release download "$TAG" --dir pub \
+            -p "ngcorion-$VERSION.ngcupd" -p "ngcorion-$VERSION.manifest.json" -p "ngcorion-$VERSION.manifest.sig" -p SHA256SUMS
+          ls -l pub
+          for f in "ngcorion-$VERSION.ngcupd" "ngcorion-$VERSION.manifest.json" "ngcorion-$VERSION.manifest.sig"; do
+            [ -s "pub/$f" ] || { echo "::error::The release $TAG has no $f (was UPDATE_SIGNING_KEY set when it was built?)."; exit 1; }
+          done
+          (cd pub && grep " ngcorion-$VERSION.ngcupd\$" SHA256SUMS | sha256sum -c -)
+
+      - name: The signature verifies with the key built into NGCorion
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          uv run --no-project --with cryptography==50.0.2 python - <<'EOF'
+          import json, os, sys
+          sys.path.insert(0, os.getcwd())
+          from pathlib import Path
+          from app.modules.software_update import package as P
+          v = os.environ["VERSION"]
+          m = P.verify_package(Path(f"pub/ngcorion-{v}.ngcupd"))
+          side = P.verify_manifest(Path(f"pub/ngcorion-{v}.manifest.json").read_bytes(),
+                                   Path(f"pub/ngcorion-{v}.manifest.sig").read_bytes())
+          assert m == side, "the manifest files do not belong to the package"
+          assert m["version"] == v, f"the package is version {m['version']}, not {v}"
+          Path("notes.md").write_text(m.get("notes") or "", encoding="utf-8")
+          Path("min_from.txt").write_text(m["min_from"], encoding="utf-8")
+          print(f"OK: {v}, installs over {m['min_from']} or later, key {m['key_id']}")
+          EOF
+
+      - name: Release on git.ngcorion.com
+        id: rel
+        env:
+          TOKEN: ${{ secrets.GITEA_RELEASE_TOKEN }}
+          VERSION: ${{ steps.v.outputs.version }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          set -eu
+          if [ -z "$TOKEN" ]; then echo "::error::The secret GITEA_RELEASE_TOKEN is not set."; exit 1; fi
+          api="$GITEA/api/v1/repos/$RELEASE_REPO"
+          auth="Authorization: token $TOKEN"
+          # A release needs a branch for its tag: an empty repository gets a README first.
+          curl -sS -k -m 60 --fail-with-body -H "$auth" "$api" -o repo.json
+          if python3 -c 'import json, sys; sys.exit(0 if json.load(open("repo.json"))["empty"] else 1)'; then
+            readme=$(printf '# NGCorion releases\n\nSigned software updates of NGCorion (.ngcupd). Install one under\nAdministration > Backup and software update > Software update.\n' | base64 -w0)
+            curl -sS -k -m 60 --fail-with-body -H "$auth" -H "Content-Type: application/json" -X POST \
+              -d "{\"content\": \"$readme\", \"message\": \"Release repository\", \"branch\": \"main\", \"new_branch\": \"main\"}" \
+              "$api/contents/README.md" -o /dev/null
+            echo "The empty repository got a README (branch main)."
+          fi
+          code=$(curl -sS -k -m 60 -H "$auth" -o rel.json -w '%{http_code}' "$api/releases/tags/$TAG")
+          if [ "$code" = 200 ]; then
+            echo "Release $TAG exists on git.ngcorion.com: adding the files it lacks."
+          elif [ "$code" = 404 ]; then
+            python3 - <<'EOF' > body.json
+          import json, os
+          v = os.environ["VERSION"]
+          notes = open("notes.md", encoding="utf-8").read().strip()
+          sums = [l for l in open("pub/SHA256SUMS") if l.rstrip().endswith((f"ngcorion-{v}.ngcupd", ".manifest.json", ".manifest.sig"))]
+          low = open("min_from.txt", encoding="utf-8").read().strip()
+          body = (f"NGCorion {v}: software update of an installed appliance; it installs over {low} or later.\n\n"
+                  "Online appliances find it by themselves (Administration > Backup and software update > "
+                  f"Software update). Without internet: download `ngcorion-{v}.ngcupd` here and upload it on that page; "
+                  "it is verified against NGCorion's signature before it can be installed.\n\n"
+                  f"## Changes\n\n{notes}\n\n## SHA-256\n\n```\n{''.join(sums)}```\n")
+          print(json.dumps({"tag_name": os.environ["TAG"], "target_commitish": "main", "name": f"NGCorion {v}",
+                            "body": body, "draft": False, "prerelease": False}))
+          EOF
+            curl -sS -k -m 60 --fail-with-body -H "$auth" -H "Content-Type: application/json" -X POST \
+              -d @body.json "$api/releases" -o rel.json
+            echo "Release $TAG made on git.ngcorion.com."
+          else
+            echo "::error::Asking git.ngcorion.com for the release $TAG answered HTTP $code."; cat rel.json || true; exit 1
+          fi
+          python3 -c 'import json; r = json.load(open("rel.json")); print("id=%s" % r["id"]); print("url=%s" % r["html_url"])' >> "$GITHUB_OUTPUT"
+          python3 -c 'import json; print("\n".join(a["name"] for a in json.load(open("rel.json")).get("assets") or []))' > have.txt
+
+      - name: Upload the files
+        env:
+          TOKEN: ${{ secrets.GITEA_RELEASE_TOKEN }}
+          VERSION: ${{ steps.v.outputs.version }}
+          ID: ${{ steps.rel.outputs.id }}
+        run: |
+          set -eu
+          api="$GITEA/api/v1/repos/$RELEASE_REPO/releases/$ID/assets"
+          # The manifest files last: an appliance lists a release once they are there.
+          for f in "ngcorion-$VERSION.ngcupd" "ngcorion-$VERSION.manifest.sig" "ngcorion-$VERSION.manifest.json"; do
+            if grep -qx "$f" have.txt; then echo "$f: already there"; continue; fi
+            start=$(date +%s)
+            code=$(curl -sS -k -m 10800 -o up.json -w '%{http_code}' -H "Authorization: token $TOKEN" \
+              -F "attachment=@pub/$f" "$api?name=$f" || echo 000)
+            echo "$f: HTTP $code in $(( $(date +%s) - start )) s"
+            if [ "$code" != 201 ]; then
+              head -c 600 up.json || true; echo
+              echo "::error::Uploading $f failed (HTTP $code). Run the workflow again: it adds only what is missing."; exit 1
+            fi
+          done
+
+      - name: Check as an appliance would
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          URL: ${{ steps.rel.outputs.url }}
+        run: |
+          set -eu
+          curl -sS -k -m 60 --fail "$GITEA/api/v1/repos/$RELEASE_REPO/releases?limit=20" -o list.json
+          python3 - <<'EOF'
+          import json, os
+          v = os.environ["VERSION"]
+          rel = next((r for r in json.load(open("list.json")) if r["tag_name"] == f"v{v}"), None)
+          assert rel, f"v{v} is not listed without signing in"
+          names = {a["name"] for a in rel["assets"]}
+          need = {f"ngcorion-{v}.ngcupd", f"ngcorion-{v}.manifest.json", f"ngcorion-{v}.manifest.sig"}
+          assert need <= names, f"missing: {need - names}"
+          print("OK: listed publicly with", ", ".join(sorted(need)))
+          EOF
+          echo "Published NGCorion $VERSION for customers: $URL" >> "$GITHUB_STEP_SUMMARY"
