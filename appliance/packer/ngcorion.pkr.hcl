@@ -1,5 +1,5 @@
 # NGCorion virtual appliance: one qcow2 disk image, from which build.sh makes
-# the OVA (VMware), the VHDX (Hyper-V) and keeps the qcow2 (KVM/Proxmox).
+# the OVA (VMware); the qcow2 itself is not shipped.
 #
 # Base: the Ubuntu 24.04 LTS cloud image. Any cloud image with cloud-init
 # works the same way (e.g. Debian 13 genericcloud): set base_image_url and

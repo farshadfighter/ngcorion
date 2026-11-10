@@ -1,12 +1,13 @@
 # NGCorion virtual appliance
 
-One build produces three images from the same disk:
+One build produces the image and the update package:
 
 | File | For |
 |---|---|
 | `ngcorion-<version>.ova` | VMware vSphere / ESXi 6.5 or later / Workstation 14 or later (hardware version 13: EFI, Secure Boot, pvscsi, vmxnet3) |
-| `ngcorion-<version>.vhdx` | Microsoft Hyper-V (Generation 2) |
-| `ngcorion-<version>.qcow2` | KVM, Proxmox, OpenStack |
+| `ngcorion-<version>.ngcupd` | The signed software update of installed appliances (2.4.0 and later) |
+
+Since 2.4.1 no VHDX or qcow2 is shipped; on Hyper-V or KVM, install with Docker Compose.
 
 The appliance is Ubuntu 24.04 LTS with Docker and the NGCorion containers
 already loaded: it needs no internet access to install or run.
@@ -47,7 +48,7 @@ What happens:
 5. `provision/30-harden.sh` locks the machine (below) and installs the
    finalizer, which Packer runs last: it removes the SSH server, cloud-init
    and the build account, clears the machine-id and logs, and powers off.
-6. `make-ova.sh` converts the disk into the OVA and the VHDX.
+6. `make-ova.sh` converts the disk into the OVA.
 7. With `UPDATE_SIGNING_KEY`: `scripts/make_update_package.py` makes
    `ngcorion-<version>.ngcupd` (the backend image and the allow-listed files of
    `/opt/ngcorion` and the system) and its signed manifest files.

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build the NGCorion virtual appliance: OVA (VMware), VHDX (Hyper-V) and
-# qcow2 (KVM / Proxmox), all from the current checkout.
+# Build the NGCorion virtual appliance as an OVA (VMware) and, with
+# UPDATE_SIGNING_KEY, its signed update package, all from the current checkout.
+# (Since 2.4.1 no VHDX or qcow2 is shipped: VMware is the supported platform.)
 #
 #   appliance/build.sh
 #
@@ -97,9 +98,8 @@ PACKER_ARGS=(
 packer build "${PACKER_ARGS[@]}" "$HERE/packer"
 
 QCOW2="$OUT/qemu/ngcorion-$VERSION.qcow2"
-echo "[appliance] Making the OVA and the VHDX..."
+echo "[appliance] Making the OVA..."
 "$HERE/make-ova.sh" "$QCOW2" "$VERSION" "$OUT"
-mv "$QCOW2" "$OUT/ngcorion-$VERSION.qcow2"
 rm -rf "$OUT/qemu" "$STAGE"
 
 (cd "$OUT" && sha256sum ngcorion-"$VERSION".* > SHA256SUMS)

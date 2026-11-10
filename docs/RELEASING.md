@@ -51,8 +51,8 @@ Tags are never moved or deleted once pushed; a fix gets a new number.
    git push origin vX.Y.Z
    ```
 4. The tag starts `.github/workflows/appliance.yml` (the Release tag workflow
-   starts it itself): it builds the OVA, VHDX and
-   qcow2 from that commit, the software bill of materials (CycloneDX, Python and
+   starts it itself): it builds the OVA and the signed
+   update package from that commit, the software bill of materials (CycloneDX, Python and
    web UI), the Persian documents as PDF (user and admin guides, security
    architecture, Security Target, product overview, training course;
    `scripts/docs_pdf.py`) and `SHA256SUMS`, and

@@ -1,6 +1,6 @@
 """
 NGCorion appliance: the first-boot wizard and the console menu of the virtual
-appliance (OVA / qcow2 / VHDX built by appliance/build.sh).
+appliance (the OVA built by appliance/build.sh).
 
 Runs on the appliance's own OS (Ubuntu 24.04 LTS, Python 3.12), standard
 library only. Nothing here is imported by the NGCorion application itself.

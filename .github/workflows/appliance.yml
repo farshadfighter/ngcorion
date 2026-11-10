@@ -1,5 +1,5 @@
-# Builds the NGCorion virtual appliance - OVA (VMware), VHDX (Hyper-V), qcow2
-# (KVM / Proxmox) - with appliance/build.sh and attaches it to a DRAFT GitHub
+# Builds the NGCorion virtual appliance - the OVA (VMware) and the signed update
+# package (.ngcupd) - with appliance/build.sh and attaches it to a DRAFT GitHub
 # Release. A draft is visible only to people with write access to the
 # repository; publish it by hand once the images have been tried.
 #
@@ -35,7 +35,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build OVA / VHDX / qcow2
+    name: Build OVA and update package
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
@@ -175,8 +175,6 @@ jobs:
             echo "| File | For |"
             echo "|---|---|"
             echo "| \`ngcorion-$VERSION.ova\` | VMware vSphere / ESXi / Workstation |"
-            echo "| \`ngcorion-$VERSION.vhdx\` | Microsoft Hyper-V (Generation 2) |"
-            echo "| \`ngcorion-$VERSION.qcow2\` | KVM / Proxmox |"
             if [ -f "appliance/output/$VERSION/ngcorion-$VERSION.ngcupd" ]; then
               echo "| \`ngcorion-$VERSION.ngcupd\` | Software update of an installed appliance (Administration > Backup and software update), signed; for customers: Actions > Publish update to customers |"
             fi
