@@ -56,3 +56,13 @@ describe("audit trail details in Persian", () => {
         expect(tbDetail("rows=3; filters=search=x")).toBe("rows=3; filters=search=x");
     });
 });
+
+describe("software update messages in Persian", () => {
+    it("reads the installer's result with version numbers whole", async () => {
+        const { n } = await import("./index");
+        expect(n("2.4.10")).toBe("۲٫۴٫۱۰");
+        expect(n("2.5")).toBe("۲٫۵");
+        expect(tb("Updated from 2.3.1 to 2.4.0.")).toBe("از ۲٫۳٫۱ به ۲٫۴٫۰ به‌روز شد.");
+        expect(tb("Not installed: The package file is no longer there.")).toBe("نصب نشد: فایل بسته دیگر وجود ندارد.");
+    });
+});

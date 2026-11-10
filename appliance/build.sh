@@ -16,6 +16,9 @@
 #                                            instead of building one
 #   PACKER_ACCELERATOR                       kvm (default) or tcg
 #   BASE_IMAGE_URL, BASE_IMAGE_CHECKSUM      another cloud image (e.g. Debian 13)
+#   UPDATE_SIGNING_KEY                       also make the signed update package (.ngcupd)
+#   UPDATE_MIN_FROM                          the oldest version it installs over (default 2.4.0)
+#   UPDATE_PACKAGE_PYTHON                    a python with `cryptography` (default python3)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -64,6 +67,19 @@ cp "$REPO/traefik/dynamic/tls.yml" "$B/traefik/dynamic/"
 cp -r "$HERE/ngcorion_appliance" "$B/appliance/"
 find "$B/appliance" -name __pycache__ -prune -exec rm -rf {} +
 echo "$VERSION" > "$B/VERSION"
+
+# The signed software update package (Administration > Backup and software update on an installed appliance):
+# the backend image and the files above. Only where the signing key is given (CI: the
+# UPDATE_SIGNING_KEY secret); it is read from the environment, never written to disk.
+if [ -n "${UPDATE_SIGNING_KEY:-}" ]; then
+    echo "[appliance] Making the signed update package..."
+    docker save "ngcorion/backend:$VERSION" | gzip -1 > "$OUT/update-images.tar.gz"
+    ${UPDATE_PACKAGE_PYTHON:-python3} "$REPO/scripts/make_update_package.py" \
+        --version "$VERSION" --min-from "${UPDATE_MIN_FROM:-2.4.0}" \
+        --images "$OUT/update-images.tar.gz" --image "ngcorion/backend:$VERSION" \
+        --bundle "$B" --rootfs "$HERE/rootfs" --out "$OUT"
+    rm -f "$OUT/update-images.tar.gz"
+fi
 
 echo "[appliance] Building the VM image (Packer)..."
 # Passed through the environment, not the command line, so it does not show

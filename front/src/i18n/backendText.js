@@ -16,6 +16,45 @@ const msg = (s) => s;
 
 // ── Sentences with values: "{name}" placeholders, matched as a whole ────────
 const TEMPLATES = [
+    // software updates (app/modules/software_update, appliance/ngcorion_appliance/update.py)
+    msg("Upload of {{original}} refused: {{e}}"),
+    msg("Uploaded {{original}}: version {{value}}, verifying"),
+    msg("Verifying {{name}}"),
+    msg("Install of {{package}} refused: {{e}}"),
+    msg("Install of version {{value}} ({{package}}) scheduled for {{value2}} UTC"),
+    msg("Install of version {{value}} ({{package}}) requested now"),
+    msg("Going back to version {{value}} requested"),
+    msg("Checked for new versions: {{value}}"),
+    msg("Downloading version {{version}} from the release server"),
+    msg("NGCorion {{version}} is available"),
+    msg("Installed: {{version}}. Install it under Administration > Backup and software update."),
+    msg("The release server answered with an error (HTTP {{status}})."),
+    msg("Installer error: {{error}}"),
+    msg("Unknown request '{{action}}' ignored."),
+    msg("'{{value}}' is not a version number (e.g. 2.4.1)"),
+    msg("'{{value}}' is not a version number"),
+    msg("The package's manifest describes {{name}} wrongly."),
+    msg("The package holds something its manifest does not list ({{name}})."),
+    msg("The package holds something its manifest does not describe ({{name}})."),
+    msg("{{name}} in the package has the wrong size; the file is damaged."),
+    msg("{{name}} in the package does not match its signed checksum; the file is damaged or was changed."),
+    msg("{{name}} does not match its signed checksum; the package is damaged."),
+    msg("The package is incomplete: {{missing}} missing."),
+    msg("The package would change something it may not ({{name}})."),
+    msg("Not enough free disk space ({{gb}} GB); enlarge the disk (console: Use the whole disk) and try again."),
+    msg("The installed version ({{version}}) is not known."),
+    msg("Version {{version}} is not newer than the installed {{current}}."),
+    msg("Version {{version}} needs {{min_from}} or later installed first."),
+    msg("Version {{version}} installs over {{min_from}} or later; install that version first (this is {{current}})."),
+    msg("The application reports version {{running}}, not {{version}}."),
+    msg("Updated from {{from}} to {{to}}."),
+    msg("Not installed: {{reason}}"),
+    msg("The update failed ({{error}}) and going back failed too ({{error2}}). Restore NGCorion from a backup."),
+    msg("The update failed and {{version}} runs again: {{error}}"),
+    msg("Going back to {{version}}: {{error}}"),
+    msg("Going back to {{version}}"),
+    msg("Going back failed: {{error}}"),
+    msg("Back to {{version}}."),
     // first: more specific than the generic "{{code}} from {{code2}}" further down (the first match wins)
     // configuration changes reported over syslog (app/modules/syslog/config_changes.py)
     msg("{{added_lines}} line(s) added and {{removed_lines}} removed; changed by {{user}} from {{address}} (reported over syslog)"),
@@ -1120,6 +1159,59 @@ msg("every asset");
 msg("nothing");
 msg("none");
 msg("no release");
+
+// software updates (app/modules/software_update, appliance/ngcorion_appliance/update.py)
+msg("Software update failed");
+msg("Software update failed, and going back failed too");
+msg("The release server git.ngcorion.com could not be reached; check this server's access to the internet (DNS, proxy, firewall).");
+msg("The release server's answer could not be read.");
+msg("Releases come only from git.ngcorion.com.");
+msg("The package is signed with a key NGCorion does not trust; it was not made by NGCorion.");
+msg("The package is signed with a key this appliance does not trust.");
+msg("The package's manifest is too large.");
+msg("The package's manifest is damaged.");
+msg("This is not an NGCorion update package.");
+msg("The package has a format this version cannot read; install the versions in between.");
+msg("The package's signature is not valid: it was changed after it was made, or it was not made by NGCorion.");
+msg("The package's signature is not valid; it was changed or not made by NGCorion.");
+msg("The package's manifest lists members an update cannot have.");
+msg("The package's manifest lists container images wrongly.");
+msg("The package lists container images but does not carry them.");
+msg("This is not an NGCorion update package (.ngcupd).");
+msg("The package's manifest or signature is damaged.");
+msg("This is not an NGCorion update package (.ngcupd), or it is incomplete.");
+msg("The package is incomplete or damaged.");
+msg("The package is damaged or incomplete.");
+msg("The package is incomplete.");
+msg("This is not an NGCorion update package this installer can read.");
+msg("The package file is no longer there.");
+msg("The new version did not become healthy in 25 minutes.");
+msg("The previous version did not become healthy again.");
+msg("There is no backup to go back to.");
+msg("There is no earlier version to go back to.");
+msg("The update was interrupted (the machine or the installer restarted during it).");
+msg("A request without a valid id was ignored.");
+msg("The scheduled update was cancelled.");
+msg("The request names no valid package.");
+msg("The package is about to be installed; cancel the schedule first.");
+msg("Check for new versions first; this version is not on the release server.");
+msg("A download is already running.");
+msg("Updates are installed by the appliance's installer; this installation runs on Docker - update it with docker compose (admin guide, section 11).");
+msg("The appliance's installer is not running (ngcorion-updater.service). Restart the appliance from its console and try again.");
+msg("A request is already waiting for the installer.");
+msg("The package has not been verified (or did not verify); verify it first.");
+msg("An update is already running or scheduled.");
+msg("Choose a time in the future.");
+msg("No update is scheduled.");
+msg("An update is running or scheduled.");
+msg("Updates need a valid license. Renew or activate the license first.");
+msg("The license is valid.");
+msg("The file is too large for an update package.");
+msg("The file is empty.");
+msg("Unknown package");
+msg("Scheduled update cancelled");
+msg("Automatic check for new versions on");
+msg("Automatic check for new versions off");
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

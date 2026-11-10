@@ -701,6 +701,38 @@ def _backup_stale(db: Session, params: Dict, now: datetime, since: datetime) -> 
 # System
 # ---------------------------------------------------------------------------
 
+def _update_available(db: Session, params: Dict, now: datetime, since: datetime) -> List[Problem]:
+    """A newer NGCorion version on the release server. Also runs the daily online check (when it is
+    on in Administration > Backup and software update), so online appliances learn about new versions by themselves."""
+    from app.modules.software_update import service
+    try:
+        result = service.maybe_check(db)
+    except Exception:
+        return []
+    versions = result.get("versions") or []
+    if not versions:
+        return []
+    newest = versions[0]
+    from app.core.config import settings as app_settings
+    return [Problem(key=f"update:{newest['version']}", title=f"NGCorion {newest['version']} is available",
+                    detail=f"Installed: {app_settings.VERSION}. Install it under Administration > Backup and software update.",
+                    source_label="NGCorion", link="/settings/software-update")]
+
+
+def _update_failed(db: Session, params: Dict, now: datetime, since: datetime) -> List[Problem]:
+    """The last software update did not install (the previous version runs again), or going back
+    failed too."""
+    from app.modules.software_update import service
+    last = (service.history() or [None])[0]
+    if not last or last.get("result") not in ("rolled_back", "rollback_failed", "failed") \
+            or last.get("action") != "install":
+        return []
+    title = ("Software update failed, and going back failed too" if last["result"] == "rollback_failed"
+             else "Software update failed")
+    return [Problem(key=f"update-failed:{last.get('id')}", title=title, detail=str(last.get("message") or "")[:300],
+                    source_label="NGCorion", link="/settings/software-update")]
+
+
 def _license_problem(db: Session, params: Dict, now: datetime, since: datetime) -> List[Problem]:
     from app.core.license_state import get_license_state
     state = get_license_state()
@@ -1059,6 +1091,12 @@ EVENTS: Dict[str, EventType] = {e.code: e for e in (
     EventType("backup.stale", "backup", "Device without a recent backup",
               "Devices with no backup for {days} days", "state", 3600, _backup_stale,
               params=[Param("days", "Days without backup", 30, "days", 1, 365)], repeat_minutes=1440),
+    EventType("system.update_available", "system", "New NGCorion version available",
+              "A newer version is on the release server (online appliances)", "state", 3600, _update_available,
+              severity="info", repeat_minutes=10080),
+    EventType("system.update_failed", "system", "Software update failed",
+              "The last software update did not install; the previous version runs", "state", 300,
+              _update_failed, severity="critical", channels=["email", "sms"]),
     EventType("system.license", "system", "License problem",
               "The license is not valid, or its server cannot be reached", "state", 300, _license_problem,
               severity="critical", channels=["email", "sms"], repeat_minutes=1440),

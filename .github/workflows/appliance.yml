@@ -106,10 +106,14 @@ jobs:
         if: env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != ''
         run: echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
 
-      - name: Build the appliance
-        run: appliance/build.sh
-
       - uses: astral-sh/setup-uv@v7
+
+      - name: Build the appliance
+        env:
+          # Also makes the signed software update package (scripts/make_update_package.py).
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_PACKAGE_PYTHON: uv run --no-project --with cryptography==50.0.2 python
+        run: appliance/build.sh
 
       - name: Software bill of materials (CycloneDX)
         # What the appliance's application is built from, for the customer's
@@ -173,6 +177,9 @@ jobs:
             echo "| \`ngcorion-$VERSION.ova\` | VMware vSphere / ESXi / Workstation |"
             echo "| \`ngcorion-$VERSION.vhdx\` | Microsoft Hyper-V (Generation 2) |"
             echo "| \`ngcorion-$VERSION.qcow2\` | KVM / Proxmox |"
+            if [ -f "appliance/output/$VERSION/ngcorion-$VERSION.ngcupd" ]; then
+              echo "| \`ngcorion-$VERSION.ngcupd\` | Software update of an installed appliance (Administration > Backup and software update), signed; for customers: Actions > Publish update to customers |"
+            fi
             echo
             echo "First start and console: \`appliance/README.md\`. Software bill of materials:"
             echo "\`ngcorion-$VERSION-sbom-python.cdx.json\` and \`ngcorion-$VERSION-sbom-frontend.cdx.json\` (CycloneDX)."

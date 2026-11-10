@@ -62,6 +62,27 @@ def _grow_disk(console, system):
     console.say("  " + system.grow_disk())
 
 
+def _update_status(console, system):
+    """What the update installer is doing and the last updates. Installing is done on the web
+    interface (Administration > Backup and software update), where packages are downloaded or uploaded."""
+    import json
+    status = json.loads(system.read("/var/lib/ngcorion-update/status.json") or "{}")
+    history = json.loads(system.read("/var/lib/ngcorion-update/history.json") or "[]")
+    console.say(f" Installed version: {system.version()}")
+    state = status.get("state") or "idle"
+    if state == "running":
+        console.say(f" Installing {status.get('version_to')}: step {status.get('step')} - {status.get('message') or ''}")
+    elif state == "scheduled":
+        console.say(f" Version {status.get('version_to')} is scheduled for {status.get('at')} (UTC)")
+    elif status.get("message"):
+        console.say(f" Last message: {status['message']}")
+    if status.get("rollback_to"):
+        console.say(f" The web interface can go back to {status['rollback_to']}.")
+    for h in history[:5]:
+        console.say(f"   {h.get('finished') or h.get('started')}  {h.get('from')} -> {h.get('to')}  {h.get('result')}")
+    console.say(" New versions are installed on the web interface: Administration > Backup and software update.")
+
+
 def _restart(console, system):
     if console.confirm("Restart NGCorion? Running audits are interrupted", default=False):
         system.restart_stack()
@@ -212,6 +233,7 @@ def menu_items(system: System, ssh: bool = False) -> List[Tuple[str, Callable]]:
         ("NTP servers", _ntp),
         ("Check the connection to the license server", _license_server),
         ("Use the whole disk (after enlarging it)", _grow_disk),
+        ("Software update status", _update_status),
         ("Restart NGCorion", _restart),
         ("Show the application log", _logs),
         ("Reset the web administrator's password", _reset_password),

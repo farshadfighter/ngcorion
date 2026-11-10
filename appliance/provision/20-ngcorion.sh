@@ -6,6 +6,9 @@
 set -eux
 
 install -d -m 0755 /opt/ngcorion /etc/ngcorion /var/lib/ngcorion-appliance
+# Software updates: the folder shared with the backend (UID 10001) and the installer's own (root).
+install -d -o 10001 -g 10001 -m 0750 /var/lib/ngcorion-update /var/lib/ngcorion-update/packages
+install -d -o root -g root -m 0700 /var/lib/ngcorion-updater
 cp -a /tmp/stage/bundle/. /opt/ngcorion/
 # The files of appliance/rootfs, owned by root. Not `cp -a`: it also gave the existing
 # directories (/etc, /etc/sudoers.d, /opt, /usr/local/sbin) the owner and mode of the uploaded
@@ -30,5 +33,5 @@ docker image ls
 
 python3 -m compileall -q /opt/ngcorion/appliance
 systemctl daemon-reload
-systemctl enable ngcorion-console.service ngcorion-growdisk.service
+systemctl enable ngcorion-console.service ngcorion-growdisk.service ngcorion-updater.service
 rm -rf /tmp/stage /tmp/rootfs

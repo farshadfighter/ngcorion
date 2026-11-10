@@ -4,6 +4,7 @@ Entry point on the appliance (ngcorion-console.service runs it on tty1).
     python3 -m ngcorion_appliance console
     python3 -m ngcorion_appliance growdisk    (ngcorion-growdisk.service, at every boot)
     python3 -m ngcorion_appliance ssh-console (the SSH session: sshd ForceCommand, via sudo)
+    python3 -m ngcorion_appliance updater     (ngcorion-updater.service: installs software updates)
 
 On a machine that is not configured yet it first looks for vCenter OVF
 properties and, when they are complete, configures itself unattended;
@@ -45,6 +46,10 @@ def main(argv=None) -> int:
             print(f"The disk could not be grown: {exc}", file=sys.stderr)
             return 1
         return 0
+    if command == "updater":
+        from .update import Updater
+        Updater().run_forever()
+        return 0
     if command == "ssh-console":
         # SSH_CONNECTION ("client port server port") is kept by sudo for this command only
         # (/etc/sudoers.d/ngcorion-ssh); it only labels the log lines.
@@ -52,7 +57,7 @@ def main(argv=None) -> int:
         console.run_ssh(wizard.Console(), System(), client)
         return 0
     if command != "console":
-        print("usage: python3 -m ngcorion_appliance console|growdisk|ssh-console", file=sys.stderr)
+        print("usage: python3 -m ngcorion_appliance console|growdisk|ssh-console|updater", file=sys.stderr)
         return 2
     con, system = wizard.Console(), System()
     if not system.configured():

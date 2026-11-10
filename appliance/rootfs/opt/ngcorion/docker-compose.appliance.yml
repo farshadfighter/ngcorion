@@ -6,5 +6,11 @@ services:
     pull_policy: never
   backend:
     pull_policy: never
+    # Software updates (Administration > Backup and software update): the web application puts packages and
+    # requests here; ngcorion-updater.service (root, on the host) verifies and installs them.
+    volumes:
+      - /var/lib/ngcorion-update:/var/lib/ngcorion/updates
+    environment:
+      NGCORION_APPLIANCE: "1"
   postgres:
     pull_policy: never

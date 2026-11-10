@@ -10,6 +10,7 @@ import { PassphraseModal } from "./PassphraseModal.jsx";
 import { RestoreWizard } from "./RestoreWizard.jsx";
 import { BackupDrawer } from "./BackupDrawer.jsx";
 import { DestChips, Health } from "./parts.jsx";
+import { MaintenanceTabs } from "../SoftwareUpdate/MaintenanceTabs.jsx";
 import {
     DEST_TYPE, KIND, PARTS, RESTORE_STEPS, TIER, WEEKDAYS, bytes, contentsText,
     destinationLabel, downloadBackup, errorText, weekday,
@@ -79,6 +80,7 @@ export function SystemBackup() {
                             onClick={() => setModal({ type: "now" })}>{t("Back up now")}</button>
                 </div>
             </div>
+            <MaintenanceTabs />
 
             {error && <div className="bkm-note bkm-note-error" role="alert">{error}</div>}
             {overview && <Banner o={overview} onSetup={() => setModal({ type: "passphrase" })} />}

@@ -1,0 +1,22 @@
+# Installs NGCorion software updates (Settings > Software update): takes the requests the web
+# application leaves in /var/lib/ngcorion-update, verifies each package with its own copy of the
+# signing keys, backs up, installs, checks, and goes back to the previous version if the new one
+# does not come up. After an update it exits and starts again with its new code.
+[Unit]
+Description=NGCorion software update installer
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+Environment=PYTHONPATH=/opt/ngcorion/appliance PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m ngcorion_appliance updater
+Restart=always
+RestartSec=5
+# An update can take a while (loading images, migrating the database); never stop it half-way
+# on a shutdown request.
+TimeoutStopSec=1800
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target

@@ -70,6 +70,7 @@ const GroupRunsPage = lazy(() => import("./components/AssetGroups/GroupRunsPage"
 const SoftwarePage = lazy(() => import("./components/Software/SoftwarePage").then((m) => ({ default: m.SoftwarePage })));
 const LifecyclePage = lazy(() => import("./components/Software/LifecyclePage").then((m) => ({ default: m.LifecyclePage })));
 const SystemBackup = lazy(() => import("./components/SystemBackup/SystemBackup").then((m) => ({ default: m.SystemBackup })));
+const SoftwareUpdate = lazy(() => import("./components/SoftwareUpdate/SoftwareUpdate").then((m) => ({ default: m.SoftwareUpdate })));
 const NocHostDetail = lazy(() => import("./components/NOC/NocHostDetail").then((m) => ({ default: m.NocHostDetail })));
 import {
     RequireAdmin,
@@ -443,6 +444,11 @@ function AppContent() {
                         <Route path="/settings/system-backup" element={
                             <RequireAdmin name={t("NGCorion backup")}>
                                 <SystemBackup />
+                            </RequireAdmin>
+                        } />
+                        <Route path="/settings/software-update" element={
+                            <RequireAdmin name={t("Software update")}>
+                                <SoftwareUpdate />
                             </RequireAdmin>
                         } />
                         <Route path="/settings/license" element={

@@ -167,6 +167,7 @@ export const DashboardLayout = () => {
         "audit-trail":         t("Logs and audit trail"),
         "system-configuration": t("System Configuration"),
         "system-backup":       t("NGCorion system backup"),
+        "software-update":     t("Software update"),
         "notifications":       t("Alert and notification rules"),
         "alerts":              t("Alerts"),
         "licence":             t("License Management"),
