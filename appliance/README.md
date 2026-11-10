@@ -7,7 +7,7 @@ One build produces the image and the update package:
 | `ngcorion-<version>.ova` | VMware vSphere / ESXi 6.5 or later / Workstation 14 or later (hardware version 13: EFI, Secure Boot, pvscsi, vmxnet3) |
 | `ngcorion-<version>.ngcupd` | The signed software update of installed appliances (2.4.0 and later) |
 
-Since 2.4.1 no VHDX or qcow2 is shipped; on Hyper-V or KVM, install with Docker Compose.
+Since 2.5.0 no VHDX or qcow2 is shipped; on Hyper-V or KVM, install with Docker Compose.
 
 The appliance is Ubuntu 24.04 LTS with Docker and the NGCorion containers
 already loaded: it needs no internet access to install or run.

@@ -25,8 +25,9 @@ this file describes what is not (yet).
 | I14 | From testing: the appliance disk does not grow when the virtual disk is enlarged | done (2.3.0) |
 | I15 | From testing: SSH to the appliance, limited to the console menu | done (2.3.0) |
 | I16 | Updates for the appliance: a signed update package, from the release repository on git.ngcorion.com (Gitea) or uploaded offline | done (2.4.0) |
-| I17 | Outbound proxy set in the web interface (CVE/EOL feeds, license server, software updates); releases ship only the OVA | done (2.4.1) |
-| I18 | Full review before 2.4.1: OWASP WSTG, secure coding, pentest, every menu, annotations and tags | done (2.4.1; docs/SECURITY_REMEDIATION_CHECKLIST.md phase 5) |
+| I17 | Outbound proxy set in the web interface (CVE/EOL feeds, license server, software updates); releases ship only the OVA | done (2.5.0) |
+| I18 | Full review before 2.5.0: OWASP WSTG, secure coding, pentest, every menu, annotations and tags | done (2.5.0; docs/SECURITY_REMEDIATION_CHECKLIST.md phase 5) |
+| I19 | Topology: the network as discovered over LLDP/CDP next to the drawn map, the differences with one-button fixes, location boxes, auto-arrange, export (SVG, PNG, draw.io) | done (2.5.0) |
 
 Bugs reported from testing on the customer test server go before everything else here.
 
@@ -71,7 +72,11 @@ too) was added on request before the bug list. Next: the bugs reported from test
   new image once); going back is one step (to the version before the last update) and loses what was
   recorded since; the release server's certificate is not checked (signatures are); a package carries
   the backend image only (PostgreSQL and Traefik change with a new image); the online path is first
-  usable with 2.4.1 (a 2.4.0 package is not newer than 2.4.0).
+  usable with 2.5.0 (a 2.4.0 package is not newer than 2.4.0).
+- Topology compare: only devices read over SNMP that run LLDP or CDP report links; a server that sends
+  no LLDP, or a device without an SNMP credential, leaves its drawn links "cannot be checked". Two
+  links between the same two devices are told apart by their ports. "Discovered" arranges itself and
+  does not keep places dragged there. A PNG export of a very large map is scaled down to 16,000 pixels.
 - API keys: a key sees what a user with the same permissions sees, including ownership rules (a
   non-administrator sees only the audit sessions it started); reads made with a key are not written to the
   audit trail one by one (its last use and address are kept on the key); behind a reverse proxy the
@@ -83,7 +88,7 @@ too) was added on request before the bug list. Next: the bugs reported from test
 - Delete the "NGCorion 2.0.0 appliance" draft release (deleting releases is not allowed from the
   development session).
 - 2.4.0: deploy the new image (the last one), then test the software update page: upload a package,
-  install now and at a set time, go back; with 2.4.1, the online check and download.
+  install now and at a set time, go back; with 2.5.0, the online check and download.
 - Publish each tested release to customers: Actions > "Publish update to customers".
 - After testing: publish a release. The 2.1.0 draft predates items 6, 7 and 8; a 2.2.0 tagged from the
   tested `main` is the better candidate.
@@ -92,7 +97,9 @@ too) was added on request before the bug list. Next: the bugs reported from test
 
 | Item | Commit |
 |---|---|
-| Version 2.4.1 | (this commit) |
+| Version 2.5.0 | (this commit) |
+| Topology: your map, discovered and compared; boxes, auto-arrange, export | (this commit) |
+| Version 2.4.1 (not tagged; part of 2.5.0) | 8ca0362 |
 | Security review 2.4.1: fixes | 63b107d |
 | Outbound proxy for the feeds, the license server and software updates | 757db96 |
 | Releases ship only the OVA | 0ba5e2b |

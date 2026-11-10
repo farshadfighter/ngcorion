@@ -10,7 +10,7 @@ directly.
 session(use) gives the requests.Session such a caller uses:
 
 * no proxy set in the interface: requests' usual behaviour, so HTTPS_PROXY / NO_PROXY in the
-  environment (.env of a Docker installation) still apply, as before 2.4.1;
+  environment (.env of a Docker installation) still apply, as before 2.5.0;
 * a proxy set and this use ticked: that proxy (with its credentials and exceptions), and the
   environment is ignored;
 * a proxy set and this use not ticked: a direct connection.

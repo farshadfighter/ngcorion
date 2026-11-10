@@ -1,8 +1,35 @@
 # Changelog
 
-## 2.4.1 — 2026-11-10
+## 2.5.0 — 2026-11-10
+
+2.4.1 was not released on its own; its changes (outbound proxy, OVA only, the security review) are
+part of this version.
 
 ### New
+
+- Topology > Map in three views. "Your map" is the network as you draw it (Architecture
+  Validation checks this one). "Discovered" is only what the devices themselves report over
+  LLDP and CDP, arranged in layers by itself (the outside world and firewalls on top) with the
+  port written at both ends of each link; nobody draws it. "Compare" lays both on top of each
+  other: green where they agree, red where the ports differ, orange where a link is only on
+  your map, blue where only the devices report it, grey for a device not in the asset list.
+  Every difference is listed with why and one button to settle it: add to my map, correct the
+  ports, remove from my map, add as asset, give the device an SNMP credential, or ignore it
+  (it stays listed under Ignored and can be listed again). A summary counts what matches and
+  what differs; "Discovery coverage" shows which devices report their neighbours and why the
+  others do not (not read yet, could not be read, LLDP/CDP off, no SNMP credential).
+- Boxes group the devices by location or network zone; "Auto-arrange" lays the map out in
+  layers (after asking, as it replaces where devices were dragged); a device never dragged
+  takes such a place by itself. "Read now" reads the devices' neighbour tables at once.
+- Export of any view as an SVG or PNG picture, or as a draw.io file to edit further.
+
+### Changes
+
+- Links the devices report are no longer put on the map by themselves: your map stays as you
+  draw it and Compare shows the rest. Turning "Put the links found on the map automatically"
+  on (Topology > Neighbours > Settings) brings the old behaviour back.
+
+### Outbound proxy (prepared as 2.4.1)
 
 - Outbound proxy, under System Configuration > Outbound proxy (system administrators): for
   networks that reach the internet only through a proxy, on the appliance too (before, only
@@ -16,12 +43,12 @@
   proxies: a proxy that opens TLS with its own certificate is not supported. Without a
   setting here, HTTPS_PROXY / NO_PROXY in .env work as before; a setting here takes their place.
 
-### Changes
+### Releases
 
 - Releases ship only the OVA (VMware) and the update package; no VHDX or qcow2 any more
   (on Hyper-V or KVM, install with Docker Compose).
 
-### Security (review before 2.4.1: OWASP WSTG, secure coding, live tests of every page)
+### Security (review before 2.5.0: OWASP WSTG, secure coding, live tests of every page)
 
 - FortiGate VDOM discovery (audit and hardening) and the device options of a manual fix signed
   in to a device with the credentials given while needing only read permission; they now need
@@ -36,6 +63,8 @@
 
 - Delivery log: the names of the default alert rules read in Persian.
 - Admin and training guides name the menu entry "Backup and software update".
+- A device read over LLDP/CDP for the first time confirmed or drew its links only at the next
+  read.
 
 ## 2.4.0 — 2026-11-10
 
