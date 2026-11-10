@@ -471,4 +471,4 @@ def test_osv_refusing_the_server_says_what_to_do(tmp_path):
             call()
         text = str(e.value)
         assert text.startswith("OSV.dev refused the download for Ubuntu (HTTP 403).")
-        assert "HTTPS_PROXY" in text and "OSV_BASE_URL" in text and "import it here" in text
+        assert "Outbound proxy" in text and "OSV_BASE_URL" in text and "import it here" in text

@@ -26,6 +26,7 @@ SECTION_SMTP = "smtp"
 SECTION_LOCALE = "locale"
 SECTION_REMEDIATION = "remediation"
 SECTION_REPORTS = "reports"
+SECTION_PROXY = "proxy"          # app/core/outbound.py
 
 CONFIG_SECTIONS = (
     SECTION_TIME,
@@ -36,6 +37,7 @@ CONFIG_SECTIONS = (
     SECTION_LOCALE,
     SECTION_REMEDIATION,
     SECTION_REPORTS,
+    SECTION_PROXY,
 )
 
 

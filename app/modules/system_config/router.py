@@ -35,7 +35,8 @@ from pydantic import BaseModel
 
 from app.core.database import get_db
 from app.core.credential_crypto import PURPOSE_SYSTEM_CONFIG, decrypt, encrypt
-from app.core.dependencies import require_permission
+from app.core import outbound
+from app.core.dependencies import require_admin, require_permission
 from app.models import User, log_action
 from app.models.system_config import (
     SECTION_LOCALE,
@@ -48,6 +49,7 @@ from app.models.system_config import (
 )
 
 from .schemas import (
+    ProxyConfig,
     SmsConfig,
     SmsTestRequest,
     SmtpConfig,
@@ -604,3 +606,83 @@ def remove_certificate(
             "by uploading a new certificate."
         ),
     }
+
+
+# ======================================================================
+# Outbound proxy (administrators only: it carries the license and update traffic)
+# ======================================================================
+
+def _proxy_out(stored: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(stored)
+    out["password"] = service.MASK if stored.get("password") else None
+    return out
+
+
+def _proxy_payload(data: ProxyConfig, stored: Dict[str, Any]) -> Dict[str, Any]:
+    payload = data.model_dump(mode="json")
+    payload["password"] = service.unmask(payload.get("password"), stored.get("password")) or None
+    if not payload.get("username"):
+        payload["password"] = None
+    return payload
+
+
+def _proxy_summary(payload: Dict[str, Any]) -> str:
+    uses = [name for name in outbound.USES if (payload.get("uses") or {}).get(name)]
+    auth = ", with a user name" if payload.get("username") else ""
+    text = (f"{payload['url']}{auth}; used for {', '.join(uses) or 'nothing'}; "
+            f"exceptions: {', '.join(payload.get('no_proxy') or []) or 'none'}")
+    return text[:450]
+
+
+@router.get("/proxy")
+def get_proxy_config(
+    _current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """The outbound proxy, the password masked; whether the environment (.env) sets one too."""
+    import os
+    stored = _load(db, outbound.SECTION)
+    return {
+        "config": _proxy_out(stored) if stored else None,
+        "updated_at": _updated_at(db, outbound.SECTION),
+        "environment_proxy": bool(os.getenv("HTTPS_PROXY") or os.getenv("https_proxy")),
+    }
+
+
+@router.put("/proxy")
+def update_proxy_config(
+    data: ProxyConfig,
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Save the outbound proxy; every worker follows within a minute (no restart)."""
+    user_id, username = current_user.id, current_user.username
+    stored = _load(db, outbound.SECTION)
+    payload = _proxy_payload(data, stored)
+    _save(db, outbound.SECTION, payload, current_user)
+    outbound.forget()
+    if payload["enabled"]:
+        _log(db, user_id, username, "system_config.proxy.update", detail=f"Outbound proxy {_proxy_summary(payload)}")
+    else:
+        _log(db, user_id, username, "system_config.proxy.update", detail="Outbound proxy off (direct connections)")
+    return {"success": True, "warning": None, "config": _proxy_out(payload),
+            "updated_at": _updated_at(db, outbound.SECTION)}
+
+
+@router.post("/proxy/test")
+def test_proxy(
+    data: ProxyConfig,
+    current_user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Reach the fixed addresses NGCorion uses (NVD, OSV.dev, the license and release servers)
+    with the settings in the form, before or after saving them."""
+    user_id, username = current_user.id, current_user.username
+    payload = _proxy_payload(data, _load(db, outbound.SECTION))
+    results = outbound.check(payload if payload["enabled"] else None)
+    ok = all(r["ok"] for r in results)
+    reached = ", ".join(f"{r['name']} {'ok' if r['ok'] else 'failed'}" for r in results)
+    _log(db, user_id, username, "system_config.proxy.test",
+         detail=f"Outbound connection test: {reached}", result="success" if ok else "failed")
+    return {"success": ok, "results": results,
+            "message": "Every address was reached." if ok else "Some addresses could not be reached."}

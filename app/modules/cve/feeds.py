@@ -24,6 +24,8 @@ from typing import Callable, Iterator, List, Optional
 
 import requests
 
+from app.core import outbound
+
 from app.modules.cve.cpe import parse_cpe23
 
 logger = logging.getLogger(__name__)
@@ -188,7 +190,7 @@ class NvdClient:
     """
     def __init__(self, api_key: Optional[str] = None, session=None, sleep: Callable = time.sleep):
         """`api_key` raises the rate limit; `sleep` is injectable so tests do not wait."""
-        self.session = session or requests.Session()
+        self.session = session or outbound.session(outbound.FEEDS)
         self.api_key = api_key
         self.sleep = sleep
         # NVD's published guidance: 6 s between requests without a key.
@@ -253,7 +255,7 @@ class NvdClient:
 
 def fetch_kev(session=None) -> dict:
     """Download and parse the CISA Known Exploited Vulnerabilities catalog."""
-    s = session or requests.Session()
+    s = session or outbound.session(outbound.FEEDS)
     try:
         resp = s.get(KEV_URL, timeout=TIMEOUT)
     except requests.RequestException as exc:
@@ -265,7 +267,7 @@ def fetch_kev(session=None) -> dict:
 
 def fetch_epss(session=None) -> dict:
     """Download the daily EPSS scores (gzip CSV) as {cve: (score, percentile)}."""
-    s = session or requests.Session()
+    s = session or outbound.session(outbound.FEEDS)
     try:
         resp = s.get(EPSS_URL, timeout=TIMEOUT * 3)
     except requests.RequestException as exc:

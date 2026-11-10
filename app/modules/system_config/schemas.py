@@ -13,7 +13,7 @@ import ipaddress
 import re
 import socket
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
 from urllib.parse import urlparse
 from zoneinfo import available_timezones
 
@@ -341,3 +341,70 @@ class SmtpConfig(_ConfigBase):
 class SmtpTestRequest(BaseModel):
     """Body of sending a test e-mail."""
     to: EmailStr
+
+
+# ----------------------------------------------------------------------
+# Outbound proxy (app/core/outbound.py)
+# ----------------------------------------------------------------------
+
+_NO_PROXY_RE = re.compile(r"^\*?\.?[A-Za-z0-9.\-:\[\]]+(/\d{1,3})?$")
+
+
+class ProxyUses(BaseModel):
+    """What goes through the proxy; whatever is not ticked connects directly."""
+    feeds: bool = True        # NVD, CISA KEV, EPSS, OSV.dev, endoflife.date
+    license: bool = True      # lic.ngcorion.com
+    updates: bool = True      # git.ngcorion.com (software updates)
+
+
+class ProxyConfig(_ConfigBase):
+    """The outbound proxy. A plain http:// or https:// proxy (CONNECT); its user name and password
+    are optional, the password is stored encrypted and never returned."""
+    enabled: bool = True
+    url: str = Field(..., min_length=1, max_length=300, examples=["http://proxy.example.local:3128"])
+    username: Optional[str] = Field(None, max_length=255)
+    password: Optional[str] = Field(None, max_length=255)
+    no_proxy: List[str] = Field(default_factory=list, max_length=50)
+    uses: ProxyUses = Field(default_factory=ProxyUses)
+
+    @field_validator("url")
+    @classmethod
+    def _check_url(cls, value: str) -> str:
+        value = value.strip()
+        if any(char.isspace() for char in value):
+            raise ValueError("the proxy address must not contain spaces")
+        parts = urlparse(value)
+        if parts.scheme not in ("http", "https"):
+            raise ValueError("the proxy address must start with http:// or https://")
+        if not parts.hostname:
+            raise ValueError("the proxy address must include a host")
+        if parts.username or parts.password:
+            raise ValueError("put the user name and password in their own fields, not in the address")
+        if parts.path not in ("", "/") or parts.query or parts.fragment or parts.params:
+            raise ValueError("the proxy address is only scheme, host and port (e.g. http://proxy:3128)")
+        try:
+            port = parts.port
+        except ValueError:
+            raise ValueError("the proxy port must be between 1 and 65535")
+        host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
+        return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
+
+    @field_validator("username")
+    @classmethod
+    def _strip_username(cls, value: Optional[str]) -> Optional[str]:
+        value = (value or "").strip()
+        return value or None
+
+    @field_validator("no_proxy")
+    @classmethod
+    def _check_no_proxy(cls, values: List[str]) -> List[str]:
+        out = []
+        for raw in values:
+            item = (raw or "").strip()
+            if not item:
+                continue
+            if len(item) > 255 or not _NO_PROXY_RE.match(item):
+                raise ValueError(f"'{item[:60]}' is not a host name, domain (.example.com) or network (10.0.0.0/8)")
+            if item not in out:
+                out.append(item)
+        return out

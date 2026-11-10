@@ -141,8 +141,8 @@ def store(db: Session, products: List[dict], source: str, user_id: Optional[int]
 
 def fetch_online(session=None) -> Tuple[List[dict], List[str]]:
     """Every built-in product from the endoflife.date API: (products, keys that failed)."""
-    import requests
-    s = session or requests.Session()
+    from app.core import outbound
+    s = session or outbound.session(outbound.FEEDS)
     got, failed = [], []
     for p in builtin()["products"]:
         try:

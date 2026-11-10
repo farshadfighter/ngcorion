@@ -492,3 +492,33 @@
 .sc-table th { text-align: start; font-size: 12px; font-weight: 600; color: #4b5563; padding: 6px 8px; border-bottom: 1px solid #e5e7eb; }
 .sc-table td { padding: 6px 8px; border-bottom: 1px solid #f1f5f9; }
 .sc-table input { width: 90px; height: 34px; padding: 0 10px; border: 1px solid #d1d5db; border-radius: 8px; font-family: inherit; font-size: 13px; box-sizing: border-box; }
+
+/* Outbound proxy */
+.sc-field textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #D8DEE9;
+    border-radius: 8px;
+    font-size: 14px;
+    font-family: inherit;
+    color: #14213D;
+    background: #ffffff;
+    box-sizing: border-box;
+    resize: vertical;
+}
+.sc-field textarea:disabled { background: #f4f6fa; }
+.sc-fieldset {
+    border: 1px solid #e3e8f0;
+    border-radius: 8px;
+    padding: 8px 12px;
+    margin: 4px 0 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.sc-fieldset legend { font-size: 13px; color: #4a5568; padding: 0 4px; }
+.sc-fieldset .sc-checkbox { align-items: flex-start; white-space: normal; margin-bottom: 0; }
+.sc-use { display: flex; flex-direction: column; min-width: 0; }
+.sc-use small { color: #6b7280; font-size: 12px; overflow-wrap: anywhere; text-align: start; }
+.sc-proxy-results { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.sc-proxy-results li { margin: 0; }

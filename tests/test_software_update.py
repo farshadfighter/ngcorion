@@ -226,7 +226,7 @@ def _server(spool, versions):
 
 def test_the_online_check_lists_newer_signed_versions(spool, monkeypatch):
     get, calls = _server(spool, ["2.3.9", "2.4.0", "2.4.2", "2.5.0"])
-    monkeypatch.setattr(S.requests, "get", get)
+    monkeypatch.setattr(S, "_http_get", get)
     result = S.check_online(None)
     assert [v["version"] for v in result["versions"]] == ["2.5.0", "2.4.2"]
     assert result["error"] is None and json.loads((spool / "available.json").read_text())["versions"]
@@ -241,14 +241,14 @@ def test_the_online_check_skips_a_release_whose_manifest_does_not_verify(spool, 
         if url.endswith(".manifest.json"):
             r.content = r.content.replace(b"2.4.0", b"0.0.1")
         return r
-    monkeypatch.setattr(S.requests, "get", tampered)
+    monkeypatch.setattr(S, "_http_get", tampered)
     assert S.check_online(None)["versions"] == []
 
 
 def test_the_online_check_reports_an_unreachable_server(spool, monkeypatch):
     def down(url, **kw):
         raise S.requests.ConnectionError("no route to host")
-    monkeypatch.setattr(S.requests, "get", down)
+    monkeypatch.setattr(S, "_http_get", down)
     result = S.check_online(None)
     assert result["versions"] == [] and "could not be reached" in result["error"]
 
@@ -317,5 +317,5 @@ def test_an_http_error_from_the_release_server_is_reported_plainly(spool, monkey
         r = S.requests.Response()
         r.status_code, r.url = 404, url
         return r
-    monkeypatch.setattr(S.requests, "get", refused)
+    monkeypatch.setattr(S, "_http_get", refused)
     assert S.check_online(None)["error"] == "The release server answered with an error (HTTP 404)."

@@ -26,6 +26,11 @@ const TEMPLATES = [
     msg("Going back to version {{value}} requested"),
     msg("Checked for new versions: {{value}}"),
     msg("Downloading version {{version}} from the release server"),
+    // outbound proxy (app/core/outbound.py, app/modules/system_config)
+    msg("Reached (HTTP {{status}})."),
+    msg("Outbound proxy {{payload}}"),
+    msg("Outbound connection test: {{reached}}"),
+    msg("'{{item}}' is not a host name, domain (.example.com) or network (10.0.0.0/8)"),
     msg("NGCorion {{version}} is available"),
     msg("Installed: {{version}}. Install it under Administration > Backup and software update."),
     msg("The release server answered with an error (HTTP {{status}})."),
@@ -230,7 +235,7 @@ const TEMPLATES = [
     msg("EPSS is not reachable: {{error}}"),
     // distribution advisories (app/modules/advisories)
     msg("OSV.dev is not reachable: {{error}}"),
-    msg("OSV.dev refused the download for {{ecosystem}} (HTTP {{code}}). Google, which hosts OSV.dev, refuses addresses in some countries: set HTTPS_PROXY or OSV_BASE_URL (a mirror) in .env, or download all.zip on another network and import it here."),
+    msg("OSV.dev refused the download for {{ecosystem}} (HTTP {{code}}). Google, which hosts OSV.dev, refuses addresses in some countries: set an outbound proxy (System Configuration > Outbound proxy) or a mirror (OSV_BASE_URL), or download all.zip on another network and import it here."),
     msg("OSV answered HTTP {{code}} for {{ecosystem}}"),
     msg("OSV answered HTTP {{code}} for the change list of {{ecosystem}}"),
     msg("The file is larger than the {{num}} MB limit."),
@@ -1213,6 +1218,22 @@ msg("The file is too large for an update package.");
 msg("The file is empty.");
 msg("Unknown package");
 msg("Scheduled update cancelled");
+msg("The proxy refused the request: it needs a user name and password, or they are wrong (407).");
+msg("The proxy could not be reached or refused the connection.");
+msg("The server's certificate could not be verified. A proxy that opens TLS with its own certificate is not supported; let it pass this address through.");
+msg("The server's certificate could not be verified.");
+msg("No answer in time.");
+msg("The connection failed (DNS, firewall or proxy).");
+msg("The connection failed (DNS or firewall); a proxy may be needed.");
+msg("Every address was reached.");
+msg("Some addresses could not be reached.");
+msg("Outbound proxy off (direct connections)");
+msg("the proxy address must not contain spaces");
+msg("the proxy address must start with http:// or https://");
+msg("the proxy address must include a host");
+msg("put the user name and password in their own fields, not in the address");
+msg("the proxy address is only scheme, host and port (e.g. http://proxy:3128)");
+msg("the proxy port must be between 1 and 65535");
 msg("Automatic check for new versions on");
 msg("Automatic check for new versions off");
 

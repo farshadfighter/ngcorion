@@ -38,6 +38,7 @@ from app.core.config import settings
 from app.core.license_keys import LICENSE_SERVER_URL
 from app.core.license_token import LicenseTokenError, claims_to_state, verify_token
 from app.core.machine_fingerprint import compute_fingerprint
+from app.core import outbound
 
 logger = logging.getLogger(__name__)
 
@@ -532,6 +533,7 @@ class LicenseClient:
         """
         url = f"{self.server_url}{path}"
         session = self.idempotent_session if idempotent else self.session
+        outbound.apply(session, outbound.LICENSE)   # the outbound proxy, as set now
         try:
             response = session.request(method, url, timeout=self.timeout, **kwargs)
         except requests.exceptions.RequestException as exc:

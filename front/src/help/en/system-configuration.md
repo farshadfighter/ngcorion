@@ -19,6 +19,7 @@ NGCorion's own settings, one card each. Every secret here (SMTP password, SMS AP
 | Two-step sign-in | Roles that must use a phone code, and the set-up period |
 | Active Directory / LDAP | Sign-in with organisation accounts, roles from domain groups |
 | Credential profiles | Encrypted sign-in details for group audits and backups |
+| Outbound proxy | When the internet is reached only through a proxy: its address, user name and password, addresses to reach directly, and whether the vulnerability feeds, the license server and software updates use it. "Test" shows the connection to each. A plain proxy only; one that opens TLS is not supported |
 
 ## Suggested order after installation
 

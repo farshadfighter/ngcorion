@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.4.1 — unreleased
+
+### New
+
+- Outbound proxy, under System Configuration > Outbound proxy (system administrators): for
+  networks that reach the internet only through a proxy, on the appliance too (before, only
+  HTTPS_PROXY in a Docker installation's .env). Address, optional user name and password
+  (stored encrypted, never shown), addresses to reach directly, and what uses it: the
+  vulnerability and end-of-life feeds (NVD, CISA KEV, EPSS, OSV.dev, endoflife.date), the
+  license server and software updates. SMS, webhooks and mail always connect directly.
+  "Test" reaches NVD, OSV.dev and the license and release servers with the form's values and
+  says what failed (for example the proxy wanting credentials, 407). Changes apply within 30
+  seconds without a restart and are recorded in the audit trail. Only plain (CONNECT)
+  proxies: a proxy that opens TLS with its own certificate is not supported. Without a
+  setting here, HTTPS_PROXY / NO_PROXY in .env work as before; a setting here takes their place.
+
+### Changes
+
+- Releases ship only the OVA (VMware) and the update package; no VHDX or qcow2 any more
+  (on Hyper-V or KVM, install with Docker Compose).
+
 ## 2.4.0 — 2026-11-10
 
 The last image that has to be deployed: from this version the appliance updates itself.

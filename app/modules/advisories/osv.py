@@ -26,6 +26,8 @@ from urllib.parse import quote
 
 import requests
 
+from app.core import outbound
+
 from app.models.advisory import AVAILABILITY_PRO, AVAILABILITY_STANDARD, KIND_ADVISORY, KIND_CVE
 from app.modules.advisories import releases
 
@@ -234,14 +236,14 @@ def _refused(code: int, ecosystem: str) -> FeedError:
     """OSV.dev refusing the request (401/403): the bucket is public, so the refusal is about where the
     request comes from - Google, which hosts it, refuses addresses in sanctioned countries."""
     return FeedError(f"OSV.dev refused the download for {ecosystem} (HTTP {code}). Google, which hosts OSV.dev, "
-                     "refuses addresses in some countries: set HTTPS_PROXY or OSV_BASE_URL (a mirror) in .env, "
-                     "or download all.zip on another network and import it here.")
+                     "refuses addresses in some countries: set an outbound proxy (System Configuration > Outbound proxy) "
+                     "or a mirror (OSV_BASE_URL), or download all.zip on another network and import it here.")
 
 
 class OsvClient:
     """HTTP client of the OSV.dev data bucket (archives per ecosystem and single records)."""
     def __init__(self, session: Optional[requests.Session] = None, base: str = OSV_BASE_URL):
-        self.s = session or requests.Session()
+        self.s = session or outbound.session(outbound.FEEDS)
         self.base = base
 
     def _url(self, ecosystem: str, name: str) -> str:

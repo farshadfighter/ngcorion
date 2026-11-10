@@ -39,6 +39,7 @@ import requests
 from urllib3.exceptions import InsecureRequestWarning
 
 from app.core.config import settings
+from app.core import outbound
 from app.core.update_keys import RELEASE_PAGE, RELEASE_REPOSITORY, RELEASE_SERVER
 from app.modules.software_update import package as P
 
@@ -213,7 +214,12 @@ def receive_upload(tmp: Path) -> Dict:
 def _get(url: str, **kw) -> requests.Response:
     if not _HOST.match(url):
         raise UpdateError("Releases come only from git.ngcorion.com.")
-    return requests.get(url, timeout=kw.pop("timeout", 30), verify=False, **kw)
+    return _http_get(url, timeout=kw.pop("timeout", 30), verify=False, **kw)
+
+
+def _http_get(url: str, **kw) -> requests.Response:
+    """GET through the outbound proxy, when one is set for software updates."""
+    return outbound.session(outbound.UPDATES).get(url, **kw)
 
 
 def _server_error(exc: Exception) -> str:

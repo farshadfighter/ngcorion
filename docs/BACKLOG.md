@@ -25,6 +25,8 @@ this file describes what is not (yet).
 | I14 | From testing: the appliance disk does not grow when the virtual disk is enlarged | done (2.3.0) |
 | I15 | From testing: SSH to the appliance, limited to the console menu | done (2.3.0) |
 | I16 | Updates for the appliance: a signed update package, from the release repository on git.ngcorion.com (Gitea) or uploaded offline | done (2.4.0) |
+| I17 | Outbound proxy set in the web interface (CVE/EOL feeds, license server, software updates); releases ship only the OVA | done (2.4.1) |
+| I18 | Full review before 2.4.1: OWASP WSTG, secure coding, pentest, every menu, annotations and tags | in progress |
 
 Bugs reported from testing on the customer test server go before everything else here.
 
@@ -62,6 +64,9 @@ too) was added on request before the bug list. Next: the bugs reported from test
 - Global search: remediation finding titles are stored in English, so a Persian word does not find them
   (CVE ids, check numbers and asset names do); results are plain substring matches, not ranked by
   relevance beyond exact and prefix matches first.
+- Outbound proxy: only plain (CONNECT) proxies; a proxy that opens TLS with its own CA is not
+  supported (its certificate would have to be trusted for the feeds). Proxy authentication is Basic only
+  (no NTLM/Kerberos). SMS, webhooks and mail never use it.
 - Software updates: only appliances of 2.4.0 and later update in place (older ones are replaced by a
   new image once); going back is one step (to the version before the last update) and loses what was
   recorded since; the release server's certificate is not checked (signatures are); a package carries
