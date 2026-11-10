@@ -122,7 +122,7 @@ def execute_cisco_audit(
     5. Results stored permanently in database
     6. Returns compliance summary
 
-    **Permissions:** Requires AUDIT write permission
+    **Permissions:** Requires AUDITING write permission
 
     **Note:** SSH credentials are used only for the audit session and never stored.
     """
@@ -237,7 +237,7 @@ def list_audit_sessions(
     - limit: Maximum number of sessions to return (default: 50, max: 100)
     - offset: Number of sessions to skip (default: 0)
 
-    **Permissions:** Requires AUDIT read permission
+    **Permissions:** Requires AUDITING read permission
     """
     # Cap limit at 100 to prevent excessive queries
     limit = min(limit, 100)
@@ -264,7 +264,7 @@ def get_audit_sessions_count(
 
     Useful for pagination when combined with the sessions list endpoint.
 
-    **Permissions:** Requires AUDIT read permission
+    **Permissions:** Requires AUDITING read permission
     """
     count = AuditService.get_sessions_count(db, owner_id=owner_scope(current_user))
     return {"total": count}
@@ -279,7 +279,7 @@ def get_audit_session(
     """
     Get audit session details and compliance summary.
 
-    **Permissions:** Requires AUDIT read permission
+    **Permissions:** Requires AUDITING read permission
     """
     summary = AuditService.get_session_summary(db, session_id)
 
@@ -311,7 +311,7 @@ def get_audit_results(
     - Evidence snippet
     - Severity level
 
-    **Permissions:** Requires AUDIT read permission
+    **Permissions:** Requires AUDITING read permission
     """
     # Verify session exists
     session = AuditService.get_audit_session(db, session_id)
@@ -346,7 +346,7 @@ def get_asset_audit_history(
 
     Returns most recent audit sessions (up to limit).
 
-    **Permissions:** Requires AUDIT read permission
+    **Permissions:** Requires AUDITING read permission
     """
     from app.models import Asset
 
@@ -378,7 +378,7 @@ def delete_audit_session(
     """
     Delete an audit session and all its results.
 
-    **Permissions:** Requires AUDIT write permission
+    **Permissions:** Requires AUDITING write permission
 
     **Note:** This permanently deletes the audit session and all associated results.
     """
@@ -471,7 +471,7 @@ def get_cis_benchmark_table(
     Returns results in the official CIS Benchmark table format (pages 210-213)
     with section numbers (1.1.1, 1.1.2, etc.) and Yes/No checkmarks.
 
-    **Permissions:** Requires AUDIT read permission
+    **Permissions:** Requires AUDITING read permission
     """
     assert_session_access(AuditService.get_audit_session(db, session_id), current_user)
 
@@ -546,7 +546,7 @@ def execute_cis_benchmark_audit(
 
     **Response:** CIS Benchmark table format with compliance percentage
 
-    **Permissions:** Requires AUDIT write permission
+    **Permissions:** Requires AUDITING write permission
 
     **Note:** SSH credentials are used only for the audit session and never stored.
     """

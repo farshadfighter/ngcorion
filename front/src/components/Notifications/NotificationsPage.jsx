@@ -164,7 +164,7 @@ function DeliveryLog() {
                                     <td className="bkm-nowrap">{formatWhen(d.created_at)}</td>
                                     <td>
                                         <span className="bkm-strong">{tb(d.subject)}</span>
-                                        <span className="bkm-sub">{d.rule_name || (d.kind === "test" ? t("Test") : "")}
+                                        <span className="bkm-sub">{d.rule_name ? tb(d.rule_name) : (d.kind === "test" ? t("Test") : "")}
                                             {d.kind === "reminder" ? t(" · reminder") : d.kind === "resolved" ? t(" · resolved notice") : ""}</span>
                                     </td>
                                     <td>{CHANNEL_LABEL[d.channel] || d.channel}</td>

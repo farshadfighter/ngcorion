@@ -159,7 +159,7 @@ def execute_apache_audit(
     7. Results stored permanently in database
     8. Returns compliance summary
 
-    **Permissions:** Requires AUDIT write permission
+    **Permissions:** Requires AUDITING write permission
 
     **Note:** SSH credentials are used only for the audit session and never stored.
     The sudo password defaults to the SSH password if not provided.
