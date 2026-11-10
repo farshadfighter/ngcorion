@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.4.1 — unreleased
+## 2.4.1 — 2026-11-10
 
 ### New
 
@@ -20,6 +20,22 @@
 
 - Releases ship only the OVA (VMware) and the update package; no VHDX or qcow2 any more
   (on Hyper-V or KVM, install with Docker Compose).
+
+### Security (review before 2.4.1: OWASP WSTG, secure coding, live tests of every page)
+
+- FortiGate VDOM discovery (audit and hardening) and the device options of a manual fix signed
+  in to a device with the credentials given while needing only read permission; they now need
+  write, as running the audit or the fix does.
+- The update installer (root) no longer follows a link that the web application put in the
+  shared spool (package or request).
+- Downloads from the release server follow redirects only within git.ngcorion.com.
+- The backend no longer sends a Server header; report CSS values cannot end their string with
+  any line break.
+
+### Fixes
+
+- Delivery log: the names of the default alert rules read in Persian.
+- Admin and training guides name the menu entry "Backup and software update".
 
 ## 2.4.0 — 2026-11-10
 

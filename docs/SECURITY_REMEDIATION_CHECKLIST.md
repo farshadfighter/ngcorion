@@ -901,6 +901,61 @@ one depends on. Probes against a running instance on loopback.
 
 ---
 
+## Phase 5 — Review of 2.4.1 (OWASP WSTG, 2026-11-10)
+
+A pass over everything added since 2.1.2 (signed software updates and their root installer, outbound
+proxy, appliance SSH and disk growth, CVE recommended actions, delivery policy, benchmark policy) and the
+whole code again. Tools: bandit (every new medium/high finding read), pip-audit, npm audit, a secret scan
+of the tree and of the history, an inventory of all 731 API routes with what guards each one (dependencies
+and checks inside the function), live probes against a running instance on loopback, and a browser sweep
+of all 54 pages at desktop and phone width (console, page and API errors, overflow, untranslated text).
+
+| WSTG | Checked | Result |
+|---|---|---|
+| CONF-05/07/12, INFO-02 | Headers, CSP, admin interfaces, server banner | **5.4** (Server header) |
+| ATHN-03, IDNT-04 | Login lockout (429 after 5), reset-code message | No finding |
+| ATHZ-01 | Traversal in update package names, static files, SPA; links in the shared update spool | **5.2** |
+| ATHZ-02 | Every route's guard; writes behind a read permission checked one by one | **5.1** |
+| SESS | Forged (`alg: none`) and altered tokens | No finding |
+| INPV-05 | SQL in search and sort parameters; every f-string query has fixed names only | No finding |
+| INPV-19 | SSRF: proxy test (fixed addresses only), release server redirects | **5.3** |
+| BUSL-08/09 | Update upload (empty, not a package, oversize), 32 MB body limit | No finding |
+| CLNT-01/04 | DOM sinks (none); `javascript:` links are neutralised by React 19 | No finding |
+| CRYP | Update and license signatures (Ed25519), proxy password encrypted and write-only | No finding |
+| Dependencies | pip-audit, npm audit | Only the documented paramiko exception (SECURITY.md) |
+| Secrets | Tree and history | Only the known item 1.2 (still open, owner's decision) |
+
+### 5.1 — FortiGate sign-in with read permission
+
+- **Finding**: VDOM discovery (audit and hardening) and the device options of a manual fix sign in to a
+  device with the credentials in the request, but needed only read permission: a read-only user could
+  make the server try passwords on a device.
+- **Fix**: they need write, as running the audit or the fix does (`tests/test_review_241.py`).
+- **Status**: [x] — Fixed 2026-11-10.
+
+### 5.2 — Links in the update spool
+
+- **Finding**: the root installer copied the package file and read `request.json` from the spool the web
+  application can write to, following a symlink it might put there.
+- **Fix**: a package or request that is a link is refused or removed (`tests/test_appliance_update.py`).
+- **Status**: [x] — Fixed 2026-11-10.
+
+### 5.3 — Redirects of the release server
+
+- **Finding**: downloads from git.ngcorion.com (certificate not checked, product decision) followed
+  redirects to any address.
+- **Fix**: redirects are followed by hand, at most five, only within git.ngcorion.com.
+- **Status**: [x] — Fixed 2026-11-10.
+
+### 5.4 — Server banner and report CSS
+
+- **Finding**: answers carried `Server: uvicorn`; a report CSS value could end its string with `\r`/`\f`.
+- **Fix**: `--no-server-header`; every line break is replaced.
+- **Status**: [x] — Fixed 2026-11-10.
+
+Accepted, as before: `style-src 'unsafe-inline'` (inline styles of the UI; `script-src 'self'`), the
+self-hosted `/docs` page without sign-in (its schema needs one), the paramiko SHA-1 fallback (SECURITY.md).
+
 ## Cross-cutting notes
 
 - **MFA**: Two-step sign-in (TOTP, recovery codes, required per role with a

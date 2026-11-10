@@ -26,7 +26,7 @@ this file describes what is not (yet).
 | I15 | From testing: SSH to the appliance, limited to the console menu | done (2.3.0) |
 | I16 | Updates for the appliance: a signed update package, from the release repository on git.ngcorion.com (Gitea) or uploaded offline | done (2.4.0) |
 | I17 | Outbound proxy set in the web interface (CVE/EOL feeds, license server, software updates); releases ship only the OVA | done (2.4.1) |
-| I18 | Full review before 2.4.1: OWASP WSTG, secure coding, pentest, every menu, annotations and tags | in progress |
+| I18 | Full review before 2.4.1: OWASP WSTG, secure coding, pentest, every menu, annotations and tags | done (2.4.1; docs/SECURITY_REMEDIATION_CHECKLIST.md phase 5) |
 
 Bugs reported from testing on the customer test server go before everything else here.
 
@@ -92,7 +92,11 @@ too) was added on request before the bug list. Next: the bugs reported from test
 
 | Item | Commit |
 |---|---|
-| Version 2.4.0 | (this commit) |
+| Version 2.4.1 | (this commit) |
+| Security review 2.4.1: fixes | 63b107d |
+| Outbound proxy for the feeds, the license server and software updates | 757db96 |
+| Releases ship only the OVA | 0ba5e2b |
+| Version 2.4.0 | 24317a4 |
 | Signed software updates of the appliance (online, offline, scheduled, going back), publishing to git.ngcorion.com | (2.4.0) |
 | Version 2.3.1 | c39cfaf |
 | Appliance image: no directory keeps the build account's ownership | fd4657c |
