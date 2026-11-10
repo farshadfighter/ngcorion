@@ -95,7 +95,7 @@ class AddAssetBody(BaseModel):
 class DiscoverySettings(BaseModel):
     enabled: bool = True
     interval_minutes: int = Field(60, ge=5, le=1440)
-    auto_links: bool = True
+    auto_links: bool = False             # 2.5.0: your map stays as drawn; Topology > Map > Compare shows the rest
 
 
 def guess_icon(row: TopologyNeighbor) -> str:
@@ -271,3 +271,111 @@ def save_discovery_settings(body: DiscoverySettings, request: Request,
                        if saved["auto_links"] else
                        f"LLDP/CDP topology discovery turned on, every {minutes} minutes, links added by hand"))
     return saved
+
+
+# ── Your map against what the devices report (app/modules/noc/topology_compare.py) ──────────────
+
+class CompareKey(BaseModel):
+    key: str = Field(..., min_length=3, max_length=300)
+    note: Optional[str] = Field(None, max_length=500)
+
+
+# How the audit trail names each kind of difference (translated in the UI like the sentence around it).
+COMPARE_KINDS = {"ports": "other ports", "drawn_only": "drawn, not reported", "found_only": "reported, not drawn",
+                 "unknown": "unknown neighbour"}
+
+
+def _compare_pair(db: Session, item: Dict) -> str:
+    """The two ends of a difference by name: "core-sw-01 - dist-sw-02" (an unknown neighbour by its own name)."""
+    from app.models import Asset
+    names = {a.id: a.asset_name for a in db.query(Asset.id, Asset.asset_name).filter(
+        Asset.id.in_([x for x in (item.get("a"), item.get("b")) if x]))}
+    far = (item.get("remote_name") or item.get("remote_mgmt_ip") or "?") if item["kind"] == "unknown" \
+        else names.get(item["b"], item["b"])
+    # a neighbour names itself: no line breaks or control characters into the audit trail
+    far = "".join(ch if ch.isprintable() else " " for ch in str(far))[:120]
+    return f"{names.get(item['a'], item['a'])} - {far}"
+
+
+@router.get("/compare")
+def get_compare(current_user: User = Depends(require_permission("topology", "read")),
+                db: Session = Depends(get_db)) -> Dict:
+    """Your map against what the devices report over LLDP/CDP: what matches, every difference (drawn
+    but not reported, reported but not drawn, other ports, unknown neighbours), and which devices report."""
+    from app.models import Asset
+    from app.modules.noc import topology_compare as tc
+    out = tc.compare(db)
+    unknown = [i for i in out["items"] if i["kind"] == tc.UNKNOWN]
+    rows = {r.id: r for r in db.query(TopologyNeighbor).filter(TopologyNeighbor.id.in_([i["neighbor_id"] for i in unknown]))}
+    for i in unknown:                    # what "Add as asset" prefills, as in Neighbours
+        r = rows[i["neighbor_id"]]
+        i.update(chassis_id=r.chassis_id, chassis_kind=r.chassis_kind, guess_icon=guess_icon(r), vendor=_vendor(r))
+    ids = {x for i in out["items"] + out["ok"] + out["found"] for x in (i.get("a"), i.get("b")) if x}
+    ids |= {s["asset_id"] for s in out["coverage"]["silent"]}
+    out["assets"] = {a.id: a.asset_name for a in db.query(Asset.id, Asset.asset_name).filter(Asset.id.in_(ids))}
+    return out
+
+
+@router.post("/compare/add")
+def compare_add(body: CompareKey, current_user: User = Depends(require_permission("topology", "write")),
+                db: Session = Depends(get_db)) -> Dict:
+    """Add a link the devices report to your map."""
+    from app.models.topology_log import log_topology_link_created
+    from app.modules.noc import topology_compare as tc
+    try:
+        link = tc.add_found_link(db, body.key, current_user.id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    log_topology_link_created(db, current_user.id, link.id, link.source_asset_id, link.destination_asset_id)
+    return {"link_id": link.id}
+
+
+@router.post("/compare/ports")
+def compare_ports(body: CompareKey, current_user: User = Depends(require_permission("topology", "write")),
+                  db: Session = Depends(get_db)) -> Dict:
+    """Give a drawn link the ports the devices report."""
+    from app.models.topology_log import log_topology_link_updated
+    from app.modules.noc import topology_compare as tc
+    try:
+        link = tc.correct_ports(db, body.key)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    log_topology_link_updated(db, current_user.id, link.id,
+                              {"source_interface": link.source_interface,
+                               "destination_interface": link.destination_interface, "from": "lldp/cdp"})
+    return {"link_id": link.id}
+
+
+@router.post("/compare/ignore")
+def compare_ignore(body: CompareKey, request: Request,
+                   current_user: User = Depends(require_permission("topology", "write")),
+                   db: Session = Depends(get_db)) -> Dict:
+    """Keep a difference out of the open list (it stays listed as ignored)."""
+    from app.models import log_action
+    from app.modules.noc import topology_compare as tc
+    item = tc.find_item(db, body.key)
+    if item is None:
+        raise HTTPException(status_code=404, detail="No such difference")
+    tc.ignore(db, body.key, current_user.id, body.note)
+    kind, pair = COMPARE_KINDS[item["kind"]], _compare_pair(db, item)
+    log_action(db, user_id=current_user.id, username=current_user.username, action="topology.compare.ignore",
+               module="topology", ip_address=request.client.host if request.client else None,
+               detail=f"Map difference ignored ({kind}): {pair}")
+    return {"ignored": True}
+
+
+@router.post("/compare/unignore")
+def compare_unignore(body: CompareKey, request: Request,
+                     current_user: User = Depends(require_permission("topology", "write")),
+                     db: Session = Depends(get_db)) -> Dict:
+    """List an ignored difference again."""
+    from app.models import log_action
+    from app.modules.noc import topology_compare as tc
+    item = tc.find_item(db, body.key)
+    if item is None or not tc.unignore(db, body.key):
+        raise HTTPException(status_code=404, detail="No such ignored difference")
+    kind, pair = COMPARE_KINDS[item["kind"]], _compare_pair(db, item)
+    log_action(db, user_id=current_user.id, username=current_user.username, action="topology.compare.unignore",
+               module="topology", ip_address=request.client.host if request.client else None,
+               detail=f"Map difference listed again ({kind}): {pair}")
+    return {"ignored": False}

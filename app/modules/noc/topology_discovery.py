@@ -39,7 +39,7 @@ from app.modules.noc import lldp, oui
 logger = logging.getLogger(__name__)
 
 SECTION = "noc_topology_discovery"
-DEFAULTS = {"enabled": True, "interval_minutes": 60, "auto_links": True}
+DEFAULTS = {"enabled": True, "interval_minutes": 60, "auto_links": False}   # 2.5.0: your map stays yours; Compare shows what is found
 LIMITS = {"interval_minutes": (5, 1440)}
 
 MAX_CONCURRENT_READS = 5
@@ -277,6 +277,7 @@ def record(db: Session, reports: Dict[int, lldp.NeighborReport], errors: Dict[in
     db.flush()
 
     rematch(db, commit=False)
+    db.flush()                       # the app's sessions do not autoflush: update_links queries the matches
     read_ok = {aid for aid, src in sources.items() if src.last_read_at == now and src.ok and (src.lldp or src.cdp)}
     links = update_links(db, now, read_ok, get_settings(db)["auto_links"])
     forgotten = (db.query(TopologyNeighbor)

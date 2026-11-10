@@ -210,6 +210,8 @@ const TEMPLATES = [
     msg("{{a}} port {{pa}} to {{b}} port {{pb}} is no longer reported by LLDP/CDP"),
     msg("LLDP/CDP topology discovery turned on, every {{minutes}} minutes, links added to the map automatically"),
     msg("LLDP/CDP topology discovery turned on, every {{minutes}} minutes, links added by hand"),
+    msg("Map difference ignored ({{kind}}): {{pair}}"),
+    msg("Map difference listed again ({{kind}}): {{pair}}"),
     msg("Restarted after {{value}} days of uptime"),
     msg("Restarted after {{value}} hours of uptime"),
     msg("A finding with CVSS {{cvss}} or higher"),
@@ -1457,6 +1459,15 @@ msg("LLDP/CDP topology discovery turned off");
 msg("No such neighbour");
 msg("This neighbour is not an asset yet");
 msg("This neighbour is already an asset");
+// Your map against what the devices report (app/modules/noc/topology_compare.py)
+msg("other ports");
+msg("drawn, not reported");
+msg("reported, not drawn");
+msg("unknown neighbour");
+msg("No such difference");
+msg("No such ignored difference");
+msg("This found link is no longer reported");
+msg("The ports of this link no longer differ");
 
 // end of life (app/modules/eol, alerts software.end_of_life*)
 msg("Software past the end of support");

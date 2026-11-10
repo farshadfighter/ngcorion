@@ -120,3 +120,15 @@ class TopologyCloudLink(Base):
 
     cloud = relationship("TopologyCloud")
     asset = relationship("Asset")
+
+
+class TopologyCompareIgnore(Base):
+    """A difference between the drawn map and the discovered network that the organisation decided
+    to ignore (app/modules/noc/topology_compare.py), by its key."""
+    __tablename__ = "topology_compare_ignores"
+
+    id = Column(Integer, primary_key=True)
+    key = Column(String(300), nullable=False, unique=True, index=True)
+    note = Column(Text, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)

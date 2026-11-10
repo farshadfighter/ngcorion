@@ -1,11 +1,16 @@
 /**
- * Topology page: the canvas, link editing and the topology checks (isolated nodes, single points
- * of failure); and the Neighbours view (?tab=neighbors): what the devices report over LLDP / CDP,
- * which draws most links by itself. ?link=ID opens a link (the "Network link lost" alert).
+ * Topology page. Map, in three views (?view=):
+ *   mine     your map: drawn by hand (or added from what the devices report), link editing, the checks
+ *            (isolated nodes, single points of failure); Architecture Validation reads this one
+ *   found    only what the devices report over LLDP/CDP, arranged in layers by itself
+ *   compare  both on top of each other, every difference listed with what to do about it
+ * Boxes group the devices by location or zone; Auto-arrange lays the map out in layers; the view
+ * exports as SVG, PNG or draw.io. And Neighbours (?tab=neighbors): every neighbour the devices
+ * report, row by row. ?link=ID opens a link (the "Network link lost" alert).
  * External networks (the Internet, MPLS, a WAN, SD-WAN, LTE, a public cloud, a partner) are drawn on the
  * map too - not assets, so not inventory or licensed - and Architecture Validation reads them.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -25,11 +30,16 @@ import {
 } from "../../store/topologySlice.jsx";
 import { iconLabel } from "../shared/assetIcons.js";
 import { TopologyCanvas } from "./TopologyCanvas.jsx";
-import { TopologyNeighbors } from "./TopologyNeighbors.jsx";
+import { AddAssetDrawer, TopologyNeighbors } from "./TopologyNeighbors.jsx";
+import { ComparePanel } from "./TopologyCompare.jsx";
+import api from "../../config/api.js";
+import { usePermission } from "../../hooks/usePermission";
+import { errorText } from "../AssetGroups/groupFormat.js";
+import { VIEWS, buildView, toDrawio, toSvg } from "../../utils/topologyGraph.js";
 import "../../assets/Topology.css";
-import { n, t as tr } from "../../i18n";
+import { currentLanguage, n, t as tr } from "../../i18n";
 import { tv } from "../../i18n/backendText";
-import { formatDateTime } from "../../utils/dates.js";
+import { formatDateTime, formatWhen } from "../../utils/dates.js";
 
 const LINK_TYPES = ["ethernet", "fiber", "wireless", "logical"];
 const LINK_STATUSES = ["active", "planned", "down"];
@@ -40,6 +50,53 @@ const NEW_CLOUD = { kind: "internet", label: "", provider: "", notes: "" };
 
 const SEVERITY_CLASS = { low: "topo-badge-low", medium: "topo-badge-medium", high: "topo-badge-high" };
 const ORIGIN = { lldp: "LLDP", cdp: "CDP" };
+
+const VIEW_LABEL = { mine: tr("Your map"), found: tr("Discovered"), compare: tr("Compare") };
+const VIEW_EXPLAIN = {
+    mine: tr("Your map: what you draw (by hand, or added from what the devices report). Architecture Validation checks this map."),
+    found: tr("Discovered: only what the devices report over LLDP and CDP, arranged in layers by itself, with the port at both ends of each link. Nobody draws it; it changes with every read."),
+    compare: tr("Compare: both on top of each other. Green matches; orange dashed is only on your map; blue only the devices report; red has other ports; grey dotted is a device not in the asset list. Settle each difference with one button, or ignore it."),
+};
+const LEGEND = {
+    mine: [["drawn", tr("Link")], ["external", tr("To an external network")], ["planned", tr("Planned, or a hosted VM")],
+        ["missing", tr("Found by LLDP/CDP, no longer reported")]],
+    found: [["found", tr("Reported link")], ["ghost", tr("Device not in the asset list")]],
+    compare: [["ok", tr("Matches")], ["drawn_only", tr("Only on your map")], ["unverifiable", tr("Cannot be checked")],
+        ["found_only", tr("Only discovered")], ["ports", tr("Other ports")], ["ghost", tr("Device not in the asset list")]],
+};
+const GROUP_KEY = "ngc.topology.groupBy";
+const readGroupBy = () => { try { return localStorage.getItem(GROUP_KEY) ?? "site"; } catch { return "site"; } };
+
+function download(name, blob) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+function svgToPng(svg) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+        img.onload = () => {
+            const scale = Math.min(2, 16000 / Math.max(img.width, img.height));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.ceil(img.width * scale);
+            canvas.height = Math.ceil(img.height * scale);
+            const ctx = canvas.getContext("2d");
+            ctx.scale(scale, scale);
+            ctx.drawImage(img, 0, 0);
+            URL.revokeObjectURL(url);
+            canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("png"))), "image/png");
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("svg")); };
+        img.src = url;
+    });
+}
 
 export const TopologyDashboard = () => {
     const dispatch = useDispatch();
@@ -67,11 +124,40 @@ export const TopologyDashboard = () => {
     };
     const [search, setSearch] = useSearchParams();
     const tab = search.get("tab") === "neighbors" ? "neighbors" : "map";
+    const view = VIEWS.includes(search.get("view")) ? search.get("view") : "mine";
     const focusLink = Number(search.get("link")) || null;
+    const canWrite = usePermission("topology", "write");
+
+    const [compare, setCompare] = useState(null);
+    const [compareError, setCompareError] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const [notice, setNotice] = useState(null);           // { ok, text }
+    const [selectedKey, setSelectedKey] = useState(null);
+    const [arrangeSeq, setArrangeSeq] = useState(0);
+    const [groupBy, setGroupByState] = useState(readGroupBy);
+    const [addAsset, setAddAsset] = useState(null);       // an unknown neighbour being added as an asset
+    const exportRef = useRef(null);
+    const setGroupBy = (value) => {
+        setGroupByState(value);
+        try { localStorage.setItem(GROUP_KEY, value); } catch { /* the choice is only not remembered */ }
+    };
+
+    const loadCompare = useCallback(() => api.get("/api/topology/discovery/compare")
+        .then(({ data }) => { setCompare(data); setCompareError(null); })
+        .catch((e) => setCompareError(errorText(e, tr("Could not compare the map with what the devices report")))), []);
 
     useEffect(() => {
-        if (tab === "map") dispatch(fetchTopology());
-    }, [dispatch, tab]);
+        if (tab === "map") {
+            dispatch(fetchTopology());
+            loadCompare();
+        }
+    }, [dispatch, tab, loadCompare]);
+
+    useEffect(() => {
+        if (!notice) return;
+        const timer = setTimeout(() => setNotice(null), 5000);
+        return () => clearTimeout(timer);
+    }, [notice]);
 
     // Open the link the URL names (an alert, "Show on map" in Neighbours) once the graph is loaded.
     const [focused, setFocused] = useState(null);
@@ -83,12 +169,115 @@ export const TopologyDashboard = () => {
         }
     }
 
-    const go = (name, linkId) => {
+    const go = (name, linkId, nextView) => {
         const p = new URLSearchParams();
         if (name === "neighbors") p.set("tab", "neighbors");
+        const v = nextView || (linkId ? "mine" : view);
+        if (name === "map" && v !== "mine") p.set("view", v);
         if (linkId) p.set("link", String(linkId));
         setFocused(null);
+        setSelectedKey(null);
         setSearch(p, { replace: !linkId });
+    };
+    const setView = (v) => {
+        if (v !== "mine") { setSelectedLink(null); setSelectedCloud(null); setSelectedCloudLink(null); setShowValidation(false); }
+        go("map", null, v);
+    };
+
+    const model = buildView(view, { nodes, links, clouds, cloudLinks }, compare);
+
+    const refreshAll = () => Promise.all([loadCompare(), dispatch(fetchTopology())]);
+
+    const act = async (action, item) => {
+        setBusy(true);
+        try {
+            if (action === "remove") {
+                const res = await dispatch(deleteTopologyLink(item.link_id));
+                if (res.error) throw new Error(res.payload);
+                setNotice({ ok: true, text: tr("Removed from your map.") });
+            } else {
+                await api.post(`/api/topology/discovery/compare/${action}`, { key: item.key });
+                setNotice({ ok: true, text: {
+                    add: tr("Added to your map."), ports: tr("The ports on your map are corrected."),
+                    ignore: tr("Ignored: it stays listed under Ignored."), unignore: tr("Listed again."),
+                }[action] });
+            }
+            if (selectedKey === item.key) setSelectedKey(null);
+            await refreshAll();
+        } catch (e) {
+            setNotice({ ok: false, text: e?.response ? errorText(e, tr("The request failed")) : (e?.message || tr("The request failed")) });
+            loadCompare();
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const addAll = async () => {
+        const todo = compare.items.filter((i) => i.kind === "found_only" && !i.ignored);
+        if (!window.confirm(tr("Add all {{value}} discovered links to your map?", { value: n(todo.length) }))) return;
+        setBusy(true);
+        let done = 0;
+        for (const item of todo) {
+            try { await api.post("/api/topology/discovery/compare/add", { key: item.key }); done += 1; } catch { /* listed again below */ }
+        }
+        setNotice({ ok: done === todo.length, text: tr("{{done}} of {{total}} links added to your map.", { done: n(done), total: n(todo.length) }) });
+        await refreshAll();
+        setBusy(false);
+    };
+
+    const [reading, setReading] = useState(false);
+    const readNow = async () => {
+        setReading(true);
+        try {
+            const { data } = await api.post("/api/topology/discovery/read-now");
+            setNotice({ ok: true, text: tr("Read {{value}} devices.", { value: n(data?.devices_read ?? 0) }) });
+            await refreshAll();
+        } catch (e) {
+            setNotice({ ok: false, text: errorText(e, tr("The devices could not be read")) });
+        } finally {
+            setReading(false);
+        }
+    };
+
+    const arrange = () => {
+        if (view !== "found" && canWrite
+            && !window.confirm(tr("Arrange every device in layers, the outside world and firewalls on top? The places you dragged them to are replaced."))) return;
+        setArrangeSeq((s) => s + 1);
+    };
+    const saveArranged = async (positions) => {
+        if (!canWrite) return;
+        const assets = positions.filter((p) => /^\d+$/.test(p.id))
+            .map((p) => ({ asset_id: Number(p.id), pos_x: Math.round(p.x), pos_y: Math.round(p.y) }));
+        try {
+            if (assets.length) await api.put("/api/topology/nodes/positions", { positions: assets });
+            for (const p of positions.filter((x) => x.id.startsWith("c-"))) {
+                await dispatch(updateCloud({ cloudId: Number(p.id.slice(2)), changes: { pos_x: Math.round(p.x), pos_y: Math.round(p.y) } }));
+            }
+            dispatch(fetchTopology());
+        } catch (e) {
+            setNotice({ ok: false, text: errorText(e, tr("The new places could not be saved")) });
+        }
+    };
+
+    const exportAs = async (kind) => {
+        const snap = exportRef.current?.();
+        if (!snap) return;
+        const title = `${tr("Topology")} — ${VIEW_LABEL[view]}`;
+        const name = `ngcorion-topology-${view}`;
+        if (kind === "drawio") {
+            download(`${name}.drawio`, new Blob([toDrawio(snap.nodes, snap.edges, snap.groups, { title })], { type: "application/xml" }));
+            return;
+        }
+        const svg = toSvg(snap.nodes, snap.edges, snap.groups, { title, rtl: currentLanguage() === "fa" });
+        if (kind === "svg") download(`${name}.svg`, new Blob([svg], { type: "image/svg+xml" }));
+        else {
+            try { download(`${name}.png`, await svgToPng(svg)); } catch { setNotice({ ok: false, text: tr("The picture could not be made") }); }
+        }
+    };
+
+    const pickItem = (key) => {
+        setSelectedKey(key);
+        if (key) document.querySelector(`.topo-diff[data-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     };
     const found = links.filter((l) => l.origin === "lldp" || l.origin === "cdp");
     const missing = found.filter((l) => l.missing_since).length;
@@ -183,52 +372,111 @@ export const TopologyDashboard = () => {
 
     return (
         <div className="topology-container">
-            <div className="topology-toolbar">
-                {tabs}
-                <div className="topology-toolbar-info">
-                    <span>{tr("{{length}} assets", { length: n(nodes.length) })}</span>
-                    <span className="topology-toolbar-sep">•</span>
-                    <span>{tr("{{length}} links", { length: n(links.length) })}</span>
-                    {clouds.length > 0 && <><span className="topology-toolbar-sep">•</span>
-                        <span>{tr("{{value}} external networks", { value: n(clouds.length) })}</span></>}
-                    {found.length > 0 && <><span className="topology-toolbar-sep">•</span>
-                        <span>{tr("{{value}} found by LLDP/CDP", { value: n(found.length) })}</span></>}
-                    {missing > 0 && <><span className="topology-toolbar-sep">•</span>
-                        <span className="topology-missing-count">{tr("{{value}} no longer reported", { value: n(missing) })}</span></>}
+            <div className="topology-toolbar topology-toolbar-views">
+                <div className="topo-left">
+                    {tabs}
+                    <div className="topo-seg" role="tablist" aria-label={tr("View")}>
+                        {VIEWS.map((v) => (
+                            <button key={v} type="button" role="tab" aria-selected={view === v} className={view === v ? "is-on" : ""}
+                                    onClick={() => setView(v)}>
+                                {VIEW_LABEL[v]}
+                                {v === "compare" && compare && (compare.summary.ports + compare.summary.drawn_only + compare.summary.found_only) > 0 && (
+                                    <span className="topo-seg-badge">{n(compare.summary.ports + compare.summary.drawn_only + compare.summary.found_only)}</span>
+                                )}
+                            </button>
+                        ))}
+                    </div>
                 </div>
                 <div className="topology-toolbar-actions">
-                    <button className="topology-btn" onClick={() => openCloud({ ...NEW_CLOUD })}>
-                        <i className="fa-solid fa-cloud" /> {" "}{tr("Add external network")}
+                    <label className="topo-groupby">
+                        <span>{tr("Boxes")}</span>
+                        <select value={groupBy} onChange={(e) => setGroupBy(e.target.value)}>
+                            <option value="">{tr("None")}</option>
+                            <option value="site">{tr("By location")}</option>
+                            <option value="zone">{tr("By network zone")}</option>
+                        </select>
+                    </label>
+                    <button className="topology-btn" onClick={arrange} disabled={!model.nodes.length}>
+                        <i className="fa-solid fa-sitemap" /> {" "}{tr("Auto-arrange")}
                     </button>
-                    <button className="topology-btn" onClick={() => dispatch(fetchTopology())} disabled={isLoading}>
-                        <i className="fa-solid fa-arrows-rotate" /> {" "}{tr("Refresh")}
+                    {canWrite && view !== "mine" && (
+                        <button className="topology-btn" onClick={readNow} disabled={reading}>
+                            <i className={`fa-solid ${reading ? "fa-spinner fa-spin" : "fa-tower-broadcast"}`} /> {" "}{reading ? tr("Reading…") : tr("Read now")}
+                        </button>
+                    )}
+                    {view === "mine" && (
+                        <button className="topology-btn" onClick={() => openCloud({ ...NEW_CLOUD })}>
+                            <i className="fa-solid fa-cloud" /> {" "}{tr("Add external network")}
+                        </button>
+                    )}
+                    <button className="topology-btn" onClick={() => refreshAll()} disabled={isLoading} aria-label={tr("Refresh")} title={tr("Refresh")}>
+                        <i className="fa-solid fa-arrows-rotate" />
                     </button>
-                    <button className="topology-btn topology-btn-primary" onClick={handleValidate}>
-                        <i className="fa-solid fa-clipboard-check" /> {" "}{tr("Validate")}
-                    </button>
+                    <details className="topo-export">
+                        <summary className="topology-btn"><i className="fa-solid fa-download" /> {tr("Export")}</summary>
+                        <div className="topo-export-menu">
+                            <button type="button" onClick={(e) => { e.currentTarget.closest("details").open = false; exportAs("svg"); }}>{tr("SVG picture")}</button>
+                            <button type="button" onClick={(e) => { e.currentTarget.closest("details").open = false; exportAs("png"); }}>{tr("PNG picture")}</button>
+                            <button type="button" onClick={(e) => { e.currentTarget.closest("details").open = false; exportAs("drawio"); }}>{tr("draw.io file")}</button>
+                        </div>
+                    </details>
+                    {view === "mine" && (
+                        <button className="topology-btn topology-btn-primary" onClick={handleValidate}>
+                            <i className="fa-solid fa-clipboard-check" /> {" "}{tr("Validate")}
+                        </button>
+                    )}
+                </div>
+            </div>
+            <div className="topo-explain">
+                <p>{VIEW_EXPLAIN[view]}</p>
+                <div className="topo-status">
+                    {compare && view !== "mine" ? (
+                        <>
+                            <span>{tr("Last LLDP/CDP read")}: <b>{compare.coverage.last_read_at ? formatWhen(compare.coverage.last_read_at) : tr("never")}</b></span>
+                            <span>{tr("Devices reporting")}: <b>{tr("{{reporting}} of {{sources}}", { reporting: n(compare.coverage.reporting), sources: n(compare.coverage.sources) })}</b></span>
+                            <span>{tr("Discovered links")}: <b>{n(compare.summary.found_links)}</b></span>
+                            <span>{tr("Links on your map")}: <b>{n(compare.summary.drawn_links)}</b></span>
+                        </>
+                    ) : (
+                        <>
+                            <span>{tr("{{length}} assets", { length: n(nodes.length) })}</span>
+                            <span>{tr("{{length}} links", { length: n(links.length) })}</span>
+                            {clouds.length > 0 && <span>{tr("{{value}} external networks", { value: n(clouds.length) })}</span>}
+                            {found.length > 0 && <span>{tr("{{value}} found by LLDP/CDP", { value: n(found.length) })}</span>}
+                            {missing > 0 && <span className="topology-missing-count">{tr("{{value}} no longer reported", { value: n(missing) })}</span>}
+                        </>
+                    )}
                 </div>
             </div>
 
-            {(error || successMessage) && (
-                <div className={`topology-toast ${error ? "topology-toast-error" : "topology-toast-success"}`}>
-                    {error || successMessage}
+            {(error || successMessage || notice) && (
+                <div className={`topology-toast ${error || (notice && !notice.ok && !successMessage) ? "topology-toast-error" : "topology-toast-success"}`} role="status">
+                    {error || successMessage || notice.text}
                 </div>
             )}
 
             <div className="topology-body">
                 <div className="topology-canvas-wrap">
-                    {isLoading ? (
+                    {isLoading && !nodes.length ? (
                         <div className="topology-empty">{tr("Loading topology…")}</div>
-                    ) : nodes.length === 0 && clouds.length === 0 ? (
+                    ) : view !== "mine" && !compare ? (
+                        <div className="topology-empty">{compareError || tr("Comparing with what the devices report…")}</div>
+                    ) : model.nodes.length === 0 ? (
                         <div className="topology-empty">
-                            {tr("No assets yet. Add assets in Asset Management to see them here.")}
+                            {view === "found"
+                                ? tr("The devices report no links yet. Give the routers and switches an SNMP credential (NOC → Hosts) and turn on LLDP or CDP on them.")
+                                : tr("No assets yet. Add assets in Asset Management to see them here.")}
                         </div>
                     ) : (
                         <TopologyCanvas
-                            nodes={nodes}
-                            links={links}
-                            clouds={clouds}
-                            cloudLinks={cloudLinks}
+                            model={model}
+                            view={view}
+                            groupBy={groupBy}
+                            arrangeSeq={arrangeSeq}
+                            selectedKey={selectedKey}
+                            exportRef={exportRef}
+                            onArranged={saveArranged}
+                            onItemClick={pickItem}
                             onConnect={handleConnect}
                             onEdgeClick={handleEdgeClick}
                             onNodeDragStop={handleNodeDragStop}
@@ -240,18 +488,25 @@ export const TopologyDashboard = () => {
                         />
                     )}
                     <div className="topology-hint">
-                        {tr("Drag a device to rearrange it - the layout is saved. Drag from a device's port to another device's port to create a link. Click a link to edit it.")}
-                        {" "}{tr("Add external network draws the Internet, MPLS, a WAN or a cloud: drag from a device's port to it to connect the device.")}
+                        {view === "mine" && <>
+                            {tr("Drag a device to rearrange it - the layout is saved. Drag from a device's port to another device's port to create a link. Click a link to edit it.")}
+                            {" "}{tr("Add external network draws the Internet, MPLS, a WAN or a cloud: drag from a device's port to it to connect the device.")}
+                        </>}
+                        {view === "found" && tr("Arranged by itself after every read; dragging here is not saved. A device with an orange frame does not report its neighbours.")}
+                        {view === "compare" && tr("Click a link or a difference to pick it out. A device with an orange frame does not report its neighbours, so its links cannot be checked.")}
                         <div className="topology-legend">
-                            <span><i />{tr("Link")}</span>
-                            <span><i className="is-external" />{tr("To an external network")}</span>
-                            <span><i className="is-planned" />{tr("Planned, or a hosted VM")}</span>
-                            <span><i className="is-missing" />{tr("Found by LLDP/CDP, no longer reported")}</span>
+                            {LEGEND[view].map(([k, label]) => <span key={k}><i className={`topo-key topo-key-${k}`} />{label}</span>)}
+                            {view !== "mine" && <span><i className="topo-key-silent" />{tr("Does not report its neighbours")}</span>}
                         </div>
                     </div>
                 </div>
 
-                {selectedLink && (
+                {view !== "mine" && compare && (
+                    <ComparePanel data={compare} view={view} selectedKey={selectedKey} canWrite={canWrite} busy={busy}
+                                  onPick={pickItem} onAct={act} onAddAll={addAll} onAddAsset={(item) => setAddAsset(item)} />
+                )}
+
+                {view === "mine" && selectedLink && (
                     <aside className="topology-panel">
                         <div className="topology-panel-header">
                             <h3>{selectedLink.link_type === "hosted" ? tr("Hosted-on relationship") : tr("Link details")}</h3>
@@ -384,7 +639,7 @@ export const TopologyDashboard = () => {
                     </aside>
                 )}
 
-                {selectedCloud && (
+                {view === "mine" && selectedCloud && (
                     <aside className="topology-panel" aria-label={tr("External network")}>
                         <div className="topology-panel-header">
                             <h3>{selectedCloud.id ? tr("External network") : tr("Add external network")}</h3>
@@ -441,7 +696,7 @@ export const TopologyDashboard = () => {
                     </aside>
                 )}
 
-                {selectedCloudLink && (
+                {view === "mine" && selectedCloudLink && (
                     <aside className="topology-panel" aria-label={tr("Connection to an external network")}>
                         <div className="topology-panel-header">
                             <h3>{tr("Connection to an external network")}</h3>
@@ -501,7 +756,7 @@ export const TopologyDashboard = () => {
                     </aside>
                 )}
 
-                {showValidation && (
+                {view === "mine" && showValidation && (
                     <aside className="topology-panel">
                         <div className="topology-panel-header">
                             <h3>{tr("Validation")}</h3>
@@ -530,6 +785,18 @@ export const TopologyDashboard = () => {
                     </aside>
                 )}
             </div>
+            {addAsset && (
+                <AddAssetDrawer
+                    neighbor={{
+                        id: addAsset.neighbor_id, remote_name: addAsset.remote_name, guess_icon: addAsset.guess_icon,
+                        chassis_id: addAsset.chassis_id, chassis_kind: addAsset.chassis_kind, remote_mgmt_ip: addAsset.remote_mgmt_ip,
+                        vendor: addAsset.vendor, local_port: addAsset.local_port,
+                        device: { id: addAsset.a, name: compare?.assets?.[addAsset.a] ?? `#${addAsset.a}` },
+                    }}
+                    onClose={() => setAddAsset(null)}
+                    onDone={() => { setAddAsset(null); setNotice({ ok: true, text: tr("Added to the inventory and to your map.") }); refreshAll(); }}
+                />
+            )}
         </div>
     );
 };

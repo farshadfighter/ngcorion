@@ -70,7 +70,7 @@ function Banner({ data, canRead, onRead, reading, isAdmin, onSettings }) {
     );
 }
 
-function AddAssetDrawer({ neighbor, onClose, onDone }) {
+export function AddAssetDrawer({ neighbor, onClose, onDone }) {
     const [types, setTypes] = useState(null);
     const [form, setForm] = useState({ asset_name: defaultName(neighbor), asset_type_id: "", hostname: "", description: "" });
     const [error, setError] = useState(null);
@@ -291,7 +291,7 @@ function Settings({ data, isAdmin, onSaved }) {
                                onChange={(e) => setForm({ ...form, auto_links: e.target.checked })} />
                         {t("Put the links found on the map automatically")}
                     </label>
-                    <p className="bkm-small bkm-muted">{t("Otherwise the links are listed under “Not on the map” and drawn one by one with “Add to map”. Links drawn by hand are never changed; when the devices report the same cable, the link is only marked as confirmed.")}</p>
+                    <p className="bkm-small bkm-muted">{t("Off by default: your map stays as you draw it, and Topology > Map > Compare shows what the devices report that the map does not (add each one there, or with “Add to map”). Links drawn by hand are never changed; when the devices report the same cable, the link is only marked as confirmed.")}</p>
                     {msg && <div className={`bkm-note ${msg.ok ? "bkm-note-ok" : "bkm-note-error"}`}>{msg.text}</div>}
                     {isAdmin && <div><button type="button" className="bkm-btn bkm-btn-primary" disabled={busy || !changed} onClick={save}>{t("Save")}</button></div>}
                 </div>

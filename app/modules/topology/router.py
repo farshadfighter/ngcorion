@@ -23,6 +23,7 @@ from app.modules.topology.schemas import (
     TopologyGraph,
     TopologyNode,
     TopologyNodePositionUpdate,
+    TopologyNodePositions,
     TopologyLinkSummary,
     TopologyLinkCreate,
     TopologyLinkUpdate,
@@ -62,6 +63,10 @@ def get_topology(
             ip_address=a.ip_address,
             port_count=getattr(a, "port_count", None),
             interfaces=interfaces.get(a.id),
+            site=a.location.site_name if a.location else None,
+            floor=a.location.floor if a.location else None,
+            room=a.location.room if a.location else None,
+            zone=a.asset_role,
             pos_x=positions[a.id].pos_x if a.id in positions else None,
             pos_y=positions[a.id].pos_y if a.id in positions else None,
         )
@@ -85,6 +90,16 @@ def save_node_position(
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
     TopologyService.save_position(db, asset_id, request.pos_x, request.pos_y)
+
+
+@router.put("/nodes/positions", status_code=204)
+def save_node_positions(
+    request: TopologyNodePositions,
+    current_user: User = Depends(require_permission("topology", "write")),
+    db: Session = Depends(get_db),
+):
+    """Save many nodes' places at once ("Auto-arrange"); assets that no longer exist are skipped."""
+    TopologyService.save_positions(db, [(p.asset_id, p.pos_x, p.pos_y) for p in request.positions])
 
 
 @router.post("/links", response_model=TopologyLinkSummary, status_code=201)

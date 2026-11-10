@@ -33,6 +33,18 @@ from app.modules.noc import lldp as L
 from app.modules.noc import topology_discovery as TD
 from app.modules.noc import topology_router as R
 
+@pytest.fixture(autouse=True)
+def _found_links_on_the_map(monkeypatch):
+    """These tests exercise putting found links on the map by themselves, which is opt-in since
+    2.5.0 (the drawn map stays the organisation's; Topology > Compare shows what is found)."""
+    monkeypatch.setitem(TD.DEFAULTS, "auto_links", True)
+
+
+def test_found_links_are_not_put_on_the_map_by_default(monkeypatch):
+    monkeypatch.undo()                     # the module's own default, without the fixture above
+    assert TD.DEFAULTS["auto_links"] is False
+
+
 
 @pytest.fixture
 def db():
@@ -221,6 +233,25 @@ def test_both_sides_make_one_link(db):
     # The same again: nothing new, the link confirmed.
     r2 = _sweep_both(db, a, b, t0 + timedelta(hours=1), extra=[ap])
     assert r2["links_created"] == 0 and r2["links_confirmed"] == 1 and len(_found(db, a, b)) == 1
+
+
+def test_the_first_read_confirms_a_drawn_link_in_the_apps_session():
+    """The application's sessions do not autoflush (app/core/database.py): neighbours matched in the
+    same read must still confirm the drawn link."""
+    connection = engine.connect()
+    trans = connection.begin()
+    db = Session(bind=connection, join_transaction_mode="create_savepoint", autoflush=False)
+    try:
+        a, b = _two_switches(db)
+        db.add(TopologyLink(source_asset_id=a.id, destination_asset_id=b.id, source_interface="Gi1/0/24",
+                            destination_interface="Gi1/0/1", status="active"))
+        db.flush()
+        r = _sweep_both(db, a, b, datetime.utcnow().replace(microsecond=0))
+        assert r["links_confirmed"] == 1 and r["links_created"] == 0
+    finally:
+        db.close()
+        trans.rollback()
+        connection.close()
 
 
 def test_matching_by_mac_address_and_name(db):

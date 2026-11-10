@@ -13,7 +13,7 @@ class TopologyService:
     @staticmethod
     def get_nodes(db: Session):
         """All assets, as topology nodes (type eager-loaded: name and icon)."""
-        return db.query(Asset).options(joinedload(Asset.asset_type)).all()
+        return db.query(Asset).options(joinedload(Asset.asset_type), joinedload(Asset.location)).all()
 
     @staticmethod
     def get_links(db: Session):
@@ -93,6 +93,25 @@ class TopologyService:
         db.commit()
         db.refresh(row)
         return row
+
+    @staticmethod
+    def save_positions(db: Session, positions) -> int:
+        """Upsert many positions in one commit; ids that are not assets are left out."""
+        ids = {a for a, _, _ in positions}
+        known = {a for (a,) in db.query(Asset.id).filter(Asset.id.in_(ids))} if ids else set()
+        rows = {r.asset_id: r for r in db.query(TopologyNodePosition).filter(TopologyNodePosition.asset_id.in_(known))}
+        now = datetime.utcnow()
+        for asset_id, pos_x, pos_y in positions:
+            if asset_id not in known:
+                continue
+            row = rows.get(asset_id)
+            if row is None:
+                row = rows[asset_id] = TopologyNodePosition(asset_id=asset_id, pos_x=pos_x, pos_y=pos_y)
+                db.add(row)
+            else:
+                row.pos_x, row.pos_y, row.updated_at = pos_x, pos_y, now
+        db.commit()
+        return len(known)
 
     @staticmethod
     def get_link(db: Session, link_id: int) -> Optional[TopologyLink]:

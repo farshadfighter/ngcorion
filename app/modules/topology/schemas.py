@@ -21,15 +21,30 @@ class TopologyNode(BaseModel):
     # these instead of its generic port catalog, so links (drawn or found over LLDP/CDP) sit on the
     # real port. None when the asset is not polled over SNMP.
     interfaces: Optional[list[str]] = None
+    # For grouping on the map: the asset's location (site, floor, room) and network zone.
+    site: Optional[str] = None
+    floor: Optional[str] = None
+    room: Optional[str] = None
+    zone: Optional[str] = None
     # None means "never dragged" - the frontend falls back to its grid layout.
     pos_x: Optional[float] = None
     pos_y: Optional[float] = None
 
 
 class TopologyNodePositionUpdate(BaseModel):
-    """Body of moving a node on the topology canvas."""
-    pos_x: float
-    pos_y: float
+    """Body of moving a node on the topology canvas. Finite and bounded: a NaN or an infinity
+    (Python's JSON reader accepts both) stored here would break the graph's JSON for everyone."""
+    pos_x: float = Field(..., ge=-1e7, le=1e7, allow_inf_nan=False)
+    pos_y: float = Field(..., ge=-1e7, le=1e7, allow_inf_nan=False)
+
+
+class TopologyNodePositionItem(TopologyNodePositionUpdate):
+    asset_id: int
+
+
+class TopologyNodePositions(BaseModel):
+    """Body of "Auto-arrange": every node's new place at once."""
+    positions: list[TopologyNodePositionItem] = Field(..., max_length=5000)
 
 
 class TopologyLinkSummary(BaseModel):

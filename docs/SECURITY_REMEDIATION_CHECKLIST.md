@@ -901,7 +901,7 @@ one depends on. Probes against a running instance on loopback.
 
 ---
 
-## Phase 5 — Review of 2.4.1 (OWASP WSTG, 2026-11-10)
+## Phase 5 — Review of 2.4.1, released as 2.5.0 (OWASP WSTG, 2026-11-10)
 
 A pass over everything added since 2.1.2 (signed software updates and their root installer, outbound
 proxy, appliance SSH and disk growth, CVE recommended actions, delivery policy, benchmark policy) and the
@@ -955,6 +955,23 @@ of all 54 pages at desktop and phone width (console, page and API errors, overfl
 
 Accepted, as before: `style-src 'unsafe-inline'` (inline styles of the UI; `script-src 'self'`), the
 self-hosted `/docs` page without sign-in (its schema needs one), the paramiko SHA-1 fallback (SECURITY.md).
+
+### 2.5.0 additions: topology "your map, discovered, compare"
+
+- [x] Reading the comparison needs topology read; adding a found link, correcting ports, ignoring and
+  listing again, and saving many positions at once need topology write (tests check every route).
+- [x] A difference can be ignored only while it is listed (the key is looked up in the current
+  comparison, length-limited); nothing else can be stored under an arbitrary key.
+- [x] Node positions are finite and bounded (|x|, |y| ≤ 10^7): a NaN or infinity (accepted by
+  Python's JSON reader) would have made `GET /api/topology/` fail for every user. Applies to the
+  existing single-node endpoint too. The bulk endpoint takes at most 5000 nodes and skips ids that
+  are not assets.
+- [x] A neighbour's self-reported name goes into the audit trail without line breaks or control
+  characters, at most 120 characters; the UI renders it as text.
+- [x] Exports are built in the browser from the shown data; every name is XML-escaped in SVG and
+  draw.io (unit tests parse both).
+- [x] Found while testing: on the application's sessions (no autoflush) a device read for the first
+  time confirmed or drew its links only at the next read; fixed, with a test on such a session.
 
 ## Cross-cutting notes
 
