@@ -30,6 +30,9 @@ slower.
 | `NGCORION_BACKEND_IMAGE` | (build one) | Package an existing backend image, e.g. the one CI built |
 | `PACKER_ACCELERATOR` | `kvm` | `tcg` without hardware virtualisation |
 | `BASE_IMAGE_URL`, `BASE_IMAGE_CHECKSUM` | Ubuntu 24.04 cloud image | Another cloud-init image, e.g. Debian 13 `genericcloud` |
+| `UPDATE_SIGNING_KEY` | (none) | The update signing key (PEM); when set, the signed update package is made too |
+| `UPDATE_MIN_FROM` | `2.4.0` | The oldest installed version the package installs over |
+| `UPDATE_PACKAGE_PYTHON` | `python3` | A Python with `cryptography` for `scripts/make_update_package.py` |
 
 What happens:
 
@@ -45,6 +48,9 @@ What happens:
    finalizer, which Packer runs last: it removes the SSH server, cloud-init
    and the build account, clears the machine-id and logs, and powers off.
 6. `make-ova.sh` converts the disk into the OVA and the VHDX.
+7. With `UPDATE_SIGNING_KEY`: `scripts/make_update_package.py` makes
+   `ngcorion-<version>.ngcupd` (the backend image and the allow-listed files of
+   `/opt/ngcorion` and the system) and its signed manifest files.
 
 ### On GitHub
 
@@ -96,8 +102,8 @@ unattended.
 
 After the first start, the console shows the status (with the disk usage and
 SSH) and a menu: network, host name, NTP, a check of the connection to the
-license server, using the whole disk, SSH access, restart, the application
-log, resetting the web administrator's password, reboot and shut down. There
+license server, using the whole disk, SSH access, the software update status,
+restart, the application log, resetting the web administrator's password, reboot and shut down. There
 is no shell and no
 login prompt on any terminal; Ctrl-C only returns to the menu.
 
@@ -129,8 +135,37 @@ the system partition and its filesystem online (growpart, resize2fs), or at
 once with the console's "Use the whole disk (after enlarging it)". A second
 disk is not used.
 
-Not done yet: an encrypted disk tied to the license, a read-only root
-filesystem and signed appliance updates.
+Not done yet: an encrypted disk tied to the license and a read-only root
+filesystem.
+
+## Software updates
+
+From 2.4.0 an appliance is updated in place from the web interface
+(Administration > Backup and software update > Software update), online from
+the public release repository `falizadeh/ngcorion-releases` on
+git.ngcorion.com or by uploading the `.ngcupd` file. Older appliances are
+replaced by a new image once (admin guide, section 11.2).
+
+* The web application (UID 10001) verifies the package's signature, keeps it
+  in `/var/lib/ngcorion-update/packages` and writes a request there; it cannot
+  install anything itself.
+* `ngcorion-updater.service` (root, `python3 -m ngcorion_appliance updater`)
+  reads the request, verifies the signature and every checksum again with its
+  own copy of the key (`update_keys.py`, checked with `openssl`), and installs:
+  a backup (pg_dump, `/opt/ngcorion`, the current image tagged
+  `ngcorion/backend:before-update`, kept in `/var/lib/ngcorion-updater`, root
+  only), the new image, the allow-listed files (`update.py`, `allowed()`),
+  `docker compose up`, then a health and version check. A failure, or a new
+  version that is not healthy within 25 minutes, puts the previous version and
+  its database back; so does a restart in the middle of an update.
+* "Go back to version" restores the state before the last update (one step).
+* The console's "Software update status" shows the installer's state and the
+  last updates; `journalctl -u ngcorion-updater` has the details.
+
+Publishing: the appliance workflow makes the package with the signing key held
+only in the repository secret `UPDATE_SIGNING_KEY`; Actions > "Publish update to
+customers" puts a published release's package on git.ngcorion.com
+(`docs/RELEASING.md`).
 
 ## Code
 
@@ -144,5 +179,6 @@ filesystem and signed appliance updates.
 | `system.py` | applying settings to the machine; the license server connection check |
 | `wizard.py` | the first-start questions and the setup sequence |
 | `console.py` | the menu |
+| `update.py`, `update_keys.py` | the software update installer and the keys it trusts |
 
-Tests: `tests/test_appliance.py` (part of the normal pytest run).
+Tests: `tests/test_appliance.py` and `tests/test_appliance_update.py` (part of the normal pytest run).

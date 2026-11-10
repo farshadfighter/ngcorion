@@ -332,5 +332,17 @@ forbidding pulls). See `appliance/README.md`.
 - **Console**: a menu, never a shell. No SSH server, no login prompts, root
   locked, GRUB entries not editable; the build account and SSH are removed
   when the image is sealed.
+- **Software updates** (2.4.0 and later): signed packages (`.ngcupd`: an
+  Ed25519-signed manifest with the SHA-256 of the container image and of the
+  files it may change) from the public release repository on
+  `git.ngcorion.com` or uploaded on the web page. The web application
+  (`app/modules/software_update`) verifies, stores and asks; it installs
+  nothing itself. The host agent `ngcorion-updater` (root,
+  `appliance/ngcorion_appliance/update.py`) shares only the spool
+  `/var/lib/ngcorion-update` with it (request, status, history as JSON),
+  verifies the package again with its own copy of the key, backs up the
+  database, files and image, loads the image, writes only allow-listed
+  files, restarts and checks `/health`; on failure it restores the previous
+  version and database.
 - **Identity**: the machine-id is emptied when the image is sealed, so every
   deployed appliance gets its own, and with it its own license fingerprint.
