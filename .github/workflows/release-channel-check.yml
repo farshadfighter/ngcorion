@@ -88,14 +88,18 @@ jobs:
         run: |
           set -eu
           if [ -z "$TOKEN" ]; then echo "::error::The secret GITEA_RELEASE_TOKEN is not set."; exit 1; fi
-          code=$(curl -sS $TLS -m 30 -o me.json -w '%{http_code}' -H "Authorization: token $TOKEN" "$GITEA/api/v1/user")
-          if [ "$code" != 200 ]; then echo "::error::GITEA_RELEASE_TOKEN is refused (HTTP $code)."; exit 1; fi
-          python3 -c 'import json; print("OK: the token is the user", json.load(open("me.json"))["login"])'
-          curl -sS $TLS -m 30 -o repo.json -H "Authorization: token $TOKEN" "$GITEA/api/v1/repos/$RELEASE_REPO"
+          # Only the release repository and the packages are asked about: the token needs no other
+          # permission (not even "user", so /api/v1/user rightly answers 403).
+          code=$(curl -sS $TLS -m 30 -o repo.json -w '%{http_code}' -H "Authorization: token $TOKEN" "$GITEA/api/v1/repos/$RELEASE_REPO")
+          if [ "$code" != 200 ]; then echo "::error::With GITEA_RELEASE_TOKEN, $RELEASE_REPO answers HTTP $code (the token needs repository: Read and Write)."; exit 1; fi
           python3 -c 'import json; p = json.load(open("repo.json")).get("permissions") or {}; print("permissions:", p); assert p.get("push"), "the token user cannot write to the release repository"'
           code=$(curl -sS $TLS -m 30 -o rel.json -w '%{http_code}' -H "Authorization: token $TOKEN" "$GITEA/api/v1/repos/$RELEASE_REPO/releases?limit=1")
           if [ "$code" != 200 ]; then echo "::error::Listing the releases with the token answers HTTP $code (the token needs repository: Read and Write)."; exit 1; fi
           echo "OK: releases readable with the token."
+          owner=${RELEASE_REPO%%/*}
+          code=$(curl -sS $TLS -m 30 -o pkg.json -w '%{http_code}' -H "Authorization: token $TOKEN" "$GITEA/api/v1/packages/$owner?limit=1")
+          if [ "$code" != 200 ]; then echo "::error::Listing $owner's packages with the token answers HTTP $code (the token needs package: Read and Write)."; exit 1; fi
+          echo "OK: packages readable with the token."
 
       - name: A 150 MB file uploads as a generic package (and is deleted)
         if: inputs.upload_test
