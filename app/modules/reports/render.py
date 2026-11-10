@@ -28,7 +28,9 @@ CLASSIFICATION_COLORS = {"public": "#5d6a80", "internal": "#1e3a5f", "confidenti
 def _css(value) -> Markup:
     """A value placed inside a CSS string ("...") in the <style> block."""
     text = str(value if value is not None else "")
-    text = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("<", "\\3c ")
+    text = text.replace("\\", "\\\\").replace('"', '\\"').replace("<", "\\3c ")
+    for brk in ("\r\n", "\n", "\r", "\f"):                   # each ends a CSS string
+        text = text.replace(brk, " ")
     return Markup(text)
 
 

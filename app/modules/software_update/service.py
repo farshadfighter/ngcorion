@@ -31,6 +31,7 @@ import threading
 import time
 import uuid
 import warnings
+from urllib.parse import urljoin
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -214,7 +215,19 @@ def receive_upload(tmp: Path) -> Dict:
 def _get(url: str, **kw) -> requests.Response:
     if not _HOST.match(url):
         raise UpdateError("Releases come only from git.ngcorion.com.")
-    return _http_get(url, timeout=kw.pop("timeout", 30), verify=False, **kw)
+    timeout = kw.pop("timeout", 30)
+    # Redirects are followed by hand, and only within git.ngcorion.com: the server's certificate is
+    # not checked, so an answer must not be able to send this server to another (internal) address.
+    for _ in range(5):
+        r = _http_get(url, timeout=timeout, verify=False, allow_redirects=False, **kw)
+        location = getattr(r, "headers", {}).get("Location") if getattr(r, "is_redirect", False) else None
+        if not location:
+            return r
+        r.close()
+        url = urljoin(url, location)
+        if not _HOST.match(url):
+            raise UpdateError("Releases come only from git.ngcorion.com.")
+    raise UpdateError("The release server redirected too many times.")
 
 
 def _http_get(url: str, **kw) -> requests.Response:
@@ -224,6 +237,8 @@ def _http_get(url: str, **kw) -> requests.Response:
 
 def _server_error(exc: Exception) -> str:
     """What the page says when the release server did not answer usefully (details go to the log)."""
+    if isinstance(exc, (requests.exceptions.ProxyError, requests.exceptions.SSLError)):
+        return outbound.describe(exc, bool(outbound.proxies_for(outbound.UPDATES)))
     if isinstance(exc, requests.HTTPError) and exc.response is not None:
         return f"The release server answered with an error (HTTP {exc.response.status_code})."
     if isinstance(exc, (requests.ConnectionError, requests.Timeout)):

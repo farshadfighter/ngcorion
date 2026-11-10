@@ -229,7 +229,9 @@ def execute_fortinet_audit(
 def discover_vdoms(
     request: Request,
     audit_request: VDOMDiscoveryRequest,
-    current_user: User = Depends(require_permission("AUDITING", "read")),
+    # write, as running the audit: it signs in to the device with the credentials given, which a
+    # read-only user must not be able to make the server do (password guessing through it).
+    current_user: User = Depends(require_permission("AUDITING", "write")),
     db: Session = Depends(get_db)
 ):
     """

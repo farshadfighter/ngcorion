@@ -1174,6 +1174,7 @@ msg("Software update failed, and going back failed too");
 msg("The release server git.ngcorion.com could not be reached; check this server's access to the internet (DNS, proxy, firewall).");
 msg("The release server's answer could not be read.");
 msg("Releases come only from git.ngcorion.com.");
+msg("The release server redirected too many times.");
 msg("The package is signed with a key NGCorion does not trust; it was not made by NGCorion.");
 msg("The package is signed with a key this appliance does not trust.");
 msg("The package's manifest is too large.");

@@ -140,4 +140,4 @@ RUN chmod +x /app/entrypoint.sh
 # starting, in a loop, and the server never came up (found on the appliance).
 # Two minutes still replaces a hung worker.
 ENTRYPOINT ["/app/entrypoint.sh"]
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4", "--timeout-worker-healthcheck", "120"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4", "--timeout-worker-healthcheck", "120", "--no-server-header"]

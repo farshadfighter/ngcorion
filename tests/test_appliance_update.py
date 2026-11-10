@@ -287,3 +287,22 @@ def test_the_image_runs_the_installer():
     assert "ngcorion-updater.service" in prov and "-o 10001 -g 10001 -m 0750 /var/lib/ngcorion-update" in prov
     override = (ROOT / "appliance/rootfs/opt/ngcorion/docker-compose.appliance.yml").read_text()
     assert "/var/lib/ngcorion-update:/var/lib/ngcorion/updates" in override and 'NGCORION_APPLIANCE: "1"' in override
+
+
+def test_a_package_or_request_that_is_a_link_is_never_followed(machine):
+    """The web application can write in the spool; the installer runs as root, so a link there
+    (to any file of the machine) is refused rather than read."""
+    updater, m, tmp = machine
+    secret = tmp / "root-only.ngcupd"
+    secret.write_text("not for the web application")
+    (tmp / "var/lib/ngcorion-update/packages/ngcorion-9.9.9.ngcupd").symlink_to(secret)
+    request(tmp, action="install", package="ngcorion-9.9.9.ngcupd")
+    assert updater.tick() is False
+    assert status(tmp)["message"] == "Not installed: The package file is no longer there."
+    assert not m.ran("openssl") and not m.ran("docker", "exec", "postgres")
+    target = tmp / "elsewhere.json"
+    target.write_text(json.dumps({"id": "abc123", "action": "rollback"}))
+    (tmp / "var/lib/ngcorion-update/request.json").symlink_to(target)
+    updater.tick()
+    assert not (tmp / "var/lib/ngcorion-update/request.json").exists() and target.exists()
+    assert history(tmp)[0]["action"] == "install"                  # no rollback was started

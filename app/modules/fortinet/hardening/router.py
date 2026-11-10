@@ -507,7 +507,8 @@ class FortiGateDeviceOptionsResponse(BaseModel):
 def get_fortinet_device_options(
     audit_result_id: int,
     request: FortiGateDeviceOptionsRequest,
-    current_user: User = Depends(require_permission("HARDENING", "read")),
+    # write, as applying the fix: it signs in to the device with the credentials given.
+    current_user: User = Depends(require_permission("HARDENING", "write")),
     db: Session = Depends(get_db),
 ):
     """
@@ -519,7 +520,7 @@ def get_fortinet_device_options(
 
     POST (not GET) because SSH credentials must travel in the body.
 
-    **Permissions:** Requires HARDENING read permission
+    **Permissions:** Requires HARDENING write permission (it signs in to the device)
     """
     # Object-level access: only the owner of the audit (or an admin) may act on it.
     require_own_result(db, audit_result_id, current_user)
@@ -558,7 +559,8 @@ def get_fortinet_device_options(
 @router.post("/vdoms/discover", response_model=FortiGateVDOMDiscoveryResponse)
 def discover_fortinet_vdoms(
     request: FortiGateVDOMDiscoveryRequest,
-    current_user: User = Depends(require_permission("HARDENING", "read")),
+    # write, as hardening: it signs in to the device with the credentials given.
+    current_user: User = Depends(require_permission("HARDENING", "write")),
     db: Session = Depends(get_db),
 ):
     """
@@ -568,7 +570,7 @@ def discover_fortinet_vdoms(
     list of virtual domains (via `show vdom` over SSH) so they can pick one.
     An empty list means VDOMs are disabled on the device.
 
-    **Permissions:** Requires HARDENING read permission
+    **Permissions:** Requires HARDENING write permission (it signs in to the device)
     """
     from app.models import Asset
 

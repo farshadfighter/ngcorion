@@ -160,6 +160,8 @@ class Updater:
     def tick(self) -> bool:
         """One look at the requests and the schedule. True when an update was installed (the
         installer then exits so systemd starts the new one)."""
+        if self.p(f"{SPOOL}/request.json").is_symlink():      # never read through a link (see install)
+            self.p(f"{SPOOL}/request.json").unlink(missing_ok=True)
         req = self._read_json(f"{SPOOL}/request.json")
         if req:
             self.p(f"{SPOOL}/request.json").unlink(missing_ok=True)
@@ -279,7 +281,9 @@ class Updater:
         try:
             self.step("verify", "running")
             source = self.p(f"{SPOOL}/packages/{req['package']}")
-            if not source.is_file():
+            # The web application may write in the spool: never follow a link it put there (as root,
+            # it could point at any file).
+            if source.is_symlink() or not source.is_file():
                 raise UpdateError("The package file is no longer there.")
             free = shutil.disk_usage(self.p(STATE)).free
             if free < 3 * source.stat().st_size + 2 * 1024 ** 3:

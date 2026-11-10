@@ -1034,6 +1034,7 @@
   "the quiet hours must not start and end at the same time": "شروع و پایان ساعات سکوت نباید یکی باشد",
   "The release server answered with an error (HTTP {{status}}).": "سرور انتشار با خطا پاسخ داد (HTTP {{status}}).",
   "The release server git.ngcorion.com could not be reached; check this server's access to the internet (DNS, proxy, firewall).": "سرور انتشار git.ngcorion.com در دسترس نبود؛ دسترسی این سرور به اینترنت را بررسی کنید (DNS، پراکسی، فایروال).",
+  "The release server redirected too many times.": "سرور انتشار بیش از حد به نشانی دیگری ارجاع داد.",
   "The release server's answer could not be read.": "پاسخ سرور انتشار خوانا نبود.",
   "The request names no valid package.": "درخواست بستهٔ معتبری را نام نبرده است.",
   "The requested end date has already passed; ask for a new request": "تاریخ پایان درخواستی گذشته است؛ درخواست جدیدی ثبت کنید",
