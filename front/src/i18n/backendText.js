@@ -1162,6 +1162,9 @@ msg("no release");
 
 // software updates (app/modules/software_update, appliance/ngcorion_appliance/update.py)
 msg("Software update failed");
+msg("New NGCorion version available");
+msg("A newer version is on the release server (online appliances)");
+msg("The last software update did not install; the previous version runs");
 msg("Software update failed, and going back failed too");
 msg("The release server git.ngcorion.com could not be reached; check this server's access to the internet (DNS, proxy, firewall).");
 msg("The release server's answer could not be read.");
