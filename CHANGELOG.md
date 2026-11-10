@@ -1,5 +1,41 @@
 # Changelog
 
+## 2.4.0 — 2026-11-10
+
+The last image that has to be deployed: from this version the appliance updates itself.
+
+### New
+
+- Software updates of the appliance, under Administration > Backup and software update >
+  Software update (system administrators). Online appliances check the public release
+  repository on git.ngcorion.com (by hand, or every day with the alert "New NGCorion version
+  available") and download a new version, resuming an interrupted download. Without internet,
+  download the `.ngcupd` file from the release page on another computer and upload it.
+- Every package is signed (Ed25519; the public key is built into NGCorion) and lists the
+  SHA-256 of everything it carries; a changed or foreign package is refused when uploaded or
+  downloaded, and checked again by the installer just before it installs.
+- Install now or at a set time (the schedule can be cancelled). Needs a valid license, a newer
+  version, and the installed version the package requires. The installer
+  (ngcorion-updater.service) backs up the database, the files and the current image, loads the
+  new image, writes only the files an update may change, restarts and checks the new version's
+  health. If anything fails, or the new version is not healthy within 25 minutes, the previous
+  version and its database are put back and the critical alert "Software update failed" is
+  raised; a restart in the middle of an update does the same.
+- "Go back to version …" returns to the state before the last update (data recorded since
+  then is lost). Every step is in the update history and the audit trail; the console shows
+  the installer's status.
+- Release: the appliance build makes the signed package with the key held in the repository
+  secrets; the workflow "Publish update to customers" puts it on git.ngcorion.com.
+
+### Changes
+
+- The certificate of git.ngcorion.com is not checked, as lic.ngcorion.com's (product decision;
+  the server sends an incomplete chain). Only that fixed host is fetched; trust comes from the
+  signature.
+- The menu entry "NGCorion system backup" is now "Backup and software update", with both pages
+  as tabs (the administration group keeps seven entries).
+- Version numbers with more than one dot (2.4.0) now read whole in Persian.
+
 ## 2.3.1 — 2026-10-31
 
 The appliance of 2.3.0 was never built (its tag stays; this is the release with its changes).

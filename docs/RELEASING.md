@@ -32,6 +32,7 @@ Tags are never moved or deleted once pushed; a fix gets a new number.
 | `v2.2.2` | the "Version 2.2.2" commit | 2026-10-31; an offline license file installed on the appliance holds after a reload (every worker process loads a license change) |
 | `v2.3.0` | the "Version 2.3.0" commit | 2026-10-31; its appliance build failed (sudoers directory owned by the build account) and was never published; the license server's certificate is not checked (product decision; signed answers are), appliance disk grows with the virtual disk, SSH to the console menu |
 | `v2.3.1` | the "Version 2.3.1" commit | 2026-10-31; 2.3.0's changes with the appliance build fixed (the image's files no longer keep the build account's ownership) |
+| `v2.4.0` | the "Version 2.4.0" commit | 2026-11-10; signed software updates of the appliance (online from git.ngcorion.com or uploaded), the installer service; the last image customers must deploy |
 
 ## Making a release
 
@@ -58,6 +59,27 @@ Tags are never moved or deleted once pushed; a fix gets a new number.
    attaches them to a **draft** GitHub release. CI prints the same PDFs on
    every push (artifact `ngcorion-docs-fa-pdf`).
 5. Try the images (at least VMware ESXi), then publish the draft.
+6. Customers: GitHub → Actions → **Publish update to customers** → Run workflow
+   with the version. It takes the signed `ngcorion-X.Y.Z.ngcupd` and its
+   manifest files from the published GitHub release, checks the signature with
+   the key built into that version, and makes the release `vX.Y.Z` in the
+   public repository `falizadeh/ngcorion-releases` on git.ngcorion.com (token:
+   secret `GITEA_RELEASE_TOKEN`), with the CHANGELOG section as notes.
+   Appliances that check online list it from there; offline customers
+   download the package from its release page. It never deletes anything:
+   run again, it uploads only what is missing. **Release channel check**
+   tests the key, the token and the server beforehand.
+
+## Update signing key
+
+Update packages are signed with an Ed25519 key. Its public half is built
+into the code twice (`app/core/update_keys.py`, and
+`appliance/ngcorion_appliance/update_keys.py` for the installer), key id
+`ad00eaa5146adde1`. The private half exists only in the repository secret
+`UPDATE_SIGNING_KEY` and in the owner's offline copy; it is never committed,
+written to disk by the build, or sent anywhere else. A new key is added
+next to the old one in both files and shipped in a release signed with the
+old key, before packages are signed with the new one.
 
 ## Delivery and its verification
 

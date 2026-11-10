@@ -24,7 +24,7 @@ this file describes what is not (yet).
 | I13 | From testing: online licensing failed (lic.ngcorion.com sends an incomplete Let's Encrypt Gen Y chain, not changeable); the license server's certificate is not checked (product decision), the signed answers are | done (2.3.0) |
 | I14 | From testing: the appliance disk does not grow when the virtual disk is enlarged | done (2.3.0) |
 | I15 | From testing: SSH to the appliance, limited to the console menu | done (2.3.0) |
-| I16 | Updates for the appliance: a signed update package, from the GitLab releases (git.ngcorion.com) or uploaded offline | planned (after 2.3.0) |
+| I16 | Updates for the appliance: a signed update package, from the release repository on git.ngcorion.com (Gitea) or uploaded offline | done (2.4.0) |
 
 Bugs reported from testing on the customer test server go before everything else here.
 
@@ -62,6 +62,11 @@ too) was added on request before the bug list. Next: the bugs reported from test
 - Global search: remediation finding titles are stored in English, so a Persian word does not find them
   (CVE ids, check numbers and asset names do); results are plain substring matches, not ranked by
   relevance beyond exact and prefix matches first.
+- Software updates: only appliances of 2.4.0 and later update in place (older ones are replaced by a
+  new image once); going back is one step (to the version before the last update) and loses what was
+  recorded since; the release server's certificate is not checked (signatures are); a package carries
+  the backend image only (PostgreSQL and Traefik change with a new image); the online path is first
+  usable with 2.4.1 (a 2.4.0 package is not newer than 2.4.0).
 - API keys: a key sees what a user with the same permissions sees, including ownership rules (a
   non-administrator sees only the audit sessions it started); reads made with a key are not written to the
   audit trail one by one (its last use and address are kept on the key); behind a reverse proxy the
@@ -72,6 +77,9 @@ too) was added on request before the bug list. Next: the bugs reported from test
 - Test the current `main` on the test server (172.16.120.85) and report bugs.
 - Delete the "NGCorion 2.0.0 appliance" draft release (deleting releases is not allowed from the
   development session).
+- 2.4.0: deploy the new image (the last one), then test the software update page: upload a package,
+  install now and at a set time, go back; with 2.4.1, the online check and download.
+- Publish each tested release to customers: Actions > "Publish update to customers".
 - After testing: publish a release. The 2.1.0 draft predates items 6, 7 and 8; a 2.2.0 tagged from the
   tested `main` is the better candidate.
 
@@ -79,7 +87,9 @@ too) was added on request before the bug list. Next: the bugs reported from test
 
 | Item | Commit |
 |---|---|
-| Version 2.3.1 | (this commit) |
+| Version 2.4.0 | (this commit) |
+| Signed software updates of the appliance (online, offline, scheduled, going back), publishing to git.ngcorion.com | (2.4.0) |
+| Version 2.3.1 | c39cfaf |
 | Appliance image: no directory keeps the build account's ownership | fd4657c |
 | Version 2.3.0 | a71a256 (appliance not built) |
 | SSH to the console menu | d62e332 |
