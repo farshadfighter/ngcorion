@@ -85,13 +85,13 @@ too) was added on request before the bug list. Next: the bugs reported from test
 ## On the customer side
 
 - Test the current `main` on the test server (172.16.120.85) and report bugs.
-- Delete the "NGCorion 2.0.0 appliance" draft release (deleting releases is not allowed from the
-  development session).
-- 2.4.0: deploy the new image (the last one), then test the software update page: upload a package,
-  install now and at a set time, go back; with 2.5.0, the online check and download.
 - Publish each tested release to customers: Actions > "Publish update to customers".
-- After testing: publish a release. The 2.1.0 draft predates items 6, 7 and 8; a 2.2.0 tagged from the
-  tested `main` is the better candidate.
+- Optional: the drafts of 2.1.0 to 2.4.0 are still drafts on GitHub; publish or delete them as wanted
+  (deleting releases is not allowed from the development session; tags stay either way).
+- Done by the owner, 2026-11-12: 2.5.0 tested and published (GitHub release and the update package on
+  git.ngcorion.com); the leaked license of commit f8e140d revoked, history kept; the 2.0.0 draft
+  deleted; a private pull mirror of this repository at git.ngcorion.com/falizadeh/ngcorion (an older
+  manual copy kept as falizadeh/ngcorion-old). Updates read only falizadeh/ngcorion-releases.
 
 ## Done (newest first)
 
