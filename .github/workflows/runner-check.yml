@@ -1,0 +1,39 @@
+# What the GitHub-hosted runner of this (private) repository offers, before an appliance build needs it:
+# Actions -> "Runner check" -> Run workflow. Builds nothing and touches no release.
+#
+# The appliance build (appliance.yml) boots a VM with QEMU/KVM, so it needs /dev/kvm, and enough memory
+# and disk for the image. If /dev/kvm is missing here, build on a self-hosted runner with KVM instead.
+name: Runner check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: CPU, memory, disk
+        run: |
+          {
+            echo "### Runner"
+            echo "- CPUs: $(nproc)"
+            echo "- Memory: $(free -h | awk '/^Mem:/ {print $2}')"
+            echo "- Free disk on /: $(df -h / | awk 'NR==2 {print $4}')"
+            echo "- Virtualization flags: $(grep -cE 'vmx|svm' /proc/cpuinfo) of $(nproc) CPUs"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: KVM (as the appliance build enables it)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          if test -w /dev/kvm; then
+            echo "- /dev/kvm: **available**, the appliance build can run here" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- /dev/kvm: **not available**, use a self-hosted runner with KVM" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
