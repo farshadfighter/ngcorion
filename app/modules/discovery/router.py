@@ -13,6 +13,7 @@ from typing import List, Dict, Any
 from datetime import datetime, timezone
 
 from app.core.asset_entitlement import capacity_message, check_asset_capacity, remaining_capacity
+from app.core import internal_networks
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, owner_scope
 
@@ -108,6 +109,12 @@ def start_scan(
     **Permissions:** Requires write permission for asset_auto_discovery module
     """
     check_discovery_permission(current_user, "write", db)
+
+    # A target inside NGCorion's own Docker network is never reachable: refuse it with the reason
+    # instead of a scan that finds nothing.
+    network = internal_networks.conflict(request.target)
+    if network:
+        raise HTTPException(status_code=400, detail=internal_networks.message(request.target, network))
 
     try:
         scan_response = DiscoveryService.start_scan(db, request, current_user.id)

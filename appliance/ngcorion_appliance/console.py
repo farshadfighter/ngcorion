@@ -62,6 +62,25 @@ def _grow_disk(console, system):
     console.say("  " + system.grow_disk())
 
 
+def _docker_net(console, system):
+    """The address range Docker uses inside the appliance (dockernet.py). Devices with an address
+    in it cannot be reached from NGCorion, so it must not be used on the site's network."""
+    from . import dockernet
+    block = dockernet.current_block(system)
+    console.say(f" Docker's internal range: {block}")
+    console.say(f"   docker0: {', '.join(dockernet.bridge_subnets(system)) or '-'}"
+                f"    NGCorion: {', '.join(dockernet.app_subnets(system)) or '-'}")
+    console.say(" Devices with an address in this range cannot be scanned or audited from NGCorion.")
+    console.say(" Change it only when your network uses these addresses.")
+    new = wizard.ask_valid(console, "New range (e.g. 100.127.248.0/21; empty: keep)",
+                           lambda v: v and dockernet.validate_block(v, [c for _, c in system.addresses()]), "")
+    if not new or new == block:
+        return
+    if console.confirm(f"Use {new}? NGCorion stops for a minute or two", default=False):
+        dockernet.apply_block(system, new, say=console.say)
+        console.say("Done." if system.wait_healthy(timeout=600) else "Started, not healthy yet.")
+
+
 def _update_status(console, system):
     """What the update installer is doing and the last updates. Installing is done on the web
     interface (Administration > Backup and software update), where packages are downloaded or uploaded."""
@@ -233,6 +252,7 @@ def menu_items(system: System, ssh: bool = False) -> List[Tuple[str, Callable]]:
         ("NTP servers", _ntp),
         ("Check the connection to the license server", _license_server),
         ("Use the whole disk (after enlarging it)", _grow_disk),
+        ("Docker's internal address range", _docker_net),
         ("Software update status", _update_status),
         ("Restart NGCorion", _restart),
         ("Show the application log", _logs),

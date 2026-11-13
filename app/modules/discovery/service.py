@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
 from sqlalchemy.orm import Session
 
+from app.core import internal_networks
 from app.core.asset_entitlement import check_asset_capacity
 from app.models import (
     DiscoveryScan,
@@ -185,6 +186,17 @@ class DiscoveryService:
             db.commit()
 
             logger.info(f"Executing scan {scan_id}: {scan.target}")
+
+            # Inside NGCorion's own Docker network nothing is reachable (a scheduled scan reaches
+            # here without the router's check): fail with the reason, not with "no open port".
+            network = internal_networks.conflict(scan.target)
+            if network:
+                scan.status = "failed"
+                scan.error_message = internal_networks.message(scan.target, network)
+                scan.completed_at = datetime.now(timezone.utc)
+                db.commit()
+                log_scan_failed(db, scan.user_id, scan_id, scan.error_message)
+                return {"success": False, "error": scan.error_message}
 
             # Run nmap scan with smart timeout
             version_detection = bool(getattr(scan, 'version_detection', 0))

@@ -103,7 +103,7 @@ unattended.
 
 After the first start, the console shows the status (with the disk usage and
 SSH) and a menu: network, host name, NTP, a check of the connection to the
-license server, using the whole disk, SSH access, the software update status,
+license server, using the whole disk, SSH access, Docker's internal address range, the software update status,
 restart, the application log, resetting the web administrator's password, reboot and shut down. There
 is no shell and no
 login prompt on any terminal; Ctrl-C only returns to the menu.
@@ -127,6 +127,19 @@ login prompt on any terminal; Ctrl-C only returns to the menu.
 - Every deployed appliance creates its own machine-id, SSH-free identity,
   secrets and certificate on first boot; nothing secret is in the image.
 - The OVA enables EFI with Secure Boot (Ubuntu's signed boot chain).
+
+## Docker's internal address range
+
+Docker's own defaults (docker0 on 172.17.0.0/16, NGCorion's network on 172.18.0.0/16) are
+ordinary company addresses, and a device in them could not be reached from the appliance: the
+packets stayed on the internal bridge. Since 2.5.1 Docker gets a block of its own, by default
+100.127.248.0/21 (RFC 6598 shared space): docker0 100.127.248.0/24, NGCorion's network
+100.127.249.0/24, the rest for Docker. ngcorion-docker-net.service writes it into
+/etc/docker/daemon.json before Docker starts (keeping any other setting there), and
+ngcorion.service makes NGCorion's network again when it lies outside the block (data volumes
+stay). An appliance updated from 2.5.0 moves at its next start: restart it once. When the site
+uses that block, choose another (/16 to /22, private or 100.64.0.0/10) with the console's
+"Docker's internal address range"; NGCorion stops for a minute or two.
 
 ## The disk
 
@@ -180,6 +193,7 @@ customers" puts a published release's package on git.ngcorion.com
 | `system.py` | applying settings to the machine; the license server connection check |
 | `wizard.py` | the first-start questions and the setup sequence |
 | `console.py` | the menu |
+| `dockernet.py` | Docker's internal address range (daemon.json, NGCorion's network) |
 | `update.py`, `update_keys.py` | the software update installer and the keys it trusts |
 
 Tests: `tests/test_appliance.py` and `tests/test_appliance_update.py` (part of the normal pytest run).

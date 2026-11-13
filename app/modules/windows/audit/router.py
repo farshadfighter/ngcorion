@@ -18,6 +18,7 @@ from app.core.dependencies import require_permission, assert_session_access, own
 from app.models import User, log_action
 from app.modules.windows.winrm_endpoint import DEFAULT_WINRM_PORT
 
+from app.core.internal_networks import InternalNetworkConflict
 from .service import WindowsAuditService
 
 
@@ -214,7 +215,9 @@ def execute_windows_audit(
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"error_type": "connection_error", "message": "Could not connect to the device — check the host, WinRM port, and network."},
+            detail={"error_type": "connection_error", "message": (
+                str(exc) if isinstance(exc, InternalNetworkConflict)
+                else "Could not connect to the device — check the host, WinRM port, and network.")},
         )
     except Exception as exc:
         log_action(

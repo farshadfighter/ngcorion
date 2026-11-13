@@ -19,6 +19,20 @@ WINRM_HTTPS_PORT = 5986
 DEFAULT_WINRM_PORT = WINRM_HTTP_PORT
 
 
+# What pywinrm and the server say when the user name or password is wrong. Such a failure is never
+# retried: three attempts per run count as three failed sign-ins and can lock the account.
+_AUTH_WORDS = ("credentials were rejected", "unauthorized", "401", "403", "access denied",
+               "access is denied", "logon failure", "authentication")
+
+
+def is_auth_failure(exc_or_text) -> bool:
+    """True when a WinRM error means the credentials were refused."""
+    if type(exc_or_text).__name__ == "InvalidCredentialsError":
+        return True
+    text = str(exc_or_text).lower()
+    return any(word in text for word in _AUTH_WORDS)
+
+
 def winrm_use_ssl(port: int) -> bool:
     """True when this port should be reached over HTTPS.
 

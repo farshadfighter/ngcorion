@@ -3,6 +3,8 @@
  * causes.
  */
 import { t } from "../../i18n";
+import { tb } from "../../i18n/backendText";
+
 export const AuditingFailed = ({ sessionData, jobName, errorMessage, onBackToHome }) => {
     return (
         <div className="auditing-failed-container">
@@ -19,7 +21,7 @@ export const AuditingFailed = ({ sessionData, jobName, errorMessage, onBackToHom
             {/* Error Message (if provided) */}
             {errorMessage && (
                 <div className="alert alert-error" style={{ margin: "20px 0", textAlign: "start" }}>
-                    <strong>{t("Error:")}</strong> {errorMessage}
+                    <strong>{t("Error:")}</strong> {tb(errorMessage)}
                 </div>
             )}
 

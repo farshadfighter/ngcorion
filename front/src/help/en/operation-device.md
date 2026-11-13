@@ -46,6 +46,8 @@ Compares an asset's configuration with its reference benchmark (CIS, DISA STIG o
 | The audit failed | Address, port, user name, password, or a firewall in between |
 | Many controls show an error | No sudo password, or the account cannot read the files |
 | WinRM does not connect | WinRM is off on the server, or the transport is wrong |
+| "… is inside NGCorion's own internal Docker network" | The device's address is in Docker's internal range (172.18.x.x on a 2.5.0 appliance, for example); see the Auto Discovery help |
+| "WinRM authentication failed" | The user name or password was refused; it is not tried again, so the account is not locked |
 | The host key changed | The device was reinstalled or is being impersonated; tell an administrator |
 
 ## Take care

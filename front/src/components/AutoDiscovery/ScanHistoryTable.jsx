@@ -5,6 +5,7 @@
 import React from 'react';
 import { isNmapMissing, NMAP_INSTALL_COMMAND } from './scanErrorText.js';
 import { t, uiLocale, n } from "../../i18n";
+import { tb } from "../../i18n/backendText";
 
 const ScanHistoryTable = ({ scans, loading, onViewResults, onDelete }) => {
   // Format date
@@ -50,7 +51,7 @@ const ScanHistoryTable = ({ scans, loading, onViewResults, onDelete }) => {
     if (isNmapMissing(scan.error)) {
       return `${t("nmap is not installed on the server")} — ${NMAP_INSTALL_COMMAND}`;
     }
-    return scan.error || undefined;
+    return tb(scan.error) || undefined;
   };
 
   // Get status icon

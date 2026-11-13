@@ -34,6 +34,7 @@ Tags are never moved or deleted once pushed; a fix gets a new number.
 | `v2.3.1` | the "Version 2.3.1" commit | 2026-10-31; 2.3.0's changes with the appliance build fixed (the image's files no longer keep the build account's ownership) |
 | `v2.4.0` | the "Version 2.4.0" commit | 2026-11-10; signed software updates of the appliance (online from git.ngcorion.com or uploaded), the installer service; the last image customers must deploy |
 | `v2.5.0` | the "Version 2.5.0" commit | Topology map as drawn, as discovered over LLDP/CDP and compared, with location boxes, auto-arrange and SVG/PNG/draw.io export; outbound proxy in the web interface; only the OVA is shipped; security review (OWASP WSTG) fixes; the first version installed as an update package. 2.4.1 (commit `8ca0362`) was never tagged: it is part of 2.5.0 |
+| `v2.5.1` | the "Version 2.5.1" commit | Docker inside the appliance moves to 100.127.248.0/21 (devices at 172.17/172.18 were unreachable: discovery found no open port, WinRM could not connect), with a console item to change it; discovery and WinRM name an unreachable internal address; a refused WinRM password is not tried three times |
 
 ## Making a release
 

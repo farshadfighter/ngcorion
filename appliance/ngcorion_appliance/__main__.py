@@ -5,6 +5,8 @@ Entry point on the appliance (ngcorion-console.service runs it on tty1).
     python3 -m ngcorion_appliance growdisk    (ngcorion-growdisk.service, at every boot)
     python3 -m ngcorion_appliance ssh-console (the SSH session: sshd ForceCommand, via sudo)
     python3 -m ngcorion_appliance updater     (ngcorion-updater.service: installs software updates)
+    python3 -m ngcorion_appliance docker-net  (ngcorion-docker-net.service, before Docker: its range)
+    python3 -m ngcorion_appliance docker-net-check  (ngcorion.service, before the containers start)
 
 On a machine that is not configured yet it first looks for vCenter OVF
 properties and, when they are complete, configures itself unattended;
@@ -46,6 +48,18 @@ def main(argv=None) -> int:
             print(f"The disk could not be grown: {exc}", file=sys.stderr)
             return 1
         return 0
+    if command in ("docker-net", "docker-net-check"):
+        # Never fails a start: at worst Docker keeps the range it had.
+        from . import dockernet
+        try:
+            if command == "docker-net":
+                changed = dockernet.ensure_daemon_config(System())
+                print(f"Docker range {dockernet.current_block(System())}" + (" (set now)" if changed else ""))
+            else:
+                print(dockernet.recreate_if_outside(System()) or "NGCorion's Docker network is inside its range.")
+        except (CommandFailed, OSError, ValueError) as exc:
+            print(f"Docker range not applied: {exc}", file=sys.stderr)
+        return 0
     if command == "updater":
         from .update import Updater
         Updater().run_forever()
@@ -57,7 +71,8 @@ def main(argv=None) -> int:
         console.run_ssh(wizard.Console(), System(), client)
         return 0
     if command != "console":
-        print("usage: python3 -m ngcorion_appliance console|growdisk|ssh-console|updater", file=sys.stderr)
+        print("usage: python3 -m ngcorion_appliance console|growdisk|ssh-console|updater|docker-net|docker-net-check",
+              file=sys.stderr)
         return 2
     con, system = wizard.Console(), System()
     if not system.configured():

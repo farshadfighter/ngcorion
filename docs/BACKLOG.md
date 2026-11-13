@@ -28,6 +28,7 @@ this file describes what is not (yet).
 | I17 | Outbound proxy set in the web interface (CVE/EOL feeds, license server, software updates); releases ship only the OVA | done (2.5.0) |
 | I18 | Full review before 2.5.0: OWASP WSTG, secure coding, pentest, every menu, annotations and tags | done (2.5.0; docs/SECURITY_REMEDIATION_CHECKLIST.md phase 5) |
 | I19 | Topology: the network as discovered over LLDP/CDP next to the drawn map, the differences with one-button fixes, location boxes, auto-arrange, export (SVG, PNG, draw.io) | done (2.5.0) |
+| I20 | From testing 2.5.0: discovery of a single IP found no open port and a Windows Server WinRM audit could not connect. Cause: the targets were in 172.16-31, where Docker inside the appliance had docker0 (172.17/16) and NGCorion's network (172.18/16). Docker moves to 100.127.248.0/21 (console item to change it); discovery and WinRM name such an address; a refused WinRM password is no longer tried three times (account lockout) | done (2.5.1) |
 
 Bugs reported from testing on the customer test server go before everything else here.
 

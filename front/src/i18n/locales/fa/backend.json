@@ -55,6 +55,7 @@
   "{{server}}: the server's certificate does not carry the name used to reach it": "{{server}}: گواهی سرور نامی را که با آن به سرور وصل شدید ندارد",
   "{{server}}: the server's certificate is not trusted (upload the CA certificate) or does not match its name": "{{server}}: گواهی سرور مورد اعتماد نیست (گواهی CA را بارگذاری کنید) یا با نامش نمی‌خواند",
   "{{server}}: the service account was refused (check its name and password)": "{{server}}: حساب سرویس پذیرفته نشد (نام و رمز آن را بررسی کنید)",
+  "{{target}} is inside NGCorion's own internal Docker network ({{network}}), so it cannot be reached. On the appliance, restart it once after updating to 2.5.1 (Docker then moves to 100.127.248.0/21), or choose another range on its console: Docker's internal address range. On another Docker host, set Docker's \"bip\" and \"default-address-pools\" to a range your network does not use.": "{{target}} درون شبکهٔ داخلی Docker خودِ NGCorion ({{network}}) است و به آن نمی‌توان رسید. روی appliance پس از به‌روزرسانی به ۲.۵.۱ یک بار آن را راه‌اندازی دوباره کنید (Docker به 100.127.248.0/21 می‌رود)، یا از کنسول آن، گزینهٔ «Docker's internal address range»، بازهٔ دیگری انتخاب کنید. روی میزبان Docker دیگر، «bip» و «default-address-pools» را در daemon.json روی بازه‌ای بگذارید که شبکهٔ شما استفاده نمی‌کند.",
   "{{task}} is not running in any worker": "{{task}} در هیچ پردازشی اجرا نمی‌شود",
   "{{total}} device": "{{total}} دستگاه",
   "{{total}} device - {{never}} never backed up": "{{total}} دستگاه - {{never}} دستگاه هرگز پشتیبان نداشته",

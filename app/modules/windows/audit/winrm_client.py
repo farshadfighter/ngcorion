@@ -20,8 +20,10 @@ import logging
 import time
 from typing import Dict
 
+from app.core import internal_networks
 from app.modules.windows.winrm_endpoint import (
     DEFAULT_WINRM_PORT,
+    is_auth_failure,
     winrm_endpoint,
 )
 
@@ -152,6 +154,8 @@ class WindowsWinRMClient:
                 "pywinrm is not installed. Run: pip install pywinrm"
             )
 
+        # An address inside NGCorion's own Docker network is never reachable: say so at once.
+        internal_networks.check(self.ip)
         last_exception = None
         cert_validation = "ignore" if not self.verify_ssl else "validate"
 
@@ -175,7 +179,7 @@ class WindowsWinRMClient:
                 result = self._session.run_ps("$env:COMPUTERNAME")
                 if result.status_code != 0:
                     stderr = result.std_err.decode("utf-8", errors="replace") if result.std_err else ""
-                    if any(kw in stderr.lower() for kw in ("unauthorized", "401", "403", "access")):
+                    if is_auth_failure(stderr):
                         raise PermissionError(
                             f"WinRM authentication failed for {self.ip}: {stderr[:200]}"
                         )
@@ -193,12 +197,8 @@ class WindowsWinRMClient:
                 raise  # Do not retry auth failures
 
             except Exception as exc:
-                exc_msg = str(exc).lower()
-                # Check for auth errors that should not be retried
-                if any(kw in exc_msg for kw in (
-                    "unauthorized", "401", "403", "access denied",
-                    "logon failure", "authentication",
-                )):
+                # Refused credentials are never retried (account lockout)
+                if is_auth_failure(exc):
                     raise PermissionError(
                         f"WinRM authentication failed for {self.ip}: {exc}"
                     )

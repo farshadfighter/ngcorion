@@ -16,8 +16,10 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
+from app.core import internal_networks
 from app.modules.windows.winrm_endpoint import (
     DEFAULT_WINRM_PORT,
+    is_auth_failure,
     winrm_endpoint,
 )
 
@@ -162,6 +164,8 @@ class WindowsWinRMExecutor:
         except ImportError:
             raise RuntimeError("pywinrm is not installed. Run: pip install pywinrm")
 
+        # An address inside NGCorion's own Docker network is never reachable: say so at once.
+        internal_networks.check(self.ip)
         cert_validation = "ignore" if not self.verify_ssl else "validate"
         last_exception = None
 
@@ -184,7 +188,7 @@ class WindowsWinRMExecutor:
                 result = self._session.run_ps("$env:COMPUTERNAME")
                 if result.status_code != 0:
                     stderr = result.std_err.decode("utf-8", errors="replace") if result.std_err else ""
-                    if any(kw in stderr.lower() for kw in ("unauthorized", "401", "403")):
+                    if is_auth_failure(stderr):
                         raise PermissionError(f"WinRM auth failed for {self.ip}: {stderr[:200]}")
                     raise ConnectionError(f"WinRM test failed on {self.ip}: {stderr[:200]}")
 
@@ -195,8 +199,7 @@ class WindowsWinRMExecutor:
                 raise
 
             except Exception as exc:
-                exc_msg = str(exc).lower()
-                if any(kw in exc_msg for kw in ("unauthorized", "401", "403", "access denied", "logon failure")):
+                if is_auth_failure(exc):               # never retried (account lockout)
                     raise PermissionError(f"WinRM auth failed for {self.ip}: {exc}")
 
                 last_exception = exc

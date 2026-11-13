@@ -26,6 +26,8 @@ const TEMPLATES = [
     msg("Going back to version {{value}} requested"),
     msg("Checked for new versions: {{value}}"),
     msg("Downloading version {{version}} from the release server"),
+    // a target inside NGCorion's own Docker network (app/core/internal_networks.py)
+    msg("{{target}} is inside NGCorion's own internal Docker network ({{network}}), so it cannot be reached. On the appliance, restart it once after updating to 2.5.1 (Docker then moves to 100.127.248.0/21), or choose another range on its console: Docker's internal address range. On another Docker host, set Docker's \"bip\" and \"default-address-pools\" to a range your network does not use."),
     // outbound proxy (app/core/outbound.py, app/modules/system_config)
     msg("Reached (HTTP {{status}})."),
     msg("Outbound proxy {{payload}}"),

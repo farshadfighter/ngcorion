@@ -1,0 +1,18 @@
+# Docker's internal address range (ngcorion_appliance/dockernet.py): written into
+# /etc/docker/daemon.json before Docker starts, so that docker0 and NGCorion's network
+# stay off the addresses of the site's own devices (Docker's defaults, 172.17.0.0/16
+# and 172.18.0.0/16, made such devices unreachable). Pulled in by ngcorion.service
+# too, so an appliance updated from 2.5.0 or earlier runs it from its next start.
+[Unit]
+Description=NGCorion: Docker's internal address range
+After=local-fs.target
+Before=docker.service ngcorion.service
+
+[Service]
+Type=oneshot
+Environment=PYTHONPATH=/opt/ngcorion/appliance PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m ngcorion_appliance docker-net
+
+[Install]
+WantedBy=multi-user.target
+RequiredBy=docker.service

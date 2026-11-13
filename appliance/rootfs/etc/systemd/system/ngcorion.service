@@ -5,13 +5,17 @@
 Description=NGCorion
 Requires=docker.service
 After=docker.service network-online.target
-Wants=network-online.target
+# Docker's internal range is set before Docker starts (also on an appliance updated
+# from a version that did not have this unit enabled).
+Wants=network-online.target ngcorion-docker-net.service
 ConditionPathExists=/opt/ngcorion/.env
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=/opt/ngcorion
+# NGCorion's Docker network made before that range was set is made again inside it.
+ExecStartPre=-/usr/bin/env PYTHONPATH=/opt/ngcorion/appliance PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -m ngcorion_appliance docker-net-check
 ExecStart=/usr/bin/docker compose -f docker-compose.yml -f docker-compose.appliance.yml up -d --remove-orphans
 ExecStop=/usr/bin/docker compose -f docker-compose.yml -f docker-compose.appliance.yml down
 TimeoutStartSec=900

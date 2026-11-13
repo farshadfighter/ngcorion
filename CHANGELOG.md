@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.5.1 — 2026-11-13
+
+### Fixed (from testing 2.5.0)
+
+- Devices at 172.17.x.x and 172.18.x.x could not be reached from the appliance: a discovery
+  scan of one listed it with no open port and a Windows Server audit over WinRM could not
+  connect. Docker inside the appliance used those ranges for itself (docker0 172.17.0.0/16,
+  NGCorion's network 172.18.0.0/16), so the packets never left it. Docker now gets a block of
+  its own, 100.127.248.0/21 (RFC 6598 shared space): set before Docker starts
+  (ngcorion-docker-net.service), and NGCorion's network is made again inside it when needed
+  (data stays). **An appliance updated from 2.5.0 moves at its next start: restart it once
+  after installing 2.5.1.** A site that uses that block chooses another on the console:
+  "Docker's internal address range".
+- Discovery and the WinRM audit and hardening refuse an address inside NGCorion's own Docker
+  network with a sentence that says so and what to do, instead of a scan that finds nothing or
+  "could not connect" (also a scheduled scan, which now fails with that reason).
+- A refused WinRM user name or password was reported as a connection failure and tried three
+  times, which counts as three failed sign-ins and can lock the account. It is now reported as
+  an authentication failure and tried once.
+
 ## 2.5.0 — 2026-11-10
 
 2.4.1 was not released on its own; its changes (outbound proxy, OVA only, the security review) are

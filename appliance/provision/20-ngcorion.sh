@@ -27,11 +27,18 @@ test -z "$(find /etc /opt /usr -xdev -user packer -print -quit)"
 test -z "$(find /etc /etc/sudoers.d /etc/security /opt /usr/local/sbin -maxdepth 0 \( ! -user root -o -perm /022 \) -print)"
 chmod -R go-w /opt/ngcorion
 
+# Docker's internal range (100.127.248.0/21, not 172.17/172.18 where company devices live), before
+# any network exists: the images are loaded after Docker restarts on it.
+PYTHONPATH=/opt/ngcorion/appliance python3 -m ngcorion_appliance docker-net
+systemctl restart docker.service
+docker network inspect bridge -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}' | grep -q '^100\.127\.248\.'
+
 # Images: loaded now, so the appliance never pulls anything.
 gunzip -c /tmp/stage/images.tar.gz | docker load
 docker image ls
 
 python3 -m compileall -q /opt/ngcorion/appliance
 systemctl daemon-reload
-systemctl enable ngcorion-console.service ngcorion-growdisk.service ngcorion-updater.service
+systemctl enable ngcorion-console.service ngcorion-growdisk.service ngcorion-updater.service \
+    ngcorion-docker-net.service
 rm -rf /tmp/stage /tmp/rootfs

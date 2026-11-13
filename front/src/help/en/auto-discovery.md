@@ -40,6 +40,7 @@ Scan "Linux servers" on `10.20.1.0/24` with well-known ports: host `10.20.1.35` 
 |---|---|
 | "nmap is not installed on the server" | Incomplete installation; contact the system administrator. |
 | No host found | A firewall between NGCorion and that network, or the hosts are off. |
+| "… is inside NGCorion's own internal Docker network" | The address is in the range Docker uses inside NGCorion, which never reaches the network. On the appliance, one restart after installing 2.5.1 moves it to `100.127.248.0/21`; if your network uses that range, give another on the appliance console: "Docker's internal address range". |
 | The scan "Timed Out" | The range is large; make it smaller or use well-known ports. |
 
 ## Read more

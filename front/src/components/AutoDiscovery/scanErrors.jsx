@@ -13,6 +13,7 @@ import React from 'react';
 
 import { NMAP_INSTALL_COMMAND, errorToText, isNmapMissing } from './scanErrorText.js';
 import { t } from "../../i18n";
+import { tb } from "../../i18n/backendText";
 
 /** The shell command stays LTR inside its own element. */
 export const NmapMissingNotice = () => (
@@ -53,7 +54,7 @@ export const ScanErrorAlert = ({ error, onClose }) => {
     return (
         <div className={`alert ${missing ? 'alert-warning' : 'alert-error'}`}>
             {missing ? <WarningIcon /> : <ErrorIcon />}
-            {missing ? <NmapMissingNotice /> : <span>{text}</span>}
+            {missing ? <NmapMissingNotice /> : <span>{tb(text)}</span>}
             {onClose && (
                 <button className="alert-close" onClick={onClose} type="button" aria-label={t("Dismiss")}>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
