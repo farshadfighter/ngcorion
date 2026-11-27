@@ -150,8 +150,19 @@ class PollNowResponse(BaseModel):
 
 
 class PollAllResponse(BaseModel):
-    """How many hosts were polled."""
-    polled_count: int
+    """POST /api/noc/poll-all: the sweep runs in the background, so this answers at once - follow it
+    with GET /api/noc/poll-all/status, passing started_at back as `since`."""
+    started: bool
+    already_running: bool
+    started_at: Optional[datetime] = None
+
+
+class PollAllStatus(BaseModel):
+    """Progress of the "poll everything now" sweep (GET /api/noc/poll-all/status)."""
+    running: bool
+    monitored: int          # assets with an SNMP credential
+    polled_recently: int    # hosts polled since `since` (or within the last poll interval)
+    last_polled_at: Optional[datetime] = None
 
 
 class MetricPoint(BaseModel):

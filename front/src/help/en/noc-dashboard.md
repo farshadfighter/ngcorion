@@ -12,7 +12,7 @@ The live SNMP status of every asset, on the same graph as Topology, coloured by 
 
 ## Main tasks
 
-- **"Poll All Now":** polls every device right away.
+- **"Poll All Now":** polls every device right away, in the background. The button shows "Polling…" until the sweep has finished (a few dozen devices take a while), and the cards update when it does. A sweep already running — the scheduled one or another user's — is not started twice.
 - Click a device to open its [host](/noc/hosts) page with health, interfaces and history.
 - Bring **"Not Monitored"** down: give important devices an "SNMP Credential" on their host page.
 

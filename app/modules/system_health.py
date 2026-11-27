@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import SessionLocal, get_db
 from app.core.dependencies import require_admin
-from app.core.singleton import lock_key
+from app.core.singleton import lock_is_held
 from app.models import User
 
 public_router = APIRouter(tags=["Health"])
@@ -65,16 +65,8 @@ def health():
 
 
 def _lock_held(db: Session, name: str) -> bool:
-    """Whether some session holds the named advisory lock in this database.
-    pg_locks lists every database of the server; advisory locks are per
-    database, so another installation sharing the Postgres server (a second
-    environment, a test run) must not count."""
-    key = lock_key(name) & 0xFFFFFFFFFFFFFFFF
-    return bool(db.execute(text(
-        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted "
-        "AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) "
-        "AND classid = :hi AND objid = :lo AND objsubid = 1"
-    ), {"hi": key >> 32, "lo": key & 0xFFFFFFFF}).scalar())
+    """Whether some session holds the named advisory lock in this database (see lock_is_held)."""
+    return lock_is_held(db, name)
 
 
 def _noc_poller_progress(db: Session):

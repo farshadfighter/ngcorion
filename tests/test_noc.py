@@ -543,6 +543,36 @@ def test_poller_loop_survives_a_failed_sweep(monkeypatch):
     assert len(sweeps) == 2
 
 
+def test_a_manual_sweep_is_not_started_twice(db):
+    """"Poll All Now" runs in the background; the sweep lock keeps a second click, another worker or
+    the scheduled round from polling every device at the same time."""
+    from app.modules.noc import poll_all
+
+    conn = poll_all._try_lock()
+    assert conn is not None
+    try:
+        assert poll_all.is_running(db) is True
+        assert run(poll_all.start()) is None
+    finally:
+        poll_all._release(conn)
+    assert poll_all.is_running(db) is False
+
+
+def test_poll_all_status_counts_the_monitored_hosts(db, user):
+    from app.modules.noc import poll_all
+
+    asset = _make_asset(db)
+    NocService.set_credential(db, asset.id, {"version": "v2c", "port": 161, "community": "public"}, user.id)
+    NocService._persist_poll_result(db, asset.id, _fake_reachable_result())
+
+    out = poll_all.status(db)
+
+    assert out["running"] is False
+    assert out["monitored"] >= 1
+    assert out["polled_recently"] >= 1
+    assert out["last_polled_at"] is not None
+
+
 # ======================================================================
 # Dashboard / host list assembly
 # ======================================================================

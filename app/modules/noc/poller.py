@@ -15,8 +15,8 @@ from typing import Optional
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.modules.noc import endpoints as endpoint_discovery
+from app.modules.noc import poll_all
 from app.modules.noc import topology_discovery
-from app.modules.noc.service import NocService
 
 logger = logging.getLogger(__name__)
 
@@ -40,8 +40,12 @@ class NocPoller:
     async def _run_once(self) -> None:
         db = SessionLocal()
         try:
-            count = await NocService.poll_all(db)
-            if count:
+            # Through the sweep lock, so a manual "poll all" running in another worker is not polled
+            # over (and this round is skipped instead of hitting every device twice).
+            count = await poll_all.sweep(db)
+            if count is None:
+                logger.info("[NOC] Sweep skipped: another sweep is running")
+            elif count:
                 logger.info("[NOC] Polled %d asset(s)", count)
         except Exception:
             logger.exception("[NOC] Poll sweep failed")

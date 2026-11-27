@@ -44,6 +44,20 @@ def lock_key(name: str) -> int:
     return int.from_bytes(hashlib.sha256(f"ngcorion:{name}".encode()).digest()[:8], "big", signed=True)
 
 
+def lock_is_held(db, name: str) -> bool:
+    """Whether some session in this database holds the named advisory lock - whichever worker this
+    request landed on. pg_locks lists every database of the server; advisory locks are per database,
+    so another installation sharing the Postgres server (a second environment, a test run) must not
+    count.
+    """
+    key = lock_key(name) & 0xFFFFFFFFFFFFFFFF
+    return bool(db.execute(text(
+        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted "
+        "AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) "
+        "AND classid = :hi AND objid = :lo AND objsubid = 1"
+    ), {"hi": key >> 32, "lo": key & 0xFFFFFFFF}).scalar())
+
+
 def _try_lock(key: int):
     """A connection holding the lock, or None."""
     conn = engine.connect()

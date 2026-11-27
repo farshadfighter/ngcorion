@@ -71,13 +71,28 @@ export const pollHostNow = createAsyncThunk(
     }
 );
 
+// "Poll all" runs in the background on the server (a few dozen devices take far longer than one
+// HTTP request should wait), so the thunk follows its progress instead of holding the request.
+const POLL_ALL_FOLLOW_MS = 2_000;
+const POLL_ALL_MAX_WAIT_MS = 10 * 60 * 1000;
+
 export const pollAllNow = createAsyncThunk(
     "noc/pollAllNow",
     async (_arg, { dispatch, rejectWithValue }) => {
         try {
-            const res = await api.post("/api/noc/poll-all");
+            const started = await api.post("/api/noc/poll-all");
+            // Counted from this sweep's start, so a long sweep still reports every host it polled.
+            const since = started.data?.started_at;
+            const deadline = Date.now() + POLL_ALL_MAX_WAIT_MS;
+            let status = null;
+            while (Date.now() < deadline) {
+                await new Promise((resolve) => setTimeout(resolve, POLL_ALL_FOLLOW_MS));
+                status = (await api.get("/api/noc/poll-all/status",
+                    since ? { params: { since } } : undefined)).data;
+                if (!status.running) break;
+            }
             await dispatch(fetchHosts());
-            return res.data;
+            return status ?? { polled_recently: 0 };
         } catch (err) {
             return rejectWithValue(apiErrorDetail(err, t("Poll-all failed")));
         }
@@ -156,7 +171,7 @@ const nocSlice = createSlice({
             .addCase(pollAllNow.pending, (state) => { state.isPolling = true; })
             .addCase(pollAllNow.fulfilled, (state, action) => {
                 state.isPolling = false;
-                state.successMessage = `Polled ${action.payload.polled_count} host(s).`;
+                state.successMessage = t("Polled {{count}} host(s).", { count: action.payload.polled_recently ?? 0 });
             })
             .addCase(pollAllNow.rejected, (state, action) => { state.isPolling = false; state.error = action.payload; })
 
