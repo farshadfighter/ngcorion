@@ -322,15 +322,17 @@ class NocService:
                     return credential, None
 
         results = await asyncio.gather(*(_poll(c) for c in targets))
-        for credential, result in results:
-            if result is None:
-                continue
+        # Read the ids now, while every instance is still loaded: a rollback below expires all of
+        # them, so reading an attribute then would issue a SELECT - and one that fails would end
+        # the sweep that the per-asset rollback exists to keep alive.
+        pending = [(credential.asset_id, result) for credential, result in results if result is not None]
+        for asset_id, result in pending:
             try:
-                NocService._persist_poll_result(db, credential.asset_id, result)
-                _UNREADABLE.discard(credential.asset_id)
+                NocService._persist_poll_result(db, asset_id, result)
+                _UNREADABLE.discard(asset_id)
             except Exception:
                 db.rollback()
-                logger.exception("[NOC] Could not store the poll result of asset %s", credential.asset_id)
+                logger.exception("[NOC] Could not store the poll result of asset %s", asset_id)
         return len(targets)
 
     # ==========================================
