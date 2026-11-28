@@ -509,10 +509,10 @@ def test_poll_all_keeps_the_other_hosts_when_one_result_cannot_be_stored(db, use
 
     real_persist = NocService._persist_poll_result
 
-    def flaky(db_, asset_id, result):
+    def flaky(db_, asset_id, result, **kwargs):
         if asset_id == broken.id:
             raise RuntimeError("value too long for column")
-        return real_persist(db_, asset_id, result)
+        return real_persist(db_, asset_id, result, **kwargs)
 
     monkeypatch.setattr(NocService, "_persist_poll_result", staticmethod(flaky))
 

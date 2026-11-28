@@ -132,7 +132,8 @@ class NocService:
             asset.status = StatusEnum.INACTIVE
 
     @staticmethod
-    def _persist_poll_result(db: Session, asset_id: int, result: DevicePollResult) -> AssetSnmpStatus:
+    def _persist_poll_result(db: Session, asset_id: int, result: DevicePollResult,
+                             commit: bool = True) -> AssetSnmpStatus:
         status = db.query(AssetSnmpStatus).filter(AssetSnmpStatus.asset_id == asset_id).first()
         if status is None:
             status = AssetSnmpStatus(asset_id=asset_id)
@@ -179,8 +180,9 @@ class NocService:
         db.flush()
         NocService._record_metric_samples(db, asset_id, status, result, existing)
 
-        db.commit()
-        db.refresh(status)
+        if commit:
+            db.commit()
+            db.refresh(status)
         return status
 
     @staticmethod
@@ -322,17 +324,23 @@ class NocService:
                     return credential, None
 
         results = await asyncio.gather(*(_poll(c) for c in targets))
-        # Read the ids now, while every instance is still loaded: a rollback below expires all of
-        # them, so reading an attribute then would issue a SELECT - and one that fails would end
-        # the sweep that the per-asset rollback exists to keep alive.
+        # Read the ids now, while every instance is still loaded: each host's commit below expires
+        # them, so reading an attribute later would issue a SELECT - and one that fails would end
+        # the sweep that the per-host savepoint exists to keep alive.
         pending = [(credential.asset_id, result) for credential, result in results if result is not None]
         for asset_id, result in pending:
             try:
-                NocService._persist_poll_result(db, asset_id, result)
+                # A savepoint, not a session-wide rollback: a failed write undoes only this host's
+                # rows, so a session that also holds other work keeps it, and every host after
+                # this one in the sweep still gets stored.
+                with db.begin_nested():
+                    NocService._persist_poll_result(db, asset_id, result, commit=False)
+                db.commit()
                 _UNREADABLE.discard(asset_id)
             except Exception:
-                db.rollback()
                 logger.exception("[NOC] Could not store the poll result of asset %s", asset_id)
+                if not db.is_active:      # the savepoint rollback itself failed
+                    db.rollback()
         return len(targets)
 
     # ==========================================
