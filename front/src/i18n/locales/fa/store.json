@@ -154,6 +154,7 @@
   "Owner updated successfully": "مالک با موفقیت به‌روز شد",
   "Poll failed": "پایش ناموفق بود",
   "Poll-all failed": "پایش همه ناموفق بود",
+  "Polled {{count}} host(s).": "{{count}} میزبان پایش شد.",
   "Port added successfully!": "پورت با موفقیت اضافه شد!",
   "Port updated successfully!": "پورت با موفقیت به‌روز شد!",
   "Recalculation failed": "محاسبهٔ دوباره ناموفق بود",

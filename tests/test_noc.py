@@ -230,10 +230,79 @@ def test_poll_asset_collects_ifname_and_ifalias_from_ifxtable():
     assert iface.if_alias == "Servers VLAN"
 
 
+def test_snmp_attempts_and_timeout_come_from_settings(monkeypatch):
+    """One unanswered request must not be the end: the retry count and per-attempt wait are
+    configurable (NOC_SNMP_RETRIES / NOC_SNMP_TIMEOUT_SECONDS) instead of the old hard-coded
+    3-second, single-shot request."""
+    from app.modules.noc import snmp_client as sc
+
+    monkeypatch.setattr(sc.settings, "NOC_SNMP_RETRIES", 4)
+    monkeypatch.setattr(sc.settings, "NOC_SNMP_TIMEOUT_SECONDS", 9.0)
+    assert sc._attempts() == 5
+    assert sc._attempt_timeout(None) == 9.0
+    assert sc._attempt_timeout(2.0) == 2.0
+
+
+def _fake_client_returning_once_after_a_timeout():
+    from datetime import timedelta
+    from unittest.mock import AsyncMock, MagicMock
+
+    fake_client = MagicMock()
+    fake_client.multiget = AsyncMock(side_effect=[
+        asyncio.TimeoutError(),
+        (b"desc", timedelta(seconds=1), b"", b"sw-1", b""),
+    ])
+
+    async def empty_walk(_oids):
+        return
+        yield  # pragma: no cover - an async generator that yields nothing
+
+    fake_client.multiwalk = empty_walk
+    return fake_client
+
+
+def test_poll_asset_retries_an_unanswered_request(monkeypatch):
+    """SNMP runs over UDP, where a single lost datagram is normal. Before this, one unanswered
+    request marked a healthy device unreachable until someone pressed "Poll Now" again."""
+    from app.modules.noc import snmp_client as sc
+
+    credential = AssetSnmpCredential(version="v2c", port=161, community_encrypted=encrypt_secret("public"))
+    fake_client = _fake_client_returning_once_after_a_timeout()
+    monkeypatch.setattr(sc, "RETRY_DELAY_SECONDS", 0.0)
+    monkeypatch.setattr(sc, "_attempts", lambda: 3)
+    monkeypatch.setattr(sc, "_attempt_timeout", lambda _timeout: 0.05)
+
+    with patch("app.modules.noc.snmp_client.PyWrapper", return_value=fake_client):
+        result = run(sc.poll_asset("10.0.0.1", credential))
+
+    assert result.reachable is True
+    assert result.sys_name == "sw-1"
+    assert fake_client.multiget.await_count == 2
+
+
+def test_poll_asset_reports_unreachable_only_after_every_attempt(monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+
+    from app.modules.noc import snmp_client as sc
+
+    credential = AssetSnmpCredential(version="v2c", port=161, community_encrypted=encrypt_secret("public"))
+    fake_client = MagicMock()
+    fake_client.multiget = AsyncMock(side_effect=asyncio.TimeoutError())
+    monkeypatch.setattr(sc, "RETRY_DELAY_SECONDS", 0.0)
+    monkeypatch.setattr(sc, "_attempts", lambda: 3)
+    monkeypatch.setattr(sc, "_attempt_timeout", lambda _timeout: 0.05)
+
+    with patch("app.modules.noc.snmp_client.PyWrapper", return_value=fake_client):
+        result = run(sc.poll_asset("10.0.0.2", credential))
+
+    assert result.reachable is False
+    assert "timed out" in result.error_message and "3 attempts" in result.error_message
+    assert fake_client.multiget.await_count == 3
+
+
 # ======================================================================
 # Poll result persistence
 # ======================================================================
-
 def _fake_reachable_result() -> DevicePollResult:
     return DevicePollResult(
         reachable=True,
@@ -423,6 +492,85 @@ def test_poll_all_only_polls_assets_with_a_credential(db, user):
     assert polled_count == 1
     assert NocService.get_status(db, with_cred.id) is not None
     assert NocService.get_status(db, without_cred.id) is None
+
+
+def test_poll_all_keeps_the_other_hosts_when_one_result_cannot_be_stored(db, user, monkeypatch):
+    """A sweep writes every host's result through one session. Before, the first failed write left
+    the session in pending-rollback state and every host after it in the same sweep was lost
+    silently; one host's failure must cost only that host."""
+    broken = _make_asset(db, ip="10.20.30.1")
+    healthy = _make_asset(db, ip="10.20.30.2")
+    for asset in (broken, healthy):
+        NocService.set_credential(db, asset.id, {"version": "v2c", "port": 161, "community": "public"}, user.id)
+
+    async def _fake(*args, **kwargs):
+        return _fake_reachable_result()
+    monkeypatch.setattr("app.modules.noc.service.poll_asset", _fake)
+
+    real_persist = NocService._persist_poll_result
+
+    def flaky(db_, asset_id, result, **kwargs):
+        if asset_id == broken.id:
+            raise RuntimeError("value too long for column")
+        return real_persist(db_, asset_id, result, **kwargs)
+
+    monkeypatch.setattr(NocService, "_persist_poll_result", staticmethod(flaky))
+
+    polled_count = run(NocService.poll_all(db))
+
+    assert polled_count == 2
+    assert NocService.get_status(db, broken.id) is None
+    assert NocService.get_status(db, healthy.id) is not None
+
+
+def test_poller_loop_survives_a_failed_sweep(monkeypatch):
+    """The leader worker keeps its lock while running the poller and never calls start() again, so a
+    loop that died used to stay dead: every host's data froze while health still said "running"."""
+    from app.modules.noc.poller import NocPoller
+
+    poller = NocPoller(interval_seconds=0)
+    sweeps = []
+
+    async def failing_sweep():
+        sweeps.append(1)
+        if len(sweeps) == 2:
+            poller._stop_event.set()
+        raise RuntimeError("sweep failed")
+
+    monkeypatch.setattr(poller, "_run_once", failing_sweep)
+    run(poller._loop())
+
+    assert len(sweeps) == 2
+
+
+def test_a_manual_sweep_is_not_started_twice(db):
+    """"Poll All Now" runs in the background; the sweep lock keeps a second click, another worker or
+    the scheduled round from polling every device at the same time."""
+    from app.modules.noc import poll_all
+
+    conn = poll_all._try_lock()
+    assert conn is not None
+    try:
+        assert poll_all.is_running(db) is True
+        assert run(poll_all.start()) is None
+    finally:
+        poll_all._release(conn)
+    assert poll_all.is_running(db) is False
+
+
+def test_poll_all_status_counts_the_monitored_hosts(db, user):
+    from app.modules.noc import poll_all
+
+    asset = _make_asset(db)
+    NocService.set_credential(db, asset.id, {"version": "v2c", "port": 161, "community": "public"}, user.id)
+    NocService._persist_poll_result(db, asset.id, _fake_reachable_result())
+
+    out = poll_all.status(db)
+
+    assert out["running"] is False
+    assert out["monitored"] >= 1
+    assert out["polled_recently"] >= 1
+    assert out["last_polled_at"] is not None
 
 
 # ======================================================================

@@ -17,8 +17,8 @@ logger = logging.getLogger(__name__)
 
 # Bound how many devices are polled at once - unattended background polling
 # against dozens/hundreds of assets must not open unlimited concurrent
-# sockets. Each poll is already bounded by its own per-request timeout
-# (see snmp_client.DEFAULT_TIMEOUT_SECONDS).
+# sockets. Each poll is already bounded by its own per-request timeout and
+# retry count (NOC_SNMP_TIMEOUT_SECONDS / NOC_SNMP_RETRIES, snmp_client.py).
 MAX_CONCURRENT_POLLS = 20
 
 # Consecutive failed polls before an SNMP-monitored asset flips to INACTIVE.
@@ -132,7 +132,8 @@ class NocService:
             asset.status = StatusEnum.INACTIVE
 
     @staticmethod
-    def _persist_poll_result(db: Session, asset_id: int, result: DevicePollResult) -> AssetSnmpStatus:
+    def _persist_poll_result(db: Session, asset_id: int, result: DevicePollResult,
+                             commit: bool = True) -> AssetSnmpStatus:
         status = db.query(AssetSnmpStatus).filter(AssetSnmpStatus.asset_id == asset_id).first()
         if status is None:
             status = AssetSnmpStatus(asset_id=asset_id)
@@ -179,8 +180,9 @@ class NocService:
         db.flush()
         NocService._record_metric_samples(db, asset_id, status, result, existing)
 
-        db.commit()
-        db.refresh(status)
+        if commit:
+            db.commit()
+            db.refresh(status)
         return status
 
     @staticmethod
@@ -288,7 +290,14 @@ class NocService:
         """Poll every asset that has an SNMP credential configured, bounded
         by MAX_CONCURRENT_POLLS. Returns how many assets were polled. Used by
         the background poller (app/modules/noc/poller.py) and available for
-        an on-demand "poll everything now" action."""
+        an on-demand "poll everything now" action.
+
+        The network part runs concurrently, but results are stored one asset
+        at a time: a session is not safe to write from several coroutines at
+        once, and before this a single failed write left the session in
+        pending-rollback state, so every asset after it in the same sweep was
+        lost silently. One asset's failure now rolls back only that asset.
+        """
         credentials = (
             db.query(AssetSnmpCredential)
             .options(joinedload(AssetSnmpCredential.asset))
@@ -298,12 +307,10 @@ class NocService:
 
         semaphore = asyncio.Semaphore(MAX_CONCURRENT_POLLS)
 
-        async def _poll_and_persist(credential: AssetSnmpCredential):
+        async def _poll(credential: AssetSnmpCredential):
             async with semaphore:
                 try:
-                    result = await poll_asset(credential.target, credential)
-                    NocService._persist_poll_result(db, credential.asset_id, result)
-                    _UNREADABLE.discard(credential.asset_id)
+                    return credential, await poll_asset(credential.target, credential)
                 except Exception as exc:
                     # The stored community or v3 keys cannot be decrypted (SECRET_KEY changed, a
                     # restore from another server): one line per host, not a traceback per poll.
@@ -312,10 +319,28 @@ class NocService:
                             _UNREADABLE.add(credential.asset_id)
                             logger.warning("[NOC] Asset %s not polled: %s; enter its SNMP credential again",
                                            credential.asset_id, exc)
-                        return
-                    logger.exception("[NOC] Poll failed for asset %s", credential.asset_id)
+                    else:
+                        logger.exception("[NOC] Poll failed for asset %s", credential.asset_id)
+                    return credential, None
 
-        await asyncio.gather(*(_poll_and_persist(c) for c in targets))
+        results = await asyncio.gather(*(_poll(c) for c in targets))
+        # Read the ids now, while every instance is still loaded: each host's commit below expires
+        # them, so reading an attribute later would issue a SELECT - and one that fails would end
+        # the sweep that the per-host savepoint exists to keep alive.
+        pending = [(credential.asset_id, result) for credential, result in results if result is not None]
+        for asset_id, result in pending:
+            try:
+                # A savepoint, not a session-wide rollback: a failed write undoes only this host's
+                # rows, so a session that also holds other work keeps it, and every host after
+                # this one in the sweep still gets stored.
+                with db.begin_nested():
+                    NocService._persist_poll_result(db, asset_id, result, commit=False)
+                db.commit()
+                _UNREADABLE.discard(asset_id)
+            except Exception:
+                logger.exception("[NOC] Could not store the poll result of asset %s", asset_id)
+                if not db.is_active:      # the savepoint rollback itself failed
+                    db.rollback()
         return len(targets)
 
     # ==========================================

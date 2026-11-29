@@ -44,6 +44,38 @@ def test_public_health_is_503_without_the_database(monkeypatch):
     assert res.status_code == 503 and json.loads(res.body)["database"] == "unreachable"
 
 
+def test_noc_poller_progress_warns_when_the_lock_is_held_but_polls_stopped(db):
+    """Holding the NOC poller's lock says a worker claimed the task, not that its loop is alive.
+    Every poll stamps last_polled_at, so a stale stamp is the sweep's real pulse - this used to go
+    unnoticed while every host's data froze."""
+    from datetime import datetime, timedelta
+
+    from app.models.asset import Asset
+    from app.models.asset_types import AssetType
+    from app.models.noc import AssetSnmpCredential, AssetSnmpStatus
+
+    asset_type = AssetType(type_name="Health Switch", category="network")
+    db.add(asset_type)
+    db.flush()
+    asset = Asset(asset_name="health-switch", asset_type_id=asset_type.id, ip_address="10.9.9.9")
+    db.add(asset)
+    db.flush()
+    db.add(AssetSnmpCredential(asset_id=asset.id, version="v2c", port=161))
+    status = AssetSnmpStatus(asset_id=asset.id, reachable=True,
+                             last_polled_at=datetime.utcnow() - timedelta(minutes=10))
+    db.add(status)
+    db.flush()
+
+    check = system_health._noc_poller_progress(db)
+    assert check["name"] == "task:noc-poller-progress"
+    assert check["status"] == "warning"
+    assert "no host was polled" in check["detail"]
+
+    status.last_polled_at = datetime.utcnow()
+    db.flush()
+    assert system_health._noc_poller_progress(db)["status"] == "ok"
+
+
 def _request(singletons=()):
     return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(singletons=list(singletons))))
 

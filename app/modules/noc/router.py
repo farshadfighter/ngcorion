@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import require_admin, require_permission
 from app.models import User, Asset
+from app.modules.noc import poll_all
 from app.modules.noc.service import NocService
 from app.modules.noc.schemas import (
     SnmpCredentialSet,
@@ -26,6 +27,7 @@ from app.modules.noc.schemas import (
     InterfaceInfo,
     PollNowResponse,
     PollAllResponse,
+    PollAllStatus,
     MetricPoint,
     MetricSeriesResponse,
     HealthNow,
@@ -199,11 +201,25 @@ async def poll_host_now(
 @router.post("/poll-all", response_model=PollAllResponse)
 async def poll_all_now(
     current_user: User = Depends(require_permission("noc", "write")),
-    db: Session = Depends(get_db),
 ):
-    """Poll every host with a credential now."""
-    count = await NocService.poll_all(db)
-    return PollAllResponse(polled_count=count)
+    """Start polling every host with a credential now.
+
+    The sweep runs in the background: a few dozen devices, each with its own SNMP timeout and
+    retries, take far longer than an HTTP request should wait. Follow it with
+    GET /api/noc/poll-all/status.
+    """
+    started_at = await poll_all.start()
+    return PollAllResponse(started=started_at is not None, already_running=started_at is None,
+                           started_at=started_at)
+
+
+@router.get("/poll-all/status", response_model=PollAllStatus)
+def poll_all_status(since: Optional[datetime] = Query(None, description="When the sweep started; "
+                                                     "the hosts polled since then are counted."),
+                    current_user: User = Depends(require_permission("noc", "read")),
+                    db: Session = Depends(get_db)):
+    """Whether a sweep is running (in any worker) and how many hosts it has polled."""
+    return poll_all.status(db, since)
 
 
 @router.get("/hosts/{asset_id}/metrics", response_model=MetricSeriesResponse)

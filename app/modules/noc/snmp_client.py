@@ -10,10 +10,12 @@ anything to a device.
 """
 import asyncio
 from dataclasses import dataclass, field
+from typing import Optional
 
 from puresnmp import Client, PyWrapper, V2C, V3, Auth, Priv
 from puresnmp.exc import Timeout, SnmpError
 
+from app.core.config import settings
 from app.models.noc import AssetSnmpCredential
 from app.core.snmp_crypto import decrypt_secret
 from app.modules.noc import health as device_health
@@ -49,7 +51,12 @@ IF_COLUMNS = {
 }
 IF_STATUS_NAMES = {1: "up", 2: "down", 3: "testing"}
 
-DEFAULT_TIMEOUT_SECONDS = 3.0
+# SNMP is UDP: a single lost datagram is normal on a busy network, and one unanswered request used
+# to mark a healthy device unreachable until someone pressed "Poll Now" again. The per-attempt wait
+# and the number of further attempts come from settings (NOC_SNMP_TIMEOUT_SECONDS /
+# NOC_SNMP_RETRIES); each retry waits a little longer, so a device that is merely slow is not hit
+# three times in a row.
+RETRY_DELAY_SECONDS = 0.5
 
 
 @dataclass
@@ -109,10 +116,22 @@ def _decode(value) -> str | int | None:
     return value
 
 
+def _attempts() -> int:
+    """How many times one request is tried (the first attempt plus the configured retries)."""
+    return max(1, int(settings.NOC_SNMP_RETRIES) + 1)
+
+
+def _attempt_timeout(timeout: Optional[float]) -> float:
+    return float(timeout if timeout is not None else settings.NOC_SNMP_TIMEOUT_SECONDS)
+
+
 async def poll_asset(
-    host: str, credential: AssetSnmpCredential, timeout: float = DEFAULT_TIMEOUT_SECONDS
+    host: str, credential: AssetSnmpCredential, timeout: Optional[float] = None
 ) -> DevicePollResult:
     """One full poll of a device: system group + interface table.
+
+    The system group decides whether the device is reachable, so an unanswered request is retried
+    (NOC_SNMP_RETRIES) before the device is reported unreachable - see NOC_SNMP_TIMEOUT_SECONDS.
 
     Never raises - an unreachable device or a bad credential comes back as
     `reachable=False` with `error_message` set, exactly like every other
@@ -120,20 +139,30 @@ async def poll_asset(
     crashing the caller.
     """
     client = PyWrapper(Client(host, _build_credentials(credential), port=credential.port))
+    timeout = _attempt_timeout(timeout)
+    attempts = _attempts()
 
-    try:
-        sys_descr, sys_uptime, sys_contact, sys_name, sys_location = await asyncio.wait_for(
-            client.multiget([OID_SYS_DESCR, OID_SYS_UPTIME, OID_SYS_CONTACT, OID_SYS_NAME, OID_SYS_LOCATION]),
-            timeout=timeout,
-        )
-    except asyncio.TimeoutError:
-        return DevicePollResult(reachable=False, error_message=f"SNMP request to {host}:{credential.port} timed out")
-    except Timeout:
-        return DevicePollResult(reachable=False, error_message=f"SNMP request to {host}:{credential.port} timed out")
-    except SnmpError as exc:
-        return DevicePollResult(reachable=False, error_message=str(exc))
-    except Exception as exc:  # noqa: BLE001 - any transport/credential error means "unreachable", not a crash
-        return DevicePollResult(reachable=False, error_message=f"{type(exc).__name__}: {exc}")
+    for attempt in range(1, attempts + 1):
+        try:
+            sys_descr, sys_uptime, sys_contact, sys_name, sys_location = await asyncio.wait_for(
+                client.multiget([OID_SYS_DESCR, OID_SYS_UPTIME, OID_SYS_CONTACT, OID_SYS_NAME, OID_SYS_LOCATION]),
+                timeout=timeout,
+            )
+            break
+        except (asyncio.TimeoutError, Timeout, OSError):
+            if attempt < attempts:
+                await asyncio.sleep(RETRY_DELAY_SECONDS * attempt)
+                continue
+            return DevicePollResult(
+                reachable=False,
+                error_message=(f"SNMP request to {host}:{credential.port} timed out "
+                               f"({attempts} attempt{'s' if attempts > 1 else ''})"),
+            )
+        except SnmpError as exc:
+            # The device answered, so a retry would only repeat the same error.
+            return DevicePollResult(reachable=False, error_message=str(exc))
+        except Exception as exc:  # noqa: BLE001 - any transport/credential error means "unreachable", not a crash
+            return DevicePollResult(reachable=False, error_message=f"{type(exc).__name__}: {exc}")
 
     result = DevicePollResult(
         reachable=True,

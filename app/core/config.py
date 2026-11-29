@@ -183,6 +183,15 @@ class Settings(BaseSettings):
     # SNMP credential configured (app/modules/noc/poller.py).
     NOC_POLL_INTERVAL_SECONDS: int = 60
 
+    # NOC: SNMP's own transport settings (app/modules/noc/snmp_client.py).
+    # SNMP runs over UDP, where a single lost datagram is normal: one
+    # unanswered request is retried this many times before the device is
+    # reported unreachable, and each attempt waits this long for an answer.
+    # A too-short timeout turns a busy but healthy device red; a too-long one
+    # makes a dead device hold up the sweep.
+    NOC_SNMP_TIMEOUT_SECONDS: float = 5.0
+    NOC_SNMP_RETRIES: int = 2
+
     # NOC historical metrics (app/modules/noc/metrics_retention.py): every poll
     # appends a raw sample row per device/interface metric, in addition to the
     # upserted "latest status" tables above. Raw rows are rolled up into 5m/1h/1d

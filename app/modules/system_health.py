@@ -17,13 +17,13 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import SessionLocal, get_db
 from app.core.dependencies import require_admin
-from app.core.singleton import lock_key
+from app.core.singleton import lock_is_held
 from app.models import User
 
 public_router = APIRouter(tags=["Health"])
@@ -65,16 +65,41 @@ def health():
 
 
 def _lock_held(db: Session, name: str) -> bool:
-    """Whether some session holds the named advisory lock in this database.
-    pg_locks lists every database of the server; advisory locks are per
-    database, so another installation sharing the Postgres server (a second
-    environment, a test run) must not count."""
-    key = lock_key(name) & 0xFFFFFFFFFFFFFFFF
-    return bool(db.execute(text(
-        "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted "
-        "AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) "
-        "AND classid = :hi AND objid = :lo AND objsubid = 1"
-    ), {"hi": key >> 32, "lo": key & 0xFFFFFFFF}).scalar())
+    """Whether some session holds the named advisory lock in this database (see lock_is_held)."""
+    return lock_is_held(db, name)
+
+
+def _noc_poller_progress(db: Session):
+    """Whether the NOC poller's sweeps are actually advancing.
+
+    Holding the singleton lock only says a worker claimed the task; it says nothing about the loop
+    behind it. Every poll - successful or not - stamps the host's last_polled_at, so the newest stamp
+    of the monitored hosts is the sweep's pulse. Older than three intervals means the loop is stuck
+    even though the lock is held, which used to go unnoticed while every host's data froze.
+    """
+    from app.models.noc import AssetSnmpCredential, AssetSnmpStatus
+    from app.modules.sysbackup.maintenance import state as maintenance_state
+
+    if maintenance_state() is not None:
+        return _ok("task:noc-poller-progress", "NOC poller paused for a system restore")
+
+    monitored = db.query(func.count(AssetSnmpCredential.id)).scalar() or 0
+    if not monitored:
+        return _ok("task:noc-poller-progress", "No host has an SNMP credential")
+
+    allowed = timedelta(seconds=settings.NOC_POLL_INTERVAL_SECONDS * 3)
+    last = db.query(func.max(AssetSnmpStatus.last_polled_at)).scalar()
+    if last is None:
+        oldest = db.query(func.min(AssetSnmpCredential.created_at)).scalar()
+        if oldest is not None and datetime.utcnow() - oldest > allowed:
+            return _warn("task:noc-poller-progress",
+                         "NOC poller holds its lock but has not polled the configured hosts yet")
+        return _ok("task:noc-poller-progress", "NOC poller has just started")
+    age = datetime.utcnow() - last
+    if age > allowed:
+        return _warn("task:noc-poller-progress",
+                     f"NOC poller holds its lock but no host was polled for {int(age.total_seconds() // 60)} minutes")
+    return _ok("task:noc-poller-progress", f"Last NOC poll {int(age.total_seconds())}s ago")
 
 
 def _migrations(db: Session):
@@ -117,6 +142,12 @@ def health_detail(request: Request, current_user: User = Depends(require_admin),
             checks.append(_ok(f"task:{name}", f"{label} running ({where})"))
         else:
             checks.append(_fail(f"task:{name}", f"{label} is not running in any worker"))
+
+    # NOC poller: holding the lock is not proof that it is working. A loop that died (or a sweep
+    # that hangs) keeps the lock while every host's last poll time stops advancing, so the sweep's
+    # progress is checked separately - only when at least one asset has an SNMP credential.
+    if _lock_held(db, "noc-poller"):
+        checks.append(_noc_poller_progress(db))
 
     from app.models.scheduling import ScheduledJob
     overdue = db.query(ScheduledJob).filter(ScheduledJob.enabled.is_(True),
