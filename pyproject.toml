@@ -24,6 +24,7 @@ dependencies = [
     "python-dotenv>=1.0.0",
     "pyjwt>=2.10.0",
     "python-multipart>=0.0.32",
+    "pyvmomi>=9.1.2",
     "pywinrm>=0.4.3",
     "pyyaml>=6.0.0",
     "requests>=2.31.0",

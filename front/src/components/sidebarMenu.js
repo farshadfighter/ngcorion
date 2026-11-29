@@ -29,7 +29,10 @@ export const MENU_GROUPS = [
             { key: "asset-list", label: t("Asset List"), path: "/assets/inventory", perm: "asset_list" },
             { key: "asset-groups", label: t("Asset groups"), path: "/assets/groups", perm: "asset_list" },
             { key: "software", label: t("Software"), path: "/assets/software", perm: "asset_list" },
-            { key: "auto-discovery", label: t("Auto Discovery"), path: "/assets/discovery", perm: "asset_auto_discovery" },
+            // VMware sync is the other way assets arrive on their own: a second page of this
+            // entry (see PATHS), so the group stays within its seven entries.
+            { key: "auto-discovery", keys: ["vmware"], label: t("Auto Discovery"), path: "/assets/discovery",
+              perm: "asset_auto_discovery" },
             { key: "schedule-discovery", label: t("Discovery schedules"), path: "/assets/schedule-discovery",
               perm: "asset_auto_discovery" },
             { key: "asset-requirement", label: t("Asset security requirements"), path: "/assets/requirements",
@@ -173,6 +176,7 @@ const PATHS = [
     ["/noc/hosts", "noc-hosts"],
     ["/noc/syslog", "noc-syslog"],
     ["/noc/unknown-devices", "noc-unknown"],
+    ["/vmware", "vmware"],
     ["/settings/users", "user-management"],
     ["/settings/api-keys", "api-keys"],
     ["/settings/logs", "system-logs"],

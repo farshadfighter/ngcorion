@@ -1,6 +1,9 @@
 {
   "-{{ports_to_remove}} ports": "-{{ports_to_remove}} پورت",
   "(empty)": "(خالی)",
+  "Automatic discovery": "کشف خودکار",
+  "Network scan": "اسکن شبکه",
+  "VMware inventory": "فهرست VMware",
   "{{confidence}} match": "تطابق {{confidence}}",
   "{{count}} ports found": "{{count, number}} پورت پیدا شد",
   "{{discovered_ports_count}} discovered ports will be added": "{{discovered_ports_count}} پورت کشف‌شده اضافه می‌شود",

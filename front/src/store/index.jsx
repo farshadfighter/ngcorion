@@ -22,6 +22,7 @@ import designReducer from "./designSlice.jsx";
 import schedulingReducer from "./schedulingSlice.jsx";
 import cveReducer from "./cveSlice.jsx";
 import nocReducer from "./nocSlice.jsx";
+import vmwareReducer from "./vmwareSlice.jsx";
 
 
 export const store = configureStore({
@@ -46,5 +47,6 @@ export const store = configureStore({
         scheduling: schedulingReducer,
         cve: cveReducer,
         noc: nocReducer,
+        vmware: vmwareReducer,
     },
 });

@@ -111,6 +111,7 @@ from app.modules.topology.router import router as topology_router
 from app.modules.noc.router import router as noc_router
 from app.modules.noc.endpoints_router import router as noc_endpoints_router
 from app.modules.noc.topology_router import router as topology_discovery_router
+from app.modules.vmware.router import router as vmware_router
 from app.modules.audit_policy.router import router as audit_policy_router
 from app.modules.compliance.router import router as compliance_router
 from app.modules.eol.router import router as eol_router
@@ -166,6 +167,7 @@ from app.core.heartbeat import start_heartbeat, stop_heartbeat
 import app.core.asset_entitlement  # noqa: F401,E402
 from app.modules.noc.poller import start_noc_poller, stop_noc_poller
 from app.modules.noc.metrics_retention import start_metrics_retention_worker, stop_metrics_retention_worker
+from app.modules.vmware.worker import start_vmware_syncer, stop_vmware_syncer
 from app.middleware.body_limit import BodySizeLimitMiddleware
 from app.middleware.license_middleware import LicenseMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
@@ -306,6 +308,7 @@ async def lifespan(app: FastAPI):
     singletons = [
         SingletonTask("job-scheduler", start_job_scheduler, stop_job_scheduler),
         SingletonTask("noc-poller", start_noc_poller, stop_noc_poller),
+        SingletonTask("vmware-sync", start_vmware_syncer, stop_vmware_syncer),
         SingletonTask("noc-metrics-retention", start_metrics_retention_worker, stop_metrics_retention_worker),
         SingletonTask("cve-auto-update", start_auto_updater, stop_auto_updater),
         SingletonTask("alert-engine", start_alert_engine, stop_alert_engine),
@@ -595,6 +598,7 @@ app.include_router(topology_router)
 # NOC (SNMP monitoring) routes
 app.include_router(noc_router)
 app.include_router(noc_endpoints_router)
+app.include_router(vmware_router)
 app.include_router(topology_discovery_router)
 app.include_router(audit_policy_router)
 app.include_router(compliance_router)
