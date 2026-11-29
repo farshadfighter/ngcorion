@@ -23,6 +23,7 @@ import ApplyDiscoveryModal from "./ApplyDiscoveryModal.jsx";
 import AutoDiscoveryAssetListModal from "./AutoDiscoveryAssetListModal";
 import ScanLogPanel from "./ScanLogPanel.jsx";
 import ScanErrorAlert from "./scanErrors.jsx";
+import DiscoveryTabs from "./DiscoveryTabs.jsx";
 import { getLicenseStatusThunk } from "../../store/licenseSlice";
 
 import "../../assets/autoDiscoveryStyle/AutoDiscovery.css";
@@ -184,6 +185,8 @@ const AutoDiscovery = () => {
                     }
                 }
             `}</style>
+
+            <DiscoveryTabs />
 
             <div className="discovery-container">
                 <div className="discovery-header">

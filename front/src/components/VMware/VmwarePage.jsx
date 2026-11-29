@@ -23,6 +23,7 @@ import {
     updateConnection,
 } from "../../store/vmwareSlice.jsx";
 import { fetchAssetTypes } from "../../store/assetSlice.jsx";
+import DiscoveryTabs from "../AutoDiscovery/DiscoveryTabs.jsx";
 import { t, uiLocale } from "../../i18n";
 import "../../assets/Vmware.css";
 
@@ -413,7 +414,9 @@ export const VmwarePage = () => {
     );
 
     return (
-        <div className="vmw-page">
+        <div>
+            <DiscoveryTabs />
+            <div className="vmw-page">
             <header className="vmw-head">
                 <div>
                     <h1>{t("VMware inventory sync")}</h1>
@@ -451,6 +454,8 @@ export const VmwarePage = () => {
                 <h2>{t("Approval queue")}</h2>
                 <PendingQueue assetTypes={assetTypes || []} />
             </section>
+
+            </div>
 
             {(adding || editing) && (
                 <ConnectionModal

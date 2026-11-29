@@ -29,7 +29,10 @@ export const MENU_GROUPS = [
             { key: "asset-list", label: t("Asset List"), path: "/assets/inventory", perm: "asset_list" },
             { key: "asset-groups", label: t("Asset groups"), path: "/assets/groups", perm: "asset_list" },
             { key: "software", label: t("Software"), path: "/assets/software", perm: "asset_list" },
-            { key: "auto-discovery", label: t("Auto Discovery"), path: "/assets/discovery", perm: "asset_auto_discovery" },
+            // VMware sync is the other way assets arrive on their own: a second page of this
+            // entry (see PATHS), so the group stays within its seven entries.
+            { key: "auto-discovery", keys: ["vmware"], label: t("Auto Discovery"), path: "/assets/discovery",
+              perm: "asset_auto_discovery" },
             { key: "schedule-discovery", label: t("Discovery schedules"), path: "/assets/schedule-discovery",
               perm: "asset_auto_discovery" },
             { key: "asset-requirement", label: t("Asset security requirements"), path: "/assets/requirements",
@@ -77,7 +80,6 @@ export const MENU_GROUPS = [
             { key: "noc-hosts", label: t("Hosts"), path: "/noc/hosts", perm: "noc" },
             { key: "noc-unknown", label: t("Unknown devices"), path: "/noc/unknown-devices", perm: "noc" },
             { key: "noc-syslog", label: t("Syslog"), path: "/noc/syslog", perm: "noc" },
-            { key: "vmware", label: t("VMware inventory sync"), path: "/vmware", perm: "vmware" },
             { key: "topology", label: t("Topology"), path: "/topology", perm: "topology" },
             { key: "design-suggestion", label: t("Suggested Design"), path: "/design-suggestion",
               perm: "design_configuration" },
