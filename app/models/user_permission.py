@@ -61,6 +61,9 @@ class ModuleEnum(str, enum.Enum):
     # NOC (SNMP monitoring)
     NOC = "noc"
 
+    # VMware inventory sync (vCenter / ESXi)
+    VMWARE = "vmware"
+
     # Remediation tracking and risk acceptance
     REMEDIATION = "remediation"
 

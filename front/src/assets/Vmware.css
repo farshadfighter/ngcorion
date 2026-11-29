@@ -1,0 +1,86 @@
+/* VMware inventory sync page. Reuses the app's button classes (bkm-btn). */
+
+.vmw-page { padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+
+.vmw-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
+.vmw-head h1 { font-size: 20px; margin: 0 0 6px; }
+.vmw-head p { margin: 0; max-width: 720px; }
+
+.vmw-muted { color: var(--text-muted, #8a8f98); font-size: 12px; }
+.vmw-warn-text { color: #c98a00; font-size: 12px; margin-top: 2px; }
+.vmw-error-text { color: #d9534f; font-size: 12px; margin-top: 4px; word-break: break-word; }
+
+.vmw-section { display: flex; flex-direction: column; gap: 12px; }
+.vmw-section h2 { font-size: 15px; margin: 0; }
+
+.vmw-empty {
+    padding: 28px;
+    text-align: center;
+    color: var(--text-muted, #8a8f98);
+    border: 1px dashed rgba(128, 128, 128, 0.35);
+    border-radius: 10px;
+}
+
+.vmw-table-wrap { overflow-x: auto; border: 1px solid rgba(128, 128, 128, 0.2); border-radius: 10px; }
+.vmw-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.vmw-table th, .vwm-table td { padding: 10px 12px; text-align: start; }
+.vmw-table th {
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--text-muted, #8a8f98);
+    border-bottom: 1px solid rgba(128, 128, 128, 0.2);
+    white-space: nowrap;
+}
+.vmw-table tbody tr + tr td { border-top: 1px solid rgba(128, 128, 128, 0.12); }
+.vmw-table tbody tr:hover { background: rgba(128, 128, 128, 0.06); }
+
+.vmw-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.vmw-actions .bkm-btn { font-size: 12px; padding: 5px 10px; }
+
+.vmw-status { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: rgba(128, 128, 128, 0.16); }
+.vmw-status.ok { background: rgba(46, 160, 67, 0.16); color: #2ea043; }
+.vmw-status.failed, .vwm-status.blocked, .vwm-status.interrupted {
+    background: rgba(217, 83, 79, 0.16); color: #d9534f;
+}
+.vmw-status.running { background: rgba(56, 139, 253, 0.16); color: #388bfd; }
+
+.vmw-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.vmw-tabs { display: flex; gap: 4px; }
+.vmw-tab {
+    border: none; background: transparent; cursor: pointer;
+    padding: 6px 12px; border-radius: 8px; font-size: 13px;
+    color: var(--text-muted, #8a8f98);
+}
+.vmw-tab.active { background: rgba(128, 128, 128, 0.16); color: inherit; font-weight: 600; }
+.vmw-bulk { display: flex; gap: 8px; align-items: center; }
+.vmw-bulk select, .vmw-modal select, .vmw-modal input {
+    padding: 7px 10px; border-radius: 8px; font-size: 13px;
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    background: transparent; color: inherit;
+}
+
+.vmw-toast {
+    padding: 10px 14px; border-radius: 10px; font-size: 13px;
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+}
+.vmw-toast-error { background: rgba(217, 83, 79, 0.12); border: 1px solid rgba(217, 83, 79, 0.4); }
+.vmw-toast-success { background: rgba(46, 160, 67, 0.12); border: 1px solid rgba(46, 160, 67, 0.4); }
+
+.vmw-modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55);
+    display: flex; align-items: center; justify-content: center; z-index: 1000;
+    padding: 20px;
+}
+.vmw-modal {
+    background: var(--surface, #1c1f24);
+    border: 1px solid rgba(128, 128, 128, 0.3);
+    border-radius: 14px;
+    padding: 22px;
+    width: min(560px, 100%);
+    max-height: 90vh; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 12px;
+}
+.vmw-modal h2 { margin: 0 0 4px; font-size: 16px; }
+.vmw-modal label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.vmw-modal .vmw-check { flex-direction: row; align-items: center; gap: 8px; }
+.vmw-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }

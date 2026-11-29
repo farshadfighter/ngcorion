@@ -127,6 +127,9 @@ from app.models.topology import TopologyCloud, TopologyCloudLink, TopologyCompar
 from app.models.noc import (AssetSnmpCredential, AssetSnmpStatus, AssetSnmpInterface, DeviceReboot,
                             NetworkEndpoint, NetworkDiscoverySource, TopologyNeighbor, TopologyDiscoverySource)
 from app.models.noc_metrics import AssetMetricSample, AssetMetricRollup
+
+# Import VMware inventory-sync models (depend on Asset and User)
+from app.models.vmware import VmwareConnection, VmwarePendingVm, VmwareVmLink
 from app.models.topology_log import (
     TopologyLog,
     log_topology_link_created,
@@ -325,6 +328,10 @@ __all__ = [
     "NotificationDelivery",
     "NotificationRule",
     "NotificationWebhook",
+    # VMware inventory sync
+    "VmwareConnection",
+    "VmwarePendingVm",
+    "VmwareVmLink",
 ]
 
 # Remediation tracking and risk acceptance (see app/models/remediation.py)

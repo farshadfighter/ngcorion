@@ -103,6 +103,18 @@ class Asset(Base):
         index=True,
         comment="Serial number (should be unique)"
     )
+
+    vm_bios_uuid = Column(
+        String(64),
+        nullable=True,
+        unique=True,
+        index=True,
+        comment="BIOS uuid of a virtual machine (the guest's product_uuid). The "
+                "inventory sync in app/modules/vmware/ matches on it first: unlike "
+                "serial_number, it is what vCenter and the guest both report, so a "
+                "virtual machine renamed or moved to another host is still the same "
+                "asset. NULL for physical assets."
+    )
     
     os_name = Column(
         String(100),
