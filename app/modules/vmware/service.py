@@ -557,13 +557,18 @@ class VmwareService:
         """Approve what fits. One machine's refusal (no host, license reached) does
         not stop the others; every refusal is reported."""
         approved, failed = 0, []
-        for row in rows:
+        # The name is read before the attempt: the rollback in the except below
+        # expires every instance in the session, so reading it there would issue
+        # a SELECT for each refused machine - and one that fails would end the
+        # run that exists to report the refusals.
+        pending = [(row, row.name) for row in rows]
+        for row, name in pending:
             try:
                 VmwareService.approve(db, row, user_id, asset_type_id=asset_type_id)
                 approved += 1
             except (ValueError, AssetLimitExceeded) as exc:
                 db.rollback()
-                failed.append({"name": row.name, "reason": str(exc)})
+                failed.append({"name": name, "reason": str(exc)})
         return {"approved": approved, "failed": failed}
 
 

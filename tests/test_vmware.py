@@ -67,7 +67,10 @@ def user(db) -> User:
     return row
 
 
-def _type(db, name="VM", virtual=True) -> AssetType:
+def _type(db, name="Appliance", virtual=False) -> AssetType:
+    """An asset type. The default is a physical one on purpose: a name like "VM"
+    or a virtual flag makes the type require a host (app/modules/assets/hosting.py),
+    which every test that approves a machine would then have to arrange."""
     row = AssetType(type_name=f"{name}_{_next()}", category="server", is_virtual=virtual)
     db.add(row)
     db.flush()

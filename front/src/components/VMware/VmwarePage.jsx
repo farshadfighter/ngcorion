@@ -5,7 +5,7 @@
  * reads from, and the virtual machines it found waiting for an operator to take
  * them into the inventory.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import {
     approveVm,
@@ -260,7 +260,11 @@ function PendingQueue({ assetTypes }) {
         dispatch(fetchPending(pendingStatus));
     }, [dispatch, pendingStatus]);
 
-    useEffect(() => { setSelected([]); }, [pendingStatus]);
+    // Changing tab drops the ticks: they refer to rows the other tab does not show.
+    const selectTab = (status) => {
+        setSelected([]);
+        dispatch(setPendingStatus(status));
+    };
 
     const allSelected = pending.length > 0 && selected.length === pending.length;
 
@@ -277,8 +281,6 @@ function PendingQueue({ assetTypes }) {
         assetTypeId: typeForAll || undefined,
     }));
 
-    const rows = useMemo(() => pending, [pending]);
-
     return (
         <div>
             <div className="vmw-toolbar">
@@ -286,7 +288,7 @@ function PendingQueue({ assetTypes }) {
                     {["pending", "gone", "rejected", "approved"].map((status) => (
                         <button key={status} type="button"
                                 className={`vmw-tab ${pendingStatus === status ? "active" : ""}`}
-                                onClick={() => dispatch(setPendingStatus(status))}>
+                                onClick={() => selectTab(status)}>
                             {status === "pending" ? t("Waiting")
                                 : status === "gone" ? t("Gone")
                                 : status === "rejected" ? t("Rejected") : t("Approved")}
@@ -309,7 +311,7 @@ function PendingQueue({ assetTypes }) {
 
             {isLoading ? (
                 <div className="vmw-empty">{t("Loading…")}</div>
-            ) : rows.length === 0 ? (
+            ) : pending.length === 0 ? (
                 <div className="vmw-empty">
                     {pendingStatus === "pending"
                         ? t("Nothing is waiting. Run a sync to look for new virtual machines.")
@@ -322,7 +324,7 @@ function PendingQueue({ assetTypes }) {
                             <tr>
                                 <th>
                                     <input type="checkbox" checked={allSelected}
-                                           onChange={() => setSelected(allSelected ? [] : rows.map((r) => r.id))} />
+                                           onChange={() => setSelected(allSelected ? [] : pending.map((r) => r.id))} />
                                 </th>
                                 <th>{t("Virtual machine")}</th>
                                 <th>{t("Power")}</th>
@@ -334,7 +336,7 @@ function PendingQueue({ assetTypes }) {
                             </tr>
                         </thead>
                         <tbody>
-                            {rows.map((row) => (
+                            {pending.map((row) => (
                                 <tr key={row.id}>
                                     <td>
                                         <input type="checkbox" checked={selected.includes(row.id)}
