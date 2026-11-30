@@ -130,6 +130,9 @@ from app.models.noc_metrics import AssetMetricSample, AssetMetricRollup
 
 # Import VMware inventory-sync models (depend on Asset and User)
 from app.models.vmware import VmwareConnection, VmwarePendingVm, VmwareVmLink
+
+# Import inventory-agent models (depend on Asset and User)
+from app.models.agent import Agent, AgentEnrollmentToken, AgentSettings
 from app.models.topology_log import (
     TopologyLog,
     log_topology_link_created,
@@ -332,6 +335,10 @@ __all__ = [
     "VmwareConnection",
     "VmwarePendingVm",
     "VmwareVmLink",
+    # Inventory agent
+    "Agent",
+    "AgentEnrollmentToken",
+    "AgentSettings",
 ]
 
 # Remediation tracking and risk acceptance (see app/models/remediation.py)

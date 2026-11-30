@@ -84,3 +84,22 @@
 .vmw-modal label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .vmw-modal .vmw-check { flex-direction: row; align-items: center; gap: 8px; }
 .vmw-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+
+/* Inventory agent additions */
+.vmw-token {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgba(128, 128, 128, 0.14);
+    font-size: 12px;
+    word-break: break-all;
+    user-select: all;
+}
+.vmw-link { display: inline-flex; gap: 6px; align-items: center; }
+.vmw-link input, .vmw-toolbar input {
+    padding: 6px 10px; border-radius: 8px; font-size: 13px;
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    background: transparent; color: inherit;
+}
+.vmw-inline-check { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; }

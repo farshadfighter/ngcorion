@@ -11,7 +11,8 @@ import "../../assets/DiscoveryTabs.css";
 export const DiscoveryTabs = () => {
     const canScan = usePermission("asset_auto_discovery", "read");
     const canVmware = usePermission("vmware", "read");
-    if (!canScan && !canVmware) return null;
+    const canAgent = usePermission("agent", "read");
+    if (!canScan && !canVmware && !canAgent) return null;
 
     return (
         <nav className="dcv-tabs" aria-label={t("Automatic discovery")}>
@@ -23,6 +24,11 @@ export const DiscoveryTabs = () => {
             {canVmware && (
                 <NavLink to="/vmware" className={({ isActive }) => `dcv-tab ${isActive ? "active" : ""}`}>
                     {t("VMware inventory")}
+                </NavLink>
+            )}
+            {canAgent && (
+                <NavLink to="/agent" className={({ isActive }) => `dcv-tab ${isActive ? "active" : ""}`}>
+                    {t("Agent")}
                 </NavLink>
             )}
         </nav>

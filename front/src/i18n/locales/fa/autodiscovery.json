@@ -1,6 +1,7 @@
 {
   "-{{ports_to_remove}} ports": "-{{ports_to_remove}} پورت",
   "(empty)": "(خالی)",
+  "Agent": "ایجنت",
   "Automatic discovery": "کشف خودکار",
   "Network scan": "اسکن شبکه",
   "VMware inventory": "فهرست VMware",

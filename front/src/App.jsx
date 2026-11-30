@@ -51,6 +51,7 @@ const CertificatesPage = lazy(() => import("./components/CVE/CertificatesPage").
 const CveDatabase = lazy(() => import("./components/CVE/CveDatabase").then((m) => ({ default: m.CveDatabase })));
 const NocDashboard = lazy(() => import("./components/NOC/NocDashboard").then((m) => ({ default: m.NocDashboard })));
 const VmwarePage = lazy(() => import("./components/VMware/VmwarePage").then((m) => ({ default: m.VmwarePage })));
+const AgentPage = lazy(() => import("./components/Agent/AgentPage").then((m) => ({ default: m.AgentPage })));
 const AssetDetailPage = lazy(() => import("./components/AssetList/AssetDetailPage").then((m) => ({ default: m.AssetDetailPage })));
 const SyslogPage = lazy(() => import("./components/NOC/SyslogPage").then((m) => ({ default: m.SyslogPage })));
 const UnknownDevicesPage = lazy(() => import("./components/NOC/UnknownDevicesPage").then((m) => ({ default: m.UnknownDevicesPage })));
@@ -384,6 +385,13 @@ function AppContent() {
                         <Route path="/vmware" element={
                             <RequirePermission module="vmware" name={t("VMware Sync")}>
                                 <VmwarePage />
+                            </RequirePermission>
+                        } />
+
+                        {/* Inventory agent */}
+                        <Route path="/agent" element={
+                            <RequirePermission module="agent" name={t("Agent")}>
+                                <AgentPage />
                             </RequirePermission>
                         } />
 

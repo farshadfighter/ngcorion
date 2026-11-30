@@ -1,0 +1,409 @@
+"""Tests for the inventory agent: request signing, enrolment tokens, matching a
+reported machine to an asset, and the port sync.
+
+No real agent runs here: the signing half is exercised with the same functions
+the agent would use, and the database half against a migrated PostgreSQL (each
+test in a transaction that is rolled back, as test_noc.py does).
+"""
+
+import sys
+import time
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+import pytest
+from sqlalchemy import event
+from sqlalchemy.orm import Session
+
+from app.core.database import engine
+from app.models.agent import Agent, AgentEnrollmentToken
+from app.models.asset import Asset
+from app.models.asset_types import AssetType
+from app.models.risk import AssetOpenPort
+from app.models.user import User
+from app.modules.agent import auth
+from app.modules.agent.service import AgentService, EnrollmentError
+
+
+@pytest.fixture
+def db():
+    connection = engine.connect()
+    trans = connection.begin()
+    session = Session(bind=connection)
+    session.begin_nested()
+
+    @event.listens_for(session, "after_transaction_end")
+    def _restart_savepoint(sess, transaction):
+        if transaction.nested and not transaction._parent.nested:
+            sess.begin_nested()
+
+    try:
+        yield session
+    finally:
+        event.remove(session, "after_transaction_end", _restart_savepoint)
+        session.close()
+        trans.rollback()
+        connection.close()
+
+
+_seq = [0]
+
+
+def _next() -> int:
+    _seq[0] += 1
+    return _seq[0]
+
+
+@pytest.fixture
+def user(db) -> User:
+    row = User(username=f"agent_test_user_{_next()}", hashed_password="x")
+    db.add(row)
+    db.flush()
+    return row
+
+
+def _type(db, name="Server", virtual=False) -> AssetType:
+    row = AssetType(type_name=f"{name}_{_next()}", category="server", is_virtual=virtual)
+    db.add(row)
+    db.flush()
+    return row
+
+
+# ======================================================================
+# Signing - the part that has to be right for everything else to be safe
+# ======================================================================
+
+def test_a_signature_verifies_only_for_the_request_it_was_made_for():
+    private, public = auth.new_keypair()
+    body = b'{"ports":[{"port":22}]}'
+    ts = str(int(time.time()))
+    signature = auth.sign(private, ts, "POST", "/api/agent/report", body)
+
+    assert auth.verify(public, ts, "POST", "/api/agent/report", body, signature)
+    # A different body, method or path is a different request.
+    assert not auth.verify(public, ts, "POST", "/api/agent/report", b'{"ports":[]}', signature)
+    assert not auth.verify(public, ts, "PUT", "/api/agent/report", body, signature)
+    assert not auth.verify(public, ts, "POST", "/api/agent/ping", body, signature)
+
+
+def test_another_key_cannot_reuse_the_signature():
+    private, _public = auth.new_keypair()
+    _other_private, other_public = auth.new_keypair()
+    ts = str(int(time.time()))
+    body = b"{}"
+    signature = auth.sign(private, ts, "POST", "/api/agent/report", body)
+    assert not auth.verify(other_public, ts, "POST", "/api/agent/report", body, signature)
+
+
+def test_an_old_request_is_not_replayed():
+    private, public = auth.new_keypair()
+    ts = str(int(time.time()) - auth.REPLAY_WINDOW_SECONDS - 5)
+    body = b"{}"
+    signature = auth.sign(private, ts, "POST", "/api/agent/report", body)
+    assert not auth.verify(public, ts, "POST", "/api/agent/report", body, signature)
+
+
+def test_a_future_timestamp_is_refused_too():
+    private, public = auth.new_keypair()
+    ts = str(int(time.time()) + auth.REPLAY_WINDOW_SECONDS + 5)
+    signature = auth.sign(private, ts, "POST", "/api/agent/report", b"{}")
+    assert not auth.verify(public, ts, "POST", "/api/agent/report", b"{}", signature)
+
+
+def test_a_malformed_signature_is_a_no_not_an_error():
+    _private, public = auth.new_keypair()
+    ts = str(int(time.time()))
+    assert not auth.verify(public, ts, "POST", "/api/agent/report", b"{}", "not-base64!!")
+    assert not auth.verify(public, "not-a-number", "POST", "/api/agent/report", b"{}", "AAAA")
+
+
+def test_the_fingerprint_is_stable_and_key_specific():
+    _p1, public1 = auth.new_keypair()
+    _p2, public2 = auth.new_keypair()
+    assert auth.fingerprint(public1) == auth.fingerprint(public1)
+    assert auth.fingerprint(public1) != auth.fingerprint(public2)
+    assert len(auth.fingerprint(public1)) == 64
+
+
+# ======================================================================
+# Enrolment
+# ======================================================================
+
+def test_a_token_is_spent_once_and_the_key_works(db, user):
+    created = AgentService.create_token(db, user.id, "rack A")
+    result = AgentService.enroll(db, created["token"], {"name": "app-01", "hostname": "app-01.corp"})
+
+    assert result["private_key"] and result["agent_uid"]
+    signature = auth.sign(result["private_key"], str(int(time.time())), "GET",
+                          "/api/agent/ping", b"")
+    agent = AgentService.authenticate(db, result["agent_uid"], str(int(time.time())),
+                                      signature, "GET", "/api/agent/ping", b"")
+    assert agent.name == "app-01"
+
+    # The same token cannot enrol a second machine.
+    with pytest.raises(EnrollmentError):
+        AgentService.enroll(db, created["token"], {"name": "app-02"})
+
+
+def test_an_expired_token_is_refused(db, user):
+    from datetime import datetime, timedelta
+
+    created = AgentService.create_token(db, user.id, "old")
+    row = db.query(AgentEnrollmentToken).filter(AgentEnrollmentToken.id == created["id"]).first()
+    row.expires_at = datetime.utcnow() - timedelta(minutes=1)
+    db.flush()
+    with pytest.raises(EnrollmentError) as raised:
+        AgentService.enroll(db, created["token"], {"name": "late"})
+    assert "expired" in str(raised.value)
+
+
+def test_a_wrong_token_is_refused(db):
+    with pytest.raises(EnrollmentError):
+        AgentService.enroll(db, "not-a-real-token-value", {"name": "x"})
+
+
+def test_a_revoked_agent_cannot_authenticate(db, user):
+    from app.modules.agent.service import AgentRevoked
+
+    created = AgentService.create_token(db, user.id, "rack B")
+    result = AgentService.enroll(db, created["token"], {"name": "rev-01"})
+    agent = db.query(Agent).filter(Agent.agent_uid == result["agent_uid"]).first()
+    AgentService.revoke(db, agent, user.id, "decommissioned")
+
+    ts = str(int(time.time()))
+    signature = auth.sign(result["private_key"], ts, "GET", "/api/agent/ping", b"")
+    with pytest.raises(AgentRevoked):
+        AgentService.authenticate(db, result["agent_uid"], ts, signature, "GET",
+                                  "/api/agent/ping", b"")
+
+
+# ======================================================================
+# Matching a reported machine to an asset
+# ======================================================================
+
+def test_a_report_matches_the_asset_by_bios_uuid_first(db, user):
+    asset_type = _type(db)
+    asset = Asset(asset_name="renamed-long-ago", asset_type_id=asset_type.id,
+                  ip_address="10.9.9.9", vm_bios_uuid="abcd-1234")
+    db.add(asset)
+    db.flush()
+
+    created = AgentService.create_token(db, user.id, None)
+    result = AgentService.enroll(db, created["token"],
+                                 {"name": "other-name", "bios_uuid": "abcd-1234"})
+    assert result["asset_id"] == asset.id
+
+
+def test_a_report_matches_by_mac_when_there_is_no_uuid(db, user):
+    asset_type = _type(db)
+    asset = Asset(asset_name="by-hand", asset_type_id=asset_type.id,
+                  mac_address="00:11:22:33:44:55")
+    db.add(asset)
+    db.flush()
+
+    created = AgentService.create_token(db, user.id, None)
+    result = AgentService.enroll(db, created["token"],
+                                 {"name": "unknown-name",
+                                  "mac_addresses": ["00:11:22:33:44:55"]})
+    assert result["asset_id"] == asset.id
+
+
+def test_an_unmatched_machine_is_left_unlinked_when_creating_is_off(db, user):
+    created = AgentService.create_token(db, user.id, None)
+    result = AgentService.enroll(db, created["token"], {"name": "brand-new"})
+    assert result["asset_id"] is None
+
+
+def test_an_unmatched_machine_is_created_when_the_settings_say_so(db, user):
+    asset_type = _type(db)
+    AgentService.update_settings(db, auto_create_assets=True, default_asset_type_id=asset_type.id)
+
+    created = AgentService.create_token(db, user.id, None)
+    result = AgentService.enroll(db, created["token"],
+                                 {"name": "auto-01", "hostname": "auto-01.corp",
+                                  "ip_addresses": ["10.1.2.3"]})
+    assert result["asset_id"] is not None
+    asset = db.query(Asset).filter(Asset.id == result["asset_id"]).first()
+    assert asset.asset_name == "auto-01"
+    assert asset.ip_address == "10.1.2.3"
+
+
+def test_creating_an_asset_counts_against_the_license(db, user):
+    """At the license's limit an agent-discovered machine is left unlinked with
+    a logged reason, not forced in."""
+    from app.core import license_state
+
+    asset_type = _type(db)
+    AgentService.update_settings(db, auto_create_assets=True, default_asset_type_id=asset_type.id)
+
+    license_state.set_license_state({
+        "valid": True, "message": "test", "plan_code": "one", "plan_name": "One",
+        "is_pilot_mode": False, "limits": {"max_assets": 1, "addon_packs": 0},
+    })
+    existing = Asset(asset_name="only-one", asset_type_id=asset_type.id)
+    db.add(existing)
+    db.flush()
+
+    created = AgentService.create_token(db, user.id, None)
+    result = AgentService.enroll(db, created["token"], {"name": "over-the-line"})
+    assert result["asset_id"] is None
+    assert db.query(Asset).filter(Asset.asset_name == "over-the-line").first() is None
+
+
+# ======================================================================
+# What a report writes
+# ======================================================================
+
+def _enrolled_agent(db, user, **payload) -> Agent:
+    created = AgentService.create_token(db, user.id, None)
+    data = {"name": f"agent-{_next()}"}
+    data.update(payload)
+    result = AgentService.enroll(db, created["token"], data)
+    return db.query(Agent).filter(Agent.agent_uid == result["agent_uid"]).first()
+
+
+def test_a_report_refreshes_the_machine_fields_but_not_the_operator_fields(db, user):
+    asset_type = _type(db)
+    agent = _enrolled_agent(db, user, bios_uuid="uuid-7")
+    asset = Asset(asset_name="name-set-by-hand", asset_type_id=asset_type.id,
+                  vm_bios_uuid="uuid-7", ip_address="10.0.0.1", hostname="old.corp")
+    db.add(asset)
+    db.flush()
+    agent.asset_id = asset.id
+    db.flush()
+
+    AgentService.ingest(db, agent, {
+        "hostname": "new.corp", "os_name": "Ubuntu 22.04", "ip_addresses": ["10.0.0.2"],
+        "mac_addresses": ["AA:BB:CC:DD:EE:FF"], "cpu_count": 4, "memory_mb": 8192,
+        "cpu_percent": 12, "ports": [],
+    })
+
+    db.refresh(asset)
+    assert asset.hostname == "new.corp"
+    assert asset.os_name == "Ubuntu 22.04"
+    assert asset.ip_address == "10.0.0.2"
+    # The operator's name is not the machine's to change.
+    assert asset.asset_name == "name-set-by-hand"
+
+
+def test_ports_the_machine_listens_on_replace_the_agent_ports_only(db, user):
+    asset_type = _type(db)
+    agent = _enrolled_agent(db, user, bios_uuid="uuid-8")
+    asset = Asset(asset_name="ports-01", asset_type_id=asset_type.id,
+                  vm_bios_uuid="uuid-8", ip_address="10.0.0.5")
+    db.add(asset)
+    db.flush()
+    agent.asset_id = asset.id
+    # A port found by a scan must survive the agent's report.
+    db.add(AssetOpenPort(asset_id=asset.id, ip_address="10.0.0.5", port=8080, protocol="tcp",
+                         severity="medium", severity_score=3, status="open", source="discovery"))
+    db.flush()
+
+    AgentService.ingest(db, agent, {"ports": [{"port": 22, "protocol": "tcp", "service": "ssh"},
+                                              {"port": 443, "protocol": "tcp"}]})
+    db.flush()
+    open_ports = {(p.port, p.source) for p in
+                  db.query(AssetOpenPort).filter(AssetOpenPort.asset_id == asset.id,
+                                                 AssetOpenPort.status == "open").all()}
+    assert (22, "agent") in open_ports
+    assert (443, "agent") in open_ports
+    assert (8080, "discovery") in open_ports
+
+    # Next report no longer has 22: it is closed, not deleted.
+    AgentService.ingest(db, agent, {"ports": [{"port": 443, "protocol": "tcp"}]})
+    db.flush()
+    row = db.query(AssetOpenPort).filter(AssetOpenPort.asset_id == asset.id,
+                                         AssetOpenPort.port == 22,
+                                         AssetOpenPort.source == "agent").first()
+    assert row.status == "closed"
+
+
+def test_a_report_links_a_machine_that_was_not_matched_at_enrolment(db, user):
+    asset_type = _type(db)
+    asset = Asset(asset_name="appeared-later", asset_type_id=asset_type.id,
+                  mac_address="DE:AD:BE:EF:00:01")
+    db.add(asset)
+    db.flush()
+
+    agent = _enrolled_agent(db, user)
+    assert agent.asset_id is None
+    AgentService.ingest(db, agent, {"mac_addresses": ["DE:AD:BE:EF:00:01"], "ports": []})
+    db.refresh(agent)
+    assert agent.asset_id == asset.id
+
+
+def test_a_report_records_when_the_agent_was_last_seen(db, user):
+    agent = _enrolled_agent(db, user)
+    assert agent.last_seen_at is None
+    AgentService.ingest(db, agent, {"ports": []})
+    assert agent.last_seen_at is not None
+
+
+# ======================================================================
+# The HTTP side: the signed dependency reads the raw body and the headers
+# ======================================================================
+
+def test_the_signed_endpoint_needs_the_three_headers(monkeypatch):
+    """Without them the request is refused before any work; with them the exact
+    path and body the agent signed reach the verifier."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.core.database import get_db
+    from app.modules.agent import router as agent_router
+    from app.modules.agent.service import AgentService
+
+    class Dummy:
+        agent_uid = "uid-1"
+        status = "active"
+        name = "dummy"
+        asset_id = None
+
+    seen = {}
+
+    def fake_authenticate(db, uid, ts, sig, method, path, body):
+        seen.update(uid=uid, method=method, path=path, body=body)
+        return Dummy()
+
+    monkeypatch.setattr(AgentService, "authenticate", staticmethod(fake_authenticate))
+    monkeypatch.setattr(AgentService, "ingest",
+                        staticmethod(lambda db, agent, report: {"asset_id": None, "linked": False,
+                                                                "ports": len(report.get("ports") or [])}))
+
+    app = FastAPI()
+    app.include_router(agent_router.router)
+    app.dependency_overrides[get_db] = lambda: None
+    client = TestClient(app)
+
+    assert client.post("/api/agent/report", json={"ports": []}).status_code == 401
+
+    body = b'{"ports":[{"port":22}]}'
+    res = client.post("/api/agent/report", content=body, headers={
+        "X-Agent-Id": "uid-1", "X-Agent-Timestamp": "123", "X-Agent-Signature": "sig",
+        "Content-Type": "application/json"})
+    assert res.status_code == 200
+    assert res.json()["ports"] == 1
+    # The path and the exact bytes the agent signed - not the parsed JSON.
+    assert seen["path"] == "/api/agent/report"
+    assert seen["body"] == body
+
+
+def test_a_report_bigger_than_any_report_is_refused(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.core.database import get_db
+    from app.modules.agent import router as agent_router
+
+    app = FastAPI()
+    app.include_router(agent_router.router)
+    app.dependency_overrides[get_db] = lambda: None
+    client = TestClient(app)
+
+    res = client.post("/api/agent/report", content=b"x" * (300 * 1024), headers={
+        "X-Agent-Id": "uid-1", "X-Agent-Timestamp": "123", "X-Agent-Signature": "sig",
+        "Content-Type": "application/json"})
+    assert res.status_code == 413
