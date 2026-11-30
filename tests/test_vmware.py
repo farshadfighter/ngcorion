@@ -344,7 +344,7 @@ def test_the_collector_reads_ips_and_macs_from_the_guest(monkeypatch):
             return [vm_obj]
         if name == "HostSystem":
             return [host_obj]
-        return []
+        return []  # no folders: the machine's path stays unknown, which is allowed
 
     monkeypatch.setattr(client, "_retrieve", fake_retrieve)
     inventory = client.collect(content)
@@ -421,3 +421,80 @@ def test_a_machine_missing_from_the_next_sync_is_marked_not_deleted(db):
     db.refresh(link)
     assert link.missing_since is not None
     assert db.query(Asset).filter(Asset.id == asset.id).first() is not None
+
+
+# ======================================================================
+# Phase 2: the folder and cluster a machine sits in
+# ======================================================================
+
+def test_the_folder_path_is_built_from_the_tree(tmp_path, monkeypatch):
+    """Two machines can share a name in different folders, so the queue carries
+    the path vCenter itself shows: Datacenter/vm/<folders...>."""
+    folders = {
+        "group-v1": ("vm", "datacenter-1"),      # the datacenter's vm folder
+        "group-v2": ("Production", "group-v1"),
+        "group-v3": ("Web", "group-v2"),
+    }
+    datacenters = {"datacenter-1": "DC-Prod"}
+    assert client._folder_path("group-v3", folders, datacenters) == ("DC-Prod", "DC-Prod/vm/Production/Web")
+    assert client._folder_path("group-v1", folders, datacenters) == ("DC-Prod", "DC-Prod/vm")
+
+
+def test_a_folder_chain_that_is_not_a_tree_ends_quietly():
+    """A standalone ESXi answers differently. An unknown parent must stop the walk,
+    not loop or raise: the sync still has to finish."""
+    assert client._folder_path("nothing-here", {}, {}) == (None, None)
+    assert client._folder_path(None, {"a": ("x", "a")}, {}) == (None, None)
+
+
+def test_a_cycle_in_the_folder_tree_does_not_hang():
+    """A broken answer must not become an infinite loop in a background sync."""
+    cyclic = {"a": ("A", "b"), "b": ("B", "a")}
+    datacenter, path = client._folder_path("a", cyclic, {})
+    assert datacenter is None and path is not None
+
+
+def test_the_collector_reads_the_folder_of_each_machine(monkeypatch):
+    vm_obj = _obj("vm-1", {
+        "name": "app-01",
+        "config": SimpleNamespace(uuid="u1", instanceUuid="i1", template=False,
+                                  guestFullName="Ubuntu", hardware=SimpleNamespace(numCPU=2, memoryMB=4096),
+                                  changeVersion="1"),
+        "runtime": SimpleNamespace(powerState="poweredOn", connectionState="connected", host=None),
+        "guest": SimpleNamespace(hostName="app-01.corp", ipAddress="10.0.0.5", net=[]),
+        "parent": SimpleNamespace(_moId="group-v2"),
+    })
+    folder_objs = [
+        _obj("group-v1", {"name": "vm", "parent": SimpleNamespace(_moId="datacenter-1")}),
+        _obj("group-v2", {"name": "Production", "parent": SimpleNamespace(_moId="group-v1")}),
+    ]
+    dc_obj = _obj("datacenter-1", {"name": "DC-Prod", "parent": None})
+
+    def fake_retrieve(_content, obj_type, paths, view=None):
+        name = getattr(obj_type, "_wsdlName", "")
+        if name == "VirtualMachine":
+            return [vm_obj]
+        if name == "Folder":
+            return folder_objs
+        if name == "Datacenter":
+            return [dc_obj]
+        return []
+
+    monkeypatch.setattr(client, "_retrieve", fake_retrieve)
+    inventory = client.collect(SimpleNamespace(about=None))
+    vm = inventory.vms[0]
+    assert vm.datacenter == "DC-Prod"
+    assert vm.folder_path == "DC-Prod/vm/Production"
+
+
+def test_a_new_machine_carries_its_folder_and_cluster_into_the_queue(db):
+    connection = _connection(db)
+    vm = _vm(moid="vm-f1", bios_uuid="uuid-f1", cluster="Cluster-A", datacenter="DC-1",
+             folder_path="DC-1/vm/Prod/Web")
+    VmwareService._apply(db, connection, Inventory(vms=[vm], hosts=[]), None)
+
+    row = db.query(VmwarePendingVm).filter(VmwarePendingVm.vm_moid == "vm-f1").first()
+    assert row is not None
+    assert row.cluster_name == "Cluster-A"
+    assert row.datacenter == "DC-1"
+    assert row.folder_path == "DC-1/vm/Prod/Web"

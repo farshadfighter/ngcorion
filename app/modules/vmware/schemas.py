@@ -110,6 +110,9 @@ class PendingVmOut(BaseModel):
     host_name: Optional[str] = None
     host_moid: Optional[str] = None
     host_asset_id: Optional[int] = None
+    cluster_name: Optional[str] = None
+    datacenter: Optional[str] = None
+    folder_path: Optional[str] = None
     host_asset_name: Optional[str] = None
     num_cpu: Optional[int] = None
     memory_mb: Optional[int] = None
@@ -149,3 +152,18 @@ class BulkApproveOut(BaseModel):
 class PendingCount(BaseModel):
     pending: int
     gone: int
+
+
+class FacetCount(BaseModel):
+    """One value of a filter, with how many rows carry it."""
+    value: str
+    count: int
+
+
+class QueueFacets(BaseModel):
+    """What the queue's filter dropdowns offer, counted from the rows that are
+    actually in the queue - not from every folder the connection has."""
+    clusters: List[FacetCount] = []
+    datacenters: List[FacetCount] = []
+    folders: List[FacetCount] = []
+    power_states: List[FacetCount] = []

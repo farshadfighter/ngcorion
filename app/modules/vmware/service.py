@@ -415,6 +415,9 @@ class VmwareService:
         link.asset_id = asset.id
         link.bios_uuid = vm.bios_uuid
         link.host_asset_id = host_asset.id if host_asset is not None else link.host_asset_id
+        link.cluster_name = vm.cluster or link.cluster_name
+        link.datacenter = vm.datacenter or link.datacenter
+        link.folder_path = vm.folder_path or link.folder_path
         link.last_seen_at = now
         link.missing_since = None
         return link
@@ -453,6 +456,9 @@ class VmwareService:
         row.host_name = vm.host_name
         row.host_moid = vm.host_moid
         row.host_asset_id = host_asset.id if host_asset is not None else None
+        row.cluster_name = vm.cluster or row.cluster_name
+        row.datacenter = vm.datacenter or row.datacenter
+        row.folder_path = vm.folder_path or row.folder_path
         row.num_cpu = vm.num_cpu
         row.memory_mb = vm.memory_mb
         row.data = json.dumps({
@@ -530,6 +536,8 @@ class VmwareService:
             primary_ip=row.primary_ip, macs=[row.mac_address] if row.mac_address else [],
             ips=[row.primary_ip] if row.primary_ip else [],
             host_moid=row.host_moid, host_name=row.host_name,
+            cluster=row.cluster_name, datacenter=row.datacenter,
+            folder_path=row.folder_path,
             num_cpu=row.num_cpu, memory_mb=row.memory_mb,
         )
         asset = VmwareService._create_asset_from_vm(db, connection, vm, host_asset,

@@ -15,6 +15,7 @@ import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.asset_entitlement import AssetLimitExceeded
@@ -32,8 +33,10 @@ from app.modules.vmware.schemas import (
     ConnectionOut,
     ConnectionTest,
     ConnectionUpdate,
+    FacetCount,
     PendingCount,
     PendingVmOut,
+    QueueFacets,
     RejectIn,
     SyncBlockedOut,
     SyncResult,
@@ -196,18 +199,53 @@ async def sync_all(current_user: User = Depends(require_permission("vmware", "wr
 # The approval queue
 # ==========================================
 
-@router.get("/pending", response_model=list[PendingVmOut])
-def list_pending(status: str = Query("pending", pattern="^(pending|gone|rejected|approved|all)$"),
-                 connection_id: Optional[int] = None,
-                 limit: int = Query(200, ge=1, le=1000),
-                 offset: int = Query(0, ge=0),
-                 db: Session = Depends(get_db),
-                 current_user: User = Depends(require_permission("vmware", "read"))):
+def _queue_query(db: Session, status: str, connection_id: Optional[int],
+                 cluster: Optional[str], datacenter: Optional[str],
+                 folder: Optional[str], power_state: Optional[str],
+                 q: Optional[str]):
+    """The approval queue, narrowed by whatever the screen asked for.
+
+    `folder` matches that folder and everything under it: at a site with a
+    Production tree, picking "Production" has to mean its subfolders too, or the
+    filter is useless.
+    """
     query = db.query(VmwarePendingVm)
     if status != "all":
         query = query.filter(VmwarePendingVm.status == status)
     if connection_id:
         query = query.filter(VmwarePendingVm.connection_id == connection_id)
+    if cluster:
+        query = query.filter(VmwarePendingVm.cluster_name == cluster)
+    if datacenter:
+        query = query.filter(VmwarePendingVm.datacenter == datacenter)
+    if folder:
+        query = query.filter(or_(VmwarePendingVm.folder_path == folder,
+                                 VmwarePendingVm.folder_path.like(f"{folder}/%")))
+    if power_state:
+        query = query.filter(VmwarePendingVm.power_state == power_state)
+    if q:
+        needle = f"%{q.strip()}%"
+        query = query.filter(or_(VmwarePendingVm.name.ilike(needle),
+                                 VmwarePendingVm.guest_hostname.ilike(needle),
+                                 VmwarePendingVm.primary_ip.ilike(needle),
+                                 VmwarePendingVm.host_name.ilike(needle),
+                                 VmwarePendingVm.guest_os.ilike(needle)))
+    return query
+
+
+@router.get("/pending", response_model=list[PendingVmOut])
+def list_pending(status: str = Query("pending", pattern="^(pending|gone|rejected|approved|all)$"),
+                 connection_id: Optional[int] = None,
+                 cluster: Optional[str] = Query(None, description="A cluster, exactly"),
+                 datacenter: Optional[str] = None,
+                 folder: Optional[str] = Query(None, description="A folder path, and everything under it"),
+                 power_state: Optional[str] = Query(None, pattern="^(poweredOn|poweredOff|suspended)$"),
+                 q: Optional[str] = Query(None, description="Name, hostname, address, host or guest OS"),
+                 limit: int = Query(200, ge=1, le=1000),
+                 offset: int = Query(0, ge=0),
+                 db: Session = Depends(get_db),
+                 current_user: User = Depends(require_permission("vmware", "read"))):
+    query = _queue_query(db, status, connection_id, cluster, datacenter, folder, power_state, q)
     rows = (query.order_by(VmwarePendingVm.name)
             .offset(offset).limit(limit).all())
 
@@ -224,6 +262,38 @@ def list_pending(status: str = Query("pending", pattern="^(pending|gone|rejected
         item.data = json.loads(row.data) if row.data else None
         out.append(item)
     return out
+
+
+@router.get("/pending/facets", response_model=QueueFacets)
+def queue_facets(status: str = Query("pending", pattern="^(pending|gone|rejected|approved|all)$"),
+                 connection_id: Optional[int] = None,
+                 db: Session = Depends(get_db),
+                 current_user: User = Depends(require_permission("vmware", "read"))):
+    """The values the queue's filters can take, with their counts.
+
+    Taken from the rows in the queue, so a filter never offers something that
+    would come back empty - and a site with five hundred folders sees the ones
+    it is actually deciding about.
+    """
+    base = db.query(VmwarePendingVm)
+    if status != "all":
+        base = base.filter(VmwarePendingVm.status == status)
+    if connection_id:
+        base = base.filter(VmwarePendingVm.connection_id == connection_id)
+
+    def facets(column) -> list:
+        rows = (base.with_entities(column, func.count(VmwarePendingVm.id))
+                .filter(column.isnot(None), column != "")
+                .group_by(column).order_by(func.count(VmwarePendingVm.id).desc())
+                .limit(100).all())
+        return [FacetCount(value=value, count=count) for value, count in rows]
+
+    return QueueFacets(
+        clusters=facets(VmwarePendingVm.cluster_name),
+        datacenters=facets(VmwarePendingVm.datacenter),
+        folders=facets(VmwarePendingVm.folder_path),
+        power_states=facets(VmwarePendingVm.power_state),
+    )
 
 
 @router.get("/pending/count", response_model=PendingCount)

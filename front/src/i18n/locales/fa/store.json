@@ -123,6 +123,7 @@
   "Failed to load the approval queue": "بارگذاری صف تأیید ممکن نشد",
   "Failed to load the enrolment tokens": "بارگذاری توکن‌های ثبت ممکن نشد",
   "Failed to load the hardening plan": "بارگذاری برنامهٔ مقاوم‌سازی ممکن نشد",
+  "Failed to load the queue filters": "بارگذاری فیلترهای صف ممکن نشد",
   "Failed to load the VMware connections": "بارگذاری اتصال‌های VMware ممکن نشد",
   "Failed to load topology": "بارگذاری توپولوژی ممکن نشد",
   "Failed to map component": "نگاشت جزء انجام نشد",

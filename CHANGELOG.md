@@ -18,7 +18,12 @@
   how many it would have added. Each connection syncs on its own interval under a
   lock, so a scheduled and a manual sync cannot run together; a certificate is
   accepted on first use and a replacement stops the sync until an operator confirms
-  it. Page: Assets › Auto Discovery › VMware inventory.
+  it. The queue shows each machine's datacenter, cluster and folder, and can be
+  narrowed to one of them — a folder filter includes its subfolders, and the
+  dropdowns offer only the values actually in the queue. Virtual machines are
+  found through vCenter's own tree, so two machines with the same name in
+  different folders are told apart. Page: Assets › Auto Discovery › VMware
+  inventory.
 - **Inventory agent.** A small program on each machine reports what the machine is
   from the inside — addresses, listening ports, CPU/memory/disk — so the inventory
   stays current without anyone typing it in. It enrols once with a one-time token
