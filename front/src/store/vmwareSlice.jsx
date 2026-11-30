@@ -105,13 +105,32 @@ export const syncConnection = createAsyncThunk(
 // The approval queue
 // =====================
 
+// `filters` is whatever the screen narrowed the queue to (cluster, folder,
+// datacenter, power state, text). Whatever is empty is not sent, so the server's
+// defaults apply and the URL stays readable.
 export const fetchPending = createAsyncThunk(
     "vmware/fetchPending",
-    async (status = "pending", { rejectWithValue }) => {
+    async ({ status = "pending", filters = {} } = {}, { rejectWithValue }) => {
+        const params = { status };
+        for (const [key, value] of Object.entries(filters)) {
+            if (value !== "" && value !== null && value !== undefined) params[key] = value;
+        }
         try {
-            return (await api.get("/api/vmware/pending", { params: { status } })).data;
+            return (await api.get("/api/vmware/pending", { params })).data;
         } catch (err) {
             return rejectWithValue(apiErrorDetail(err, t("Failed to load the approval queue")));
+        }
+    }
+);
+
+// What the filter dropdowns can offer, counted from the queue itself.
+export const fetchFacets = createAsyncThunk(
+    "vmware/fetchFacets",
+    async (status = "pending", { rejectWithValue }) => {
+        try {
+            return (await api.get("/api/vmware/pending/facets", { params: { status } })).data;
+        } catch (err) {
+            return rejectWithValue(apiErrorDetail(err, t("Failed to load the queue filters")));
         }
     }
 );
@@ -174,6 +193,8 @@ const vmwareSlice = createSlice({
         connections: [],
         pending: [],
         pendingStatus: "pending",
+        queueFilters: { cluster: "", datacenter: "", folder: "", power_state: "", q: "" },
+        facets: { clusters: [], datacenters: [], folders: [], power_states: [] },
         isLoading: false,
         isSyncing: false,
         isSaving: false,
@@ -190,6 +211,13 @@ const vmwareSlice = createSlice({
         },
         setPendingStatus: (state, action) => {
             state.pendingStatus = action.payload;
+        },
+        setQueueFilter: (state, action) => {
+            const { name, value } = action.payload;
+            state.queueFilters = { ...state.queueFilters, [name]: value };
+        },
+        clearQueueFilters: (state) => {
+            state.queueFilters = { cluster: "", datacenter: "", folder: "", power_state: "", q: "" };
         },
     },
     extraReducers: (builder) => {
@@ -278,6 +306,10 @@ const vmwareSlice = createSlice({
                 state.error = action.payload;
             })
 
+            .addCase(fetchFacets.fulfilled, (state, action) => {
+                state.facets = action.payload;
+            })
+
             .addCase(approveVm.fulfilled, (state) => {
                 state.successMessage = t("The virtual machine is in the inventory.");
             })
@@ -303,5 +335,5 @@ const vmwareSlice = createSlice({
     },
 });
 
-export const { clearMessages, setPendingStatus } = vmwareSlice.actions;
+export const { clearMessages, setPendingStatus, setQueueFilter, clearQueueFilters } = vmwareSlice.actions;
 export default vmwareSlice.reducer;

@@ -56,6 +56,11 @@ class VmInfo:
     host_moid: Optional[str] = None
     host_name: Optional[str] = None
     cluster: Optional[str] = None
+    # Where it sits in the inventory tree: "Datacenter/vm/Production/Web". Two
+    # machines with the same name in different folders are told apart by this,
+    # and it is what an operator filters the approval queue by.
+    folder_path: Optional[str] = None
+    datacenter: Optional[str] = None
     num_cpu: Optional[int] = None
     memory_mb: Optional[int] = None
     change_version: Optional[str] = None
@@ -213,11 +218,17 @@ _VM_PATHS = [
     "guest.hostName",
     "guest.ipAddress",
     "guest.net",
+    "parent",
 ]
 
 _HOST_PATHS = ["name", "config.network.vnic", "summary.hardware.uuid", "parent"]
 
 _CLUSTER_PATHS = ["name"]
+
+# The folder tree above the machines. Read once for the whole inventory, so
+# working out a hundred machines' paths costs no extra round trips.
+_FOLDER_PATHS = ["name", "parent"]
+_DATACENTER_PATHS = ["name", "parent"]
 
 
 def _retrieve(content, obj_type, paths, view=None) -> list:
@@ -265,6 +276,64 @@ def _text(value) -> Optional[str]:
     return None if value in (None, "") else str(value)
 
 
+def _folder_tables(content) -> Tuple[Dict[str, Tuple[str, Optional[str]]], Dict[str, str]]:
+    """The folder tree as two lookups: moid -> (name, parent moid) for folders,
+    and moid -> name for datacenters.
+
+    Read once for the whole inventory. Walking it per machine afterwards is dict
+    lookups, not round trips - which matters at a thousand machines.
+    """
+    from pyVmomi import vim
+
+    folders: Dict[str, Tuple[str, Optional[str]]] = {}
+    for obj in _retrieve(content, vim.Folder, _FOLDER_PATHS):
+        values = _values(obj)
+        moid = getattr(obj.obj, "_moId", None)
+        if moid:
+            folders[moid] = (_text(values.get("name")) or moid,
+                             getattr(values.get("parent"), "_moId", None))
+
+    datacenters: Dict[str, str] = {}
+    for obj in _retrieve(content, vim.Datacenter, _DATACENTER_PATHS):
+        values = _values(obj)
+        moid = getattr(obj.obj, "_moId", None)
+        if moid:
+            datacenters[moid] = _text(values.get("name")) or moid
+    return folders, datacenters
+
+
+def _folder_path(folder_moid: Optional[str], folders, datacenters) -> Tuple[Optional[str], Optional[str]]:
+    """(datacenter, path) for the folder a machine sits in.
+
+    `path` is "Datacenter/vm/Production/Web" - the same shape vCenter's own
+    inventory tree shows, so a folder an operator knows by that name is found by
+    the same words here. Returns (None, None) when the chain is not a folder
+    tree at all (a standalone ESXi answers differently).
+    """
+    if not folder_moid:
+        return None, None
+    names: List[str] = []
+    current = folder_moid
+    datacenter: Optional[str] = None
+    # A tree cannot be deeper than this; the bound stops a cycle in a broken
+    # answer from looping forever.
+    for _ in range(32):
+        if current in folders:
+            name, parent = folders[current]
+            names.append(name)
+            current = parent
+            continue
+        if current in datacenters:
+            datacenter = datacenters[current]
+            break
+        break
+    if not names:
+        return datacenter, None
+    names.reverse()
+    path = "/".join(([datacenter] if datacenter else []) + names)
+    return datacenter, path
+
+
 def collect(content, include_templates: bool = False) -> Inventory:
     """Read every virtual machine and host. Raises VmwareError on a read failure."""
     from pyVmomi import vim
@@ -274,6 +343,8 @@ def collect(content, include_templates: bool = False) -> Inventory:
         for obj in _retrieve(content, vim.ClusterComputeResource, _CLUSTER_PATHS):
             values = _values(obj)
             clusters[getattr(obj.obj, "_moId", None)] = _text(values.get("name"))
+
+        folders, datacenters = _folder_tables(content)
 
         hosts: Dict[str, HostInfo] = {}
         for obj in _retrieve(content, vim.HostSystem, _HOST_PATHS):
@@ -331,9 +402,14 @@ def collect(content, include_templates: bool = False) -> Inventory:
             elif not primary and ips:
                 primary = ips[0]
 
+            datacenter, folder_path = _folder_path(
+                getattr(values.get("parent"), "_moId", None), folders, datacenters)
+
             vms.append(VmInfo(
                 moid=moid,
                 name=_text(values.get("name")) or moid,
+                folder_path=folder_path,
+                datacenter=datacenter,
                 bios_uuid=_text(getattr(config, "uuid", None)),
                 instance_uuid=_text(getattr(config, "instanceUuid", None)),
                 power_state=_text(getattr(runtime, "powerState", None)),

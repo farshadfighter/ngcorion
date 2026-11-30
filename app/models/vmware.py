@@ -115,6 +115,12 @@ class VmwareVmLink(Base):
     host_asset_id = Column(Integer, ForeignKey("asset_inventory.id", ondelete="SET NULL"),
                            nullable=True, index=True)
 
+    # Carried over from the queue: an approved machine still belongs to a folder
+    # and a cluster, and the next sync refreshes them.
+    cluster_name = Column(String(255), nullable=True)
+    datacenter = Column(String(255), nullable=True)
+    folder_path = Column(String(512), nullable=True)
+
     last_seen_at = Column(DateTime, nullable=True)
     missing_since = Column(DateTime, nullable=True,
                            comment="Set when a sync no longer found it; the asset is kept")
@@ -150,6 +156,12 @@ class VmwarePendingVm(Base):
 
     host_name = Column(String(255), nullable=True, comment="The ESXi host it runs on")
     host_moid = Column(String(64), nullable=True)
+
+    # Where it sits in vCenter's own tree, so two machines with the same name in
+    # different folders are told apart, and the queue can be filtered by either.
+    cluster_name = Column(String(255), nullable=True, index=True)
+    datacenter = Column(String(255), nullable=True, index=True)
+    folder_path = Column(String(512), nullable=True, index=True)
     host_asset_id = Column(Integer, ForeignKey("asset_inventory.id", ondelete="SET NULL"),
                            nullable=True,
                            comment="The host's asset, when it is in the inventory")

@@ -30,6 +30,8 @@ A machine is recognised across renames and moves by its **BIOS uuid**, then by M
 
 A thousand machines arriving unreviewed would fill the inventory with test and powered-off machines, so each new one waits here. Approve them one at a time or select several and approve together; every refusal (no host, license full) is listed rather than stopping the batch.
 
+The queue shows the **cluster** and **folder** each machine sits in, and can be narrowed to one of either. A folder filter includes its subfolders, so "Production" covers everything under it. The dropdowns offer only the values that are actually in the queue, with how many machines carry each.
+
 An approved machine becomes an asset with the BIOS uuid recorded, and the "runs on" link to its ESXi host is filled in from the sync — that is what Topology draws.
 
 ## The license

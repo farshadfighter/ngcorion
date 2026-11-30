@@ -11,12 +11,15 @@ import {
     approveVm,
     bulkApproveVms,
     clearMessages,
+    clearQueueFilters,
     createConnection,
     deleteConnection,
     fetchConnections,
+    fetchFacets,
     fetchPending,
     rejectVm,
     setPendingStatus,
+    setQueueFilter,
     syncConnection,
     testConnection,
     trustCertificate,
@@ -253,13 +256,29 @@ function ConnectionsTable({ onEdit }) {
 
 function PendingQueue({ assetTypes }) {
     const dispatch = useDispatch();
-    const { pending, pendingStatus, isLoading } = useSelector((state) => state.vmware);
+    const { pending, pendingStatus, isLoading, queueFilters, facets } = useSelector((state) => state.vmware);
     const [selected, setSelected] = useState([]);
     const [typeForAll, setTypeForAll] = useState("");
+    const [search, setSearch] = useState(queueFilters.q || "");
 
     useEffect(() => {
-        dispatch(fetchPending(pendingStatus));
+        dispatch(fetchPending({ status: pendingStatus, filters: queueFilters }));
+    }, [dispatch, pendingStatus, queueFilters]);
+
+    useEffect(() => {
+        dispatch(fetchFacets(pendingStatus));
     }, [dispatch, pendingStatus]);
+
+    // The search box waits for the typing to stop: a request per keystroke would
+    // scan the queue on every letter.
+    useEffect(() => {
+        if (search === (queueFilters.q || "")) return undefined;
+        const timer = setTimeout(() => dispatch(setQueueFilter({ name: "q", value: search })), 350);
+        return () => clearTimeout(timer);
+    }, [search, queueFilters.q, dispatch]);
+
+    const filter = (name) => (event) => dispatch(setQueueFilter({ name, value: event.target.value }));
+    const anyFilter = Object.values(queueFilters).some(Boolean);
 
     // Changing tab drops the ticks: they refer to rows the other tab does not show.
     const selectTab = (status) => {
@@ -310,6 +329,41 @@ function PendingQueue({ assetTypes }) {
                 </div>
             </div>
 
+            <div className="vmw-filters">
+                <input value={search} onChange={(e) => setSearch(e.target.value)}
+                       placeholder={t("Name, hostname, address, host or guest OS")} />
+                <select value={queueFilters.cluster} onChange={filter("cluster")}>
+                    <option value="">{t("Every cluster")}</option>
+                    {facets.clusters.map((f) => (
+                        <option key={f.value} value={f.value}>{f.value} ({f.count})</option>
+                    ))}
+                </select>
+                <select value={queueFilters.folder} onChange={filter("folder")}>
+                    <option value="">{t("Every folder")}</option>
+                    {facets.folders.map((f) => (
+                        <option key={f.value} value={f.value}>{f.value} ({f.count})</option>
+                    ))}
+                </select>
+                <select value={queueFilters.datacenter} onChange={filter("datacenter")}>
+                    <option value="">{t("Every datacenter")}</option>
+                    {facets.datacenters.map((f) => (
+                        <option key={f.value} value={f.value}>{f.value} ({f.count})</option>
+                    ))}
+                </select>
+                <select value={queueFilters.power_state} onChange={filter("power_state")}>
+                    <option value="">{t("Any power state")}</option>
+                    <option value="poweredOn">{t("On")}</option>
+                    <option value="poweredOff">{t("Off")}</option>
+                    <option value="suspended">{t("Suspended")}</option>
+                </select>
+                {anyFilter && (
+                    <button type="button" className="bkm-btn"
+                            onClick={() => { setSearch(""); dispatch(clearQueueFilters()); }}>
+                        {t("Clear filters")}
+                    </button>
+                )}
+            </div>
+
             {isLoading ? (
                 <div className="vmw-empty">{t("Loading…")}</div>
             ) : pending.length === 0 ? (
@@ -331,6 +385,8 @@ function PendingQueue({ assetTypes }) {
                                 <th>{t("Power")}</th>
                                 <th>{t("IP address")}</th>
                                 <th>{t("Host")}</th>
+                                <th>{t("Cluster")}</th>
+                                <th>{t("Folder")}</th>
                                 <th>{t("CPU / memory")}</th>
                                 <th>{t("Guest OS")}</th>
                                 <th>{t("Actions")}</th>
@@ -358,6 +414,10 @@ function PendingQueue({ assetTypes }) {
                                                 {t("This host is not in the inventory")}
                                             </div>
                                         )}
+                                    </td>
+                                    <td>{row.cluster_name || "—"}</td>
+                                    <td className="vmw-folder" title={row.folder_path || ""}>
+                                        {row.folder_path || "—"}
                                     </td>
                                     <td>{row.num_cpu ? `${row.num_cpu} vCPU` : "—"}
                                         {row.memory_mb ? ` / ${Math.round(row.memory_mb / 1024)} GB` : ""}</td>
