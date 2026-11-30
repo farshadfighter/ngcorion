@@ -97,12 +97,49 @@ def run_template(spec: ModuleSpec, conn, check_id: str, parameters: Optional[Dic
     return result
 
 
+# Families whose hardening lives in files this product can put back.
+GUARDED_FAMILIES = frozenset({"nginx"})
+
+# Families named in the rollback plan whose change has no device-side undo yet. A run
+# against one of these is refused unless the operator explicitly accepts running without
+# a rollback, rather than appearing protected when it is not: IIS changes appcmd settings
+# and the registry, which the security-policy snapshot does not cover.
+BLOCKED_FAMILIES = frozenset({"iis"})
+
+
 class BenchmarkHardeningService:
     """Hardening runs of one benchmark module: single fixes, Harden All batches, previews and the
     supported-checks list. Each run opens one connection with credentials used only for that run.
     """
     def __init__(self, spec: ModuleSpec):
         self.spec = spec
+
+    def _guard(self, db, spec, asset, credentials, user_id, *, reason, revert_minutes,
+               allow_without_auto_revert):
+        """The device-side rollback for this spec, or None when the family has none.
+
+        Only a family that has a real guard gets one: handing back a guard that cannot do anything
+        would let a run look protected when it is not. The families covered are those whose change
+        lives in files or policy this product already knows how to put back.
+        """
+        if spec.key not in GUARDED_FAMILIES and spec.key not in BLOCKED_FAMILIES:
+            return None
+        from app.modules.backup.restore.drivers import Credentials
+        from app.modules.hardening_runs import HardeningRunSession
+
+        creds = Credentials(
+            host=asset.ip_address,
+            username=credentials.get("ssh_username") or credentials.get("windows_username") or "",
+            password=credentials.get("ssh_password") or credentials.get("windows_password") or "",
+            port=int(credentials.get("ssh_port") or 22),
+            sudo_password=credentials.get("sudo_password") or None,
+        )
+        return HardeningRunSession(
+            db, family=spec.key, creds=creds, device_ip=asset.ip_address,
+            asset_id=asset.id, asset_name=asset.asset_name, user_id=user_id,
+            reason=reason or f"{spec.label} hardening", minutes=revert_minutes,
+            allow_without_auto_revert=allow_without_auto_revert,
+        )
 
     def _asset(self, db: Session, asset_id: int) -> Asset:
         asset = db.query(Asset).filter(Asset.id == asset_id).first()
@@ -139,7 +176,9 @@ class BenchmarkHardeningService:
 
     def batch_execute_selected(self, db: Session, session_id: int, asset_id: int, credentials: Dict[str, Any],
                                checks: List[Dict[str, Any]], create_backup: bool = False,
-                               user_id: Optional[int] = None) -> Dict[str, Any]:
+                               user_id: Optional[int] = None, reason: str = "",
+                               revert_minutes: Optional[int] = None,
+                               allow_without_auto_revert: bool = False) -> Dict[str, Any]:
         """Harden All: run the selected checks (each with its parameters) over one connection, after an
         optional configuration backup. Checks that verify as PASS are marked passed in the audit
         session. Returns per-check results and the backup outcome.
@@ -148,6 +187,11 @@ class BenchmarkHardeningService:
         self._check_session(db, session_id)
         asset = self._asset(db, asset_id)
         results, backup_content, backup_error = [], None, None
+        run = self._guard(db, spec, asset, credentials, user_id, reason=reason,
+                          revert_minutes=revert_minutes,
+                          allow_without_auto_revert=allow_without_auto_revert)
+        if run is not None:
+            run.arm()
         with get_connector(spec.connector).open(asset.ip_address, credentials) as conn:
             if create_backup and spec.backup:
                 try:
@@ -176,6 +220,16 @@ class BenchmarkHardeningService:
                 out["backup_created"] = False
                 out["backup_error"] = backup_error or (
                     "No backup content captured" if spec.backup else f"{spec.label} has no configuration backup")
+        if run is not None:
+            final = run.settle(success=True)
+            out["run_id"] = run.run.id if run.run else None
+            out["run_status"] = final
+            if final != "succeeded":
+                for entry in results:
+                    if entry.get("success"):
+                        entry["success"] = False
+                        entry["error"] = "Reverted: the host went back to its previous configuration"
+                out["successful"], out["failed"] = 0, len(results)
         record_fix_results(db, session_id=session_id, asset_id=asset_id, user_id=user_id, results=results,
                            parameters={c.get("check_id"): c.get("parameters") for c in checks})
         self._mark_passed(db, session_id, results)
@@ -185,14 +239,32 @@ class BenchmarkHardeningService:
 
     def execute_single(self, db: Session, asset_id: int, credentials: Dict[str, Any], check_id: str,
                        parameters: Optional[Dict[str, Any]] = None,
-                       session_id: Optional[int] = None, user_id: Optional[int] = None) -> Dict[str, Any]:
+                       session_id: Optional[int] = None, user_id: Optional[int] = None,
+                       reason: str = "", revert_minutes: Optional[int] = None,
+                       allow_without_auto_revert: bool = False) -> Dict[str, Any]:
         """Run one fix (with its parameters) and its verification; on success the check is marked
         passed in the given audit session.
         """
         spec = self.spec
         asset = self._asset(db, asset_id)
+        run = self._guard(db, spec, asset, credentials, user_id, reason=reason or f"Fix {check_id}",
+                          revert_minutes=revert_minutes,
+                          allow_without_auto_revert=allow_without_auto_revert)
+        if run is not None:
+            run.arm()
         with get_connector(spec.connector).open(asset.ip_address, credentials) as conn:
             result = run_template(spec, conn, check_id, parameters)
+        if run is not None:
+            final = run.settle(
+                success=bool(result.get("success")),
+                error=None if result.get("success") else (result.get("error") or "The fix did not apply"),
+            )
+            if final != "succeeded":
+                result["success"] = False
+                result["error"] = result.get("error") or (
+                    "Reverted: the host went back to its previous configuration")
+            result["run_id"] = run.run.id if run.run else None
+            result["run_status"] = final
         if session_id is not None:
             record_fix_results(db, session_id=session_id, asset_id=asset_id, user_id=user_id, results=[result],
                                parameters={check_id: parameters})

@@ -37,7 +37,7 @@ from app.modules.backup.restore.drivers import Credentials
 
 logger = logging.getLogger(__name__)
 
-FAMILIES = ("cisco", "fortinet", "linux", "apache", "mongodb")
+FAMILIES = ("cisco", "fortinet", "linux", "apache", "mongodb", "nginx", "windows")
 
 # Below this, a run is more likely to be reverted by its own timer than to be
 # finished and confirmed. Above it, a broken change keeps the device out of
@@ -407,6 +407,116 @@ class FileGuard(BaseGuard):
             return False
 
 
+# --------------------------------------------------------------------------- #
+#  Windows Server                                                             #
+# --------------------------------------------------------------------------- #
+
+class WindowsGuard(BaseGuard):
+    """A revert process on the host, holding an exported copy of the security policy.
+
+    Windows has no revert timer of its own for the surface CIS hardening touches, so the guard is
+    built the way the file families' is: the policy is exported to a directory on the host and a
+    detached PowerShell process puts it back after the window unless NGCorion has written the
+    "keep" marker by then.
+
+    The export is a real ``secedit`` file, not the text snapshot stored in ``device_backups``: only
+    the file itself can be fed back to ``secedit /configure``, and that is the whole point. The
+    audit policy is backed up with ``auditpol /backup`` for the same reason.
+    """
+
+    family = "windows"
+    method = "revert process on the host"
+
+    def __init__(self, creds: Credentials, run_id: int = 0):
+        super().__init__(creds, run_id)
+        self.workdir = rf"C:\ProgramData\Ngcorion\hardening-{int(run_id) or 0}"
+
+    def _open(self):
+        from app.modules.windows.hardening.winrm_executor import WindowsWinRMExecutor
+
+        executor = WindowsWinRMExecutor(
+            ip=self.creds.host, username=self.creds.username, password=self.creds.password,
+            port=self.creds.port,
+        )
+        executor.connect()
+        return executor
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        return True, self.method
+
+    def _revert_script(self, minutes: int) -> str:
+        """The script the detached process runs: wait, then restore unless the marker exists."""
+        d = self.workdir
+        return (
+            f"$d = '{d}'\n"
+            f"Start-Sleep -Seconds {int(minutes) * 60}\n"
+            "if (Test-Path (Join-Path $d 'keep')) { exit 0 }\n"
+            "$cfg = Join-Path $d 'policy.cfg'\n"
+            "if (Test-Path $cfg) {\n"
+            "  $db = Join-Path $d 'local.sdb'\n"
+            "  secedit /configure /db $db /cfg $cfg /areas SECURITYPOLICY /quiet | Out-Null\n"
+            "}\n"
+            "$audit = Join-Path $d 'audit.csv'\n"
+            "if (Test-Path $audit) { auditpol /restore /file:$audit | Out-Null }\n"
+        )
+
+    def arm(self, executor, minutes: int) -> None:
+        """Export the policy to the host and start the process that will put it back."""
+        if executor is None:
+            raise GuardError("Windows rollback needs a connection to the host")
+        d = self.workdir
+        # The script body is written with a here-string so PowerShell does not
+        # interpret it while writing; the guard process then runs it from disk.
+        script = self._revert_script(minutes)
+        ps = (
+            f"$d = '{d}'\n"
+            "New-Item -ItemType Directory -Force -Path $d | Out-Null\n"
+            f"secedit /export /cfg (Join-Path $d 'policy.cfg') /quiet | Out-Null\n"
+            f"if (-not (Test-Path (Join-Path $d 'policy.cfg'))) "
+            "{ throw 'secedit export produced no file' }\n"
+            f"auditpol /backup /file:(Join-Path $d 'audit.csv') | Out-Null\n"
+            "$script = @'\n" + script + "\n'@\n"
+            "Set-Content -Path (Join-Path $d 'revert.ps1') -Value $script -Encoding UTF8\n"
+            "$args = @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden',"
+            "'-File', (Join-Path $d 'revert.ps1'))\n"
+            "Start-Process powershell -ArgumentList $args -WindowStyle Hidden\n"
+        )
+        executor._execute(ps)
+
+    def confirm(self) -> None:
+        """Keep the change: leave the marker the revert process looks for."""
+        with self._open() as executor:
+            executor._execute(
+                f"New-Item -ItemType File -Force -Path (Join-Path '{self.workdir}' 'keep') | Out-Null"
+            )
+
+    def revert_now(self) -> bool:
+        try:
+            with self._open() as executor:
+                d = self.workdir
+                executor._execute(
+                    f"$d = '{d}'\n"
+                    "if (Test-Path (Join-Path $d 'policy.cfg')) {\n"
+                    "  secedit /configure /db (Join-Path $d 'local.sdb') "
+                    "/cfg (Join-Path $d 'policy.cfg') /areas SECURITYPOLICY /quiet | Out-Null\n"
+                    "}\n"
+                    "if (Test-Path (Join-Path $d 'audit.csv')) { "
+                    "auditpol /restore /file:(Join-Path $d 'audit.csv') | Out-Null }\n"
+                    f"New-Item -ItemType File -Force -Path (Join-Path $d 'keep') | Out-Null"
+                )
+            return True
+        except Exception:  # noqa: BLE001 - the revert process is still armed; it will fire
+            logger.exception("[hardening-guard] Immediate revert on %s failed", self.creds.host)
+            return False
+
+    def probe_access(self) -> bool:
+        try:
+            with self._open() as executor:
+                return bool(executor.is_connected())
+        except Exception:  # noqa: BLE001
+            return False
+
+
 def make_guard(family: str, creds: Credentials, run_id: int = 0) -> BaseGuard:
     """The guard for a device family. A family with no device-side rollback gets a guard that says
     so, so a caller can refuse the run instead of changing a device without one.
@@ -416,6 +526,8 @@ def make_guard(family: str, creds: Credentials, run_id: int = 0) -> BaseGuard:
         return CiscoGuard(creds, run_id)
     if family == "fortinet":
         return FortiGateGuard(creds, run_id)
-    if family in ("linux", "apache", "mongodb"):
+    if family in ("linux", "apache", "mongodb", "nginx"):
         return FileGuard(creds, run_id, family)
+    if family == "windows":
+        return WindowsGuard(creds, run_id)
     return BaseGuard(creds, run_id)

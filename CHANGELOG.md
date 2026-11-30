@@ -13,9 +13,11 @@
   the device. Each run records why it happened, which rollback was armed, and whether it was kept
   or reverted (`/api/hardening/runs`, with a manual revert while the rollback is still armed).
   Families: Cisco IOS (`configure terminal revert timer`, needs the device's `archive` feature),
-  FortiGate (`cfg-save revert`), and Linux/Apache/MongoDB (a timer on the host that survives the
-  SSH session). Windows, MSSQL, nginx, IIS and ESXi have no device-side rollback yet: those runs
-  are **blocked** unless the operator explicitly acknowledges running without it.
+  FortiGate (`cfg-save revert`), Linux/Apache/MongoDB/nginx (a timer on the host that survives the
+  SSH session), and Windows Server (`secedit` export kept on the host, restored by a detached
+  process). nginx is validated with `nginx -t` before the reload. IIS, MSSQL, ESXi and the other
+  benchmark families have no device-side rollback yet: those runs are **blocked** unless the
+  operator explicitly acknowledges running without it.
 
 ### Changed
 

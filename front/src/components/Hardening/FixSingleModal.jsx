@@ -347,10 +347,10 @@ const FixSingleModal = ({ check, assetId, sessionId, deviceType, onClose, onSucc
                 onDetectVdoms={handleDetectVdoms}
                 canDetectVdoms={!!assetId && !!sshCredentials.ssh_username && !!sshCredentials.ssh_password}
             />
-            {isCiscoOrFortinet(deviceType) && (
-                <RunOptions reason={reason} onReason={setReason}
-                            minutes={revertMinutes} onMinutes={setRevertMinutes} />
-            )}
+            {/* Every family that can undo a change asks for the reason and the window;
+                the families that cannot are refused by the server unless acknowledged. */}
+            <RunOptions reason={reason} onReason={setReason}
+                        minutes={revertMinutes} onMinutes={setRevertMinutes} />
             {isLinux(deviceType) && (
                 <label style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '14px', padding: '12px 16px', background: '#f5f3ff', border: '1px solid #c4b5fd', borderRadius: '10px', cursor: 'pointer', fontSize: '14px', color: '#4c1d95' }}>
                     <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} />

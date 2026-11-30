@@ -19,6 +19,7 @@ from app.core.dependencies import require_permission, assert_session_access
 from app.models import User, AuditSession
 from app.models.audit import DeviceType
 from app.modules.windows.winrm_endpoint import DEFAULT_WINRM_PORT
+from app.modules.hardening_runs import GuardUnavailable
 from app.modules.shared.hardening_audit import log_session_execute_outcome
 
 from .service import WindowsHardeningService
@@ -46,6 +47,15 @@ class SingleFixRequest(BaseModel):
             "Validate the WinRM TLS certificate. Omit to use the server default "
             "(WINRM_VERIFY_SSL, off by default for self-signed listeners)."
         ),
+    )
+    reason: str = Field("", max_length=500, description="Why this fix is being applied (recorded with the run)")
+    revert_minutes: Optional[int] = Field(
+        None, ge=5, le=120,
+        description="Minutes before the host restores the previous security policy unless confirmed",
+    )
+    allow_without_auto_revert: bool = Field(
+        False,
+        description="Run even though the host cannot roll the change back (explicit acknowledgement)",
     )
 
     class Config:
@@ -188,6 +198,9 @@ def execute_single_fix(
             winrm_port=request.winrm_port,
             transport=request.transport,
             verify_ssl=request.verify_ssl,
+            reason=request.reason,
+            revert_minutes=request.revert_minutes,
+            allow_without_auto_revert=request.allow_without_auto_revert,
         )
 
         succeeded = isinstance(result, dict) and result.get("success") is True
@@ -201,6 +214,13 @@ def execute_single_fix(
         )
         return result
 
+    except GuardUnavailable as exc:
+        # Nothing was changed: the host cannot undo the fix and running without
+        # that was not confirmed.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"message": str(exc), "code": "no_rollback"},
+        )
     except ValueError as exc:
         log_session_execute_outcome(
             db, device_type="windows", action="execute_single",
