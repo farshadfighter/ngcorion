@@ -35,6 +35,7 @@ from app.core.ssh_exceptions import (
 )
 from app.models import User
 from app.models import Asset, AuditResult, log_hardening_preview, log_hardening_execute
+from app.modules.hardening_runs import GuardUnavailable
 from .service import HardeningService, CheckAlreadyPassingError, MissingParametersError
 
 logger = logging.getLogger(__name__)
@@ -183,7 +184,19 @@ class HardeningExecuteRequest(BaseModel):
     )
     skip_backup: bool = Field(
         default=False,
-        description="Skip config backup (NOT RECOMMENDED)"
+        description="Accepted for compatibility; the configuration before the change is always saved"
+    )
+    reason: str = Field(
+        default="", max_length=500,
+        description="Why this fix is being applied (recorded with the run)"
+    )
+    revert_minutes: Optional[int] = Field(
+        default=None, ge=5, le=120,
+        description="Minutes before the device undoes the change on its own unless confirmed"
+    )
+    allow_without_auto_revert: bool = Field(
+        default=False,
+        description="Run even though the device cannot roll the change back (explicit acknowledgement)"
     )
 
     class Config:
@@ -512,6 +525,9 @@ def execute_hardening(
             parameters=request.parameters,
             skip_backup=request.skip_backup,
             ssh_port=request.ssh_port,
+            reason=request.reason,
+            revert_minutes=request.revert_minutes,
+            allow_without_auto_revert=request.allow_without_auto_revert,
         )
 
         verification_passed = result.get("verification_passed")
@@ -535,6 +551,14 @@ def execute_hardening(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
+        )
+    except GuardUnavailable as e:
+        # Nothing was changed: the device cannot undo the fix and running
+        # without that was not confirmed.
+        _fail(e)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"message": str(e), "code": "no_rollback"}
         )
     except MissingParametersError as e:
         _fail(e)

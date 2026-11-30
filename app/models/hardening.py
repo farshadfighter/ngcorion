@@ -45,6 +45,10 @@ class HardeningAction(Base):
     # Execution details (NULL for preview)
     output = Column(Text, nullable=True)  # Device output from execution
     backup_config = Column(Text, nullable=True)  # Running config before changes
+    # The reversible run this action was applied in (app/models/hardening_run.py).
+    # NULL for rows written before runs existed.
+    run_id = Column(Integer, ForeignKey("hardening_runs.id", ondelete="SET NULL"),
+                    nullable=True, index=True)
     verification_passed = Column(Boolean, nullable=True)  # Did check pass after fix?
     verification_evidence = Column(Text, nullable=True)  # Evidence from post-fix check
 

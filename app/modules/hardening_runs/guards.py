@@ -1,0 +1,421 @@
+"""
+The device-side rollback a hardening run is wrapped in.
+
+A backup taken before a change is not a rollback: putting it back needs the
+access the change may have just taken away. What makes a hardening run
+recoverable is the device's own dead-man switch - IOS's revert timer, FortiOS's
+cfg-save revert, or a timer process on a Linux host - armed *before* anything
+is written and released only once a fresh connection has proved the change is
+safe to keep.
+
+Each family arms differently:
+
+* cisco     - IOS owns it. The intent is set on the client and the next config
+              session is entered with ``configure terminal revert timer N``, so
+              the change and its timer are one session. Confirming is
+              ``configure confirm`` followed by the save; reverting is
+              ``configure revert now``.
+* fortinet  - a global setting, independent of the session: set ``cfg-save
+              revert`` with a timeout, then change. Confirming saves and puts
+              the original ``cfg-save`` mode back.
+* linux/apache/mongodb
+            - a guard process on the host: snapshot the family's files, then a
+              ``nohup`` timer that puts them back unless it is killed. It
+              survives the SSH session, which is the whole point - the change
+              that locks us out is usually the one that reloads sshd.
+
+Nothing here is specific to one check: hardening commands are produced as the
+run goes, so the guard covers the family's whole backup path list, not only
+the files a particular check touches.
+"""
+import logging
+import re
+from typing import Optional, Tuple
+
+from app.modules.backup.restore import file_bundle
+from app.modules.backup.restore.drivers import Credentials
+
+logger = logging.getLogger(__name__)
+
+FAMILIES = ("cisco", "fortinet", "linux", "apache", "mongodb")
+
+# Below this, a run is more likely to be reverted by its own timer than to be
+# finished and confirmed. Above it, a broken change keeps the device out of
+# reach for that long. Ten minutes is the restore module's default too.
+MIN_REVERT_MINUTES = 5
+MAX_REVERT_MINUTES = 120
+DEFAULT_REVERT_MINUTES = 10
+
+
+class GuardError(RuntimeError):
+    """The guard could not be armed, released or used; the run must not go on."""
+
+
+class GuardUnavailable(GuardError):
+    """This device cannot roll itself back, and running without it was not confirmed."""
+
+
+def clamp_minutes(minutes: Optional[int]) -> int:
+    if not minutes:
+        return DEFAULT_REVERT_MINUTES
+    return max(MIN_REVERT_MINUTES, min(MAX_REVERT_MINUTES, int(minutes)))
+
+
+class BaseGuard:
+    """What the run service drives. One instance per run."""
+
+    family = ""
+    method = ""
+
+    def __init__(self, creds: Credentials, run_id: int = 0):
+        self.creds = creds
+        self.run_id = run_id
+
+    # -- before the change --------------------------------------------------
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        """(can the device roll itself back, why not). With no executor a family that always can
+        answers without connecting.
+        """
+        return False, f"{self.family} has no device-side rollback"
+
+    def arm(self, executor, minutes: int) -> None:
+        """Arrange the rollback before anything is written."""
+        raise GuardUnavailable(f"{self.family} cannot arm a rollback")
+
+    # -- after the change ---------------------------------------------------
+
+    def confirm(self) -> None:
+        """Keep the change: save it and release the guard, over a fresh connection."""
+        raise GuardError(f"{self.family} has no confirm")
+
+    def revert_now(self) -> bool:
+        """Undo the change immediately. False: the guard could not be reached and is left to fire on
+        its own.
+        """
+        return False
+
+    def probe_access(self) -> bool:
+        """Open a fresh connection and close it again.
+
+        This is the step a restore has and a hardening run did not: proving the change did not
+        take the access away, on a new session rather than the one that made the change.
+        """
+        return False
+
+    def close(self) -> None:
+        """Drop whatever connection this guard still holds."""
+
+
+# --------------------------------------------------------------------------- #
+#  Cisco IOS                                                                  #
+# --------------------------------------------------------------------------- #
+
+class CiscoGuard(BaseGuard):
+    """IOS's own revert timer. The archive feature is a precondition: without it
+    ``configure terminal revert timer`` is refused, so the run must not start.
+    """
+
+    family = "cisco"
+    method = "configure terminal revert timer"
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        if executor is None:
+            return False, "IOS rollback needs a connection to check the archive feature"
+        try:
+            out = executor.ssh_client.send_command("show archive", timeout=30)
+        except Exception as exc:  # noqa: BLE001 - an unreadable check is not a yes
+            return False, f"Could not read 'show archive': {exc}"
+        if re.search(r"not enabled|invalid input|% ?incomplete", out or "", re.I) \
+                or "archive" not in (out or "").lower():
+            return False, ("The device's archive feature is not configured, so IOS cannot roll "
+                           "back on its own (configure 'archive' + 'path' to enable it).")
+        return True, self.method
+
+    def arm(self, executor, minutes: int) -> None:
+        """Set the intent on the client. The next configuration session is entered with the
+        timer, so the changes and their rollback are the same IOS session.
+        """
+        client = executor.ssh_client
+        if client is None:
+            raise GuardError("Not connected to the device")
+        if not getattr(client, "_in_enable_mode", False) and not client._ensure_enable_mode():
+            raise GuardError("Cannot enter privileged mode to arm the revert timer")
+        client.arm_revert(minutes)
+
+    def confirm(self) -> None:
+        from app.modules.cisco.hardening.ssh_executor import CiscoHardeningExecutor
+
+        with CiscoHardeningExecutor(
+            ip=self.creds.host, username=self.creds.username, password=self.creds.password,
+            secret=self.creds.secret, port=self.creds.port,
+        ) as executor:
+            if not getattr(executor.ssh_client, "_in_enable_mode", False):
+                executor.ssh_client._ensure_enable_mode()
+            executor.ssh_client.connection.send_command("configure confirm", expect_string=r"#")
+            executor.save_config()
+
+    def revert_now(self) -> bool:
+        from app.modules.cisco.hardening.ssh_executor import CiscoHardeningExecutor
+
+        try:
+            with CiscoHardeningExecutor(
+                ip=self.creds.host, username=self.creds.username, password=self.creds.password,
+                secret=self.creds.secret, port=self.creds.port,
+            ) as executor:
+                executor.ssh_client.connection.send_command_timing("configure revert now")
+            return True
+        except Exception:  # noqa: BLE001 - the timer is still armed; it will fire
+            logger.exception("[hardening-guard] Immediate revert on %s failed", self.creds.host)
+            return False
+
+    def probe_access(self) -> bool:
+        from app.modules.cisco.hardening.ssh_executor import CiscoHardeningExecutor
+
+        try:
+            with CiscoHardeningExecutor(
+                ip=self.creds.host, username=self.creds.username, password=self.creds.password,
+                secret=self.creds.secret, port=self.creds.port,
+            ) as executor:
+                return bool(executor.test_connectivity())
+        except Exception:  # noqa: BLE001
+            return False
+
+
+# --------------------------------------------------------------------------- #
+#  FortiGate                                                                  #
+# --------------------------------------------------------------------------- #
+
+class FortiGateGuard(BaseGuard):
+    """FortiOS's ``cfg-save revert``: unless the configuration is saved within the timeout, the
+    device reloads the saved one.
+    """
+
+    family = "fortinet"
+    method = "cfg-save revert"
+
+    def __init__(self, creds: Credentials, run_id: int = 0):
+        super().__init__(creds, run_id)
+        self.original_cfg_save = "automatic"
+        self.vdom_mode = False
+        self._armed = False
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        return True, self.method
+
+    def _global(self, lines):
+        return ["config global", *lines, "end"] if self.vdom_mode else lines
+
+    def _client(self):
+        from app.modules.fortinet.hardening.ssh_executor import FortiGateHardeningExecutor
+
+        executor = FortiGateHardeningExecutor(
+            ip=self.creds.host, username=self.creds.username, password=self.creds.password,
+            port=self.creds.port,
+        ).__enter__()
+        try:
+            self.vdom_mode = bool(executor.ssh_client.is_vdom_enabled())
+        except Exception:  # noqa: BLE001
+            self.vdom_mode = False
+        return executor
+
+    def _send(self, client, cmd: str) -> str:
+        from app.modules.backup.restore.drivers import _FORTI_BAD
+
+        out = client._raw_send(cmd)
+        if _FORTI_BAD.search(out or ""):
+            bad = next((l for l in out.splitlines() if _FORTI_BAD.search(l)), (out or "").strip()[:200])
+            raise GuardError(f"The device rejected '{cmd.strip()}': {bad.strip()}")
+        return out
+
+    def arm(self, executor, minutes: int) -> None:
+        """A global setting, so it is armed on the live session before the change."""
+        client = executor.ssh_client
+        try:
+            live = client.send_raw("show full-configuration")
+            m = re.search(r"set cfg-save (\w+)", live or "")
+            if m:
+                self.original_cfg_save = m.group(1)
+            self.vdom_mode = bool(client.is_vdom_enabled())
+        except Exception:  # noqa: BLE001 - defaults are safe: automatic, no vdom
+            pass
+        for cmd in self._global([
+            "config system global",
+            f"set cfg-revert-timeout {int(minutes) * 60}",
+            "set cfg-save revert",
+            "end",
+        ]):
+            self._send(client, cmd)
+        self._armed = True
+
+    def confirm(self) -> None:
+        executor = self._client()
+        try:
+            client = executor.ssh_client
+            if self._armed:
+                self._send(client, "execute cfg save")
+            for cmd in self._global(["config system global",
+                                     f"set cfg-save {self.original_cfg_save}", "end"]):
+                self._send(client, cmd)
+            if self.original_cfg_save != "automatic":
+                self._send(client, "execute cfg save")
+        finally:
+            executor.__exit__(None, None, None)
+
+    def revert_now(self) -> bool:
+        try:
+            executor = self._client()
+            try:
+                conn = executor.ssh_client._connection
+                out = conn.send_command_timing("execute cfg reload", strip_prompt=False,
+                                               strip_command=False)
+                if re.search(r"\(y/n\)", out or "", re.I):
+                    conn.send_command_timing("y", strip_prompt=False, strip_command=False)
+            finally:
+                executor.__exit__(None, None, None)
+            return True
+        except Exception:  # noqa: BLE001
+            logger.exception("[hardening-guard] Immediate revert on %s failed", self.creds.host)
+            return False
+
+    def probe_access(self) -> bool:
+        from app.modules.fortinet.hardening.ssh_executor import FortiGateHardeningExecutor
+
+        try:
+            with FortiGateHardeningExecutor(
+                ip=self.creds.host, username=self.creds.username, password=self.creds.password,
+                port=self.creds.port,
+            ) as executor:
+                return bool(executor.test_connectivity())
+        except Exception:  # noqa: BLE001
+            return False
+
+
+# --------------------------------------------------------------------------- #
+#  Linux / Apache / MongoDB                                                   #
+# --------------------------------------------------------------------------- #
+
+class FileGuard(BaseGuard):
+    """A guard process on the host holding the files as they were.
+
+    It is started with ``nohup`` so it outlives this SSH session: the check most
+    likely to lock an operator out is the one that reloads sshd, and a timer
+    living inside the session it just broke would be no use.
+    """
+
+    def __init__(self, creds: Credentials, run_id: int = 0, family: str = "linux"):
+        super().__init__(creds, run_id)
+        self.family = family
+        self.method = "revert timer on the host"
+        self.workdir = f"/var/tmp/ngcorion-hardening-{int(run_id) or 0}"
+        self.timer_pid: Optional[str] = None
+        self._runner = None
+
+    def _open(self):
+        from app.modules.linux.common.fast_ssh_runner import HardeningSSHRunner
+
+        runner = HardeningSSHRunner(
+            ip=self.creds.host, username=self.creds.username, password=self.creds.password,
+            sudo_password=self.creds.sudo_password or self.creds.password, port=self.creds.port,
+        )
+        runner.connect()
+        return runner
+
+    def _sudo(self, runner, command: str, timeout: int = 120):
+        import shlex
+
+        return runner.send_command_with_status(f"sh -c {shlex.quote(command)}", use_sudo=True,
+                                               timeout=timeout)
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        return True, self.method
+
+    def arm(self, executor, minutes: int) -> None:
+        """Snapshot every file this family backs up, then start the timer that puts them back."""
+        paths = file_bundle.family_paths(self.family)
+        self._runner = self._open()
+        try:
+            out, status = self._sudo(self._runner,
+                                     file_bundle.snapshot_paths_command(paths, self.workdir))
+            if status != 0:
+                raise GuardError(f"Could not save the files before changing them: "
+                                 f"{(out or '').strip()[-300:]}")
+            revert = file_bundle.revert_paths_script(paths, self.family, self.workdir)
+            out, status = self._sudo(self._runner,
+                                     file_bundle.arm_timer_command(self.workdir, minutes, revert))
+            if status != 0:
+                raise GuardError(f"Could not start the revert timer: {(out or '').strip()[-300:]}")
+            self.timer_pid = (out or "").strip().splitlines()[-1].strip() if (out or "").strip() else None
+        finally:
+            self.close()
+
+    def confirm(self) -> None:
+        runner = self._open()
+        try:
+            out, status = self._sudo(runner, file_bundle.disarm_command(self.timer_pid, self.workdir))
+            if status != 0:
+                raise GuardError(f"Could not release the revert timer: {(out or '').strip()[-300:]}")
+        finally:
+            try:
+                runner.disconnect()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def revert_now(self) -> bool:
+        try:
+            runner = self._open()
+            try:
+                paths = file_bundle.family_paths(self.family)
+                revert = file_bundle.revert_paths_script(paths, self.family, self.workdir)
+                self._sudo(runner, revert, timeout=180)
+                self._sudo(runner, file_bundle.disarm_command(self.timer_pid, self.workdir))
+                for cmd in file_bundle.commands_for_paths(paths, self.family, "validate"):
+                    out, status = self._sudo(runner, cmd)
+                    if status != 0:
+                        logger.warning("[hardening-guard] %s failed after the revert on %s: %s",
+                                       cmd, self.creds.host, (out or "").strip()[-200:])
+            finally:
+                try:
+                    runner.disconnect()
+                except Exception:  # noqa: BLE001
+                    pass
+            return True
+        except Exception:  # noqa: BLE001
+            logger.exception("[hardening-guard] Immediate revert on %s failed", self.creds.host)
+            return False
+
+    def close(self) -> None:
+        runner, self._runner = self._runner, None
+        if runner is not None:
+            try:
+                runner.disconnect()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def probe_access(self) -> bool:
+        try:
+            runner = self._open()
+            try:
+                out, status = self._sudo(runner, "true", timeout=30)
+                return status == 0
+            finally:
+                try:
+                    runner.disconnect()
+                except Exception:  # noqa: BLE001
+                    pass
+        except Exception:  # noqa: BLE001
+            return False
+
+
+def make_guard(family: str, creds: Credentials, run_id: int = 0) -> BaseGuard:
+    """The guard for a device family. A family with no device-side rollback gets a guard that says
+    so, so a caller can refuse the run instead of changing a device without one.
+    """
+    family = (family or "").lower()
+    if family == "cisco":
+        return CiscoGuard(creds, run_id)
+    if family == "fortinet":
+        return FortiGateGuard(creds, run_id)
+    if family in ("linux", "apache", "mongodb"):
+        return FileGuard(creds, run_id, family)
+    return BaseGuard(creds, run_id)

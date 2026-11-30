@@ -1,0 +1,238 @@
+"""Tests for the guard around a hardening run: when a change is kept, when it is
+reverted, and what happens when the device cannot be reached again.
+
+No device and no database is needed: the guard and the session are driven with
+fakes. What is under test is the decision, not SSH.
+"""
+
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+import pytest
+
+from app.modules.backup.restore.drivers import Credentials
+from app.modules.hardening_runs import guards
+from app.modules.hardening_runs.guards import BaseGuard, GuardUnavailable, clamp_minutes
+
+
+# ======================================================================
+# The pieces that need nothing else
+# ======================================================================
+
+def test_the_revert_window_is_bounded_both_ways():
+    """Too short and the run reverts under its own operator; too long and a broken change keeps the
+    device out of reach for that long.
+    """
+    assert clamp_minutes(None) == guards.DEFAULT_REVERT_MINUTES
+    assert clamp_minutes(1) == guards.MIN_REVERT_MINUTES
+    assert clamp_minutes(30) == 30
+    assert clamp_minutes(10_000) == guards.MAX_REVERT_MINUTES
+
+
+def test_each_family_gets_a_guard_that_can_do_the_work():
+    creds = Credentials(host="10.0.0.1", username="u", password="p")
+    assert isinstance(guards.make_guard("cisco", creds), guards.CiscoGuard)
+    assert isinstance(guards.make_guard("fortinet", creds), guards.FortiGateGuard)
+    for family in ("linux", "apache", "mongodb"):
+        guard = guards.make_guard(family, creds)
+        assert isinstance(guard, guards.FileGuard)
+        assert guard.family == family
+
+
+def test_a_family_without_a_rollback_says_so_instead_of_pretending():
+    """Windows, ESXi and the rest have no guard yet. They must not be allowed to look protected."""
+    guard = guards.make_guard("windows", Credentials(host="10.0.0.1", username="u", password="p"))
+    assert type(guard) is BaseGuard
+    available, reason = guard.available()
+    assert not available and "rollback" in reason
+
+
+def test_the_cisco_client_holds_the_intent_until_the_config_session():
+    """Arming is not a command sent on its own: it must be the session the change is made in, or the
+    timer and the change can disagree.
+    """
+    from app.modules.cisco.audit.ssh_client import CiscoSSHClient
+
+    client = CiscoSSHClient(ip="10.0.0.1", username="u", password="p")
+    assert client._revert_minutes is None
+    client.arm_revert(10)
+    assert client._revert_minutes == 10
+    client.disarm_revert()
+    assert client._revert_minutes is None
+
+
+def test_the_file_guard_snapshots_the_whole_family_not_only_touched_files():
+    """A hardening run does not know in advance which files its checks will touch, so the guard
+    cannot be narrower than the family it is covering.
+    """
+    from app.modules.backup.restore import file_bundle
+
+    paths = file_bundle.family_paths("linux")
+    snapshot = file_bundle.snapshot_paths_command(paths, "/var/tmp/g")
+    assert "/etc/ssh/sshd_config" in snapshot
+    assert "/var/tmp/g/snapshot.tar" in snapshot
+
+    revert = file_bundle.revert_paths_script(paths, "linux", "/var/tmp/g")
+    assert "/var/tmp/g/snapshot.tar" in revert
+    # sshd is in the family, so the revert must also reload it.
+    assert "sshd" in revert
+
+
+# ======================================================================
+# The decision at the end of a run
+# ======================================================================
+
+class _FakeDB:
+    """Enough of a Session for the record keeping: add and commit."""
+
+    def __init__(self):
+        self.commits = 0
+
+    def add(self, _obj):
+        pass
+
+    def commit(self):
+        self.commits += 1
+
+
+class _FakeGuard(BaseGuard):
+    family = "cisco"
+    method = "fake timer"
+
+    def __init__(self, available=True, probe=True, revert_works=True):
+        self._available = available
+        self._probe = probe
+        self._revert_works = revert_works
+        self.armed_minutes = None
+        self.confirmed = False
+        self.reverted = False
+
+    def available(self, executor=None):
+        return (self._available, "fake timer" if self._available else "the device cannot roll back")
+
+    def arm(self, executor, minutes):
+        self.armed_minutes = minutes
+
+    def confirm(self):
+        self.confirmed = True
+
+    def revert_now(self):
+        self.reverted = True
+        return self._revert_works
+
+    def probe_access(self):
+        return self._probe
+
+
+@pytest.fixture
+def fast_probe(monkeypatch):
+    """The probe retries with a real sleep between attempts; tests must not wait for it."""
+    from app.modules.hardening_runs import service
+
+    monkeypatch.setattr(service, "PROBE_ATTEMPTS", 2)
+    monkeypatch.setattr(service, "PROBE_DELAY_SECONDS", 0)
+
+
+def _session(db, **kwargs):
+    from app.modules.hardening_runs.service import HardeningRunSession
+
+    data = dict(family="cisco", creds=Credentials(host="10.0.0.1", username="u", password="p"),
+                device_ip="10.0.0.1", asset_id=1, asset_name="core-sw", user_id=7, reason="test")
+    data.update(kwargs)
+    return HardeningRunSession(db, **data)
+
+
+def test_a_change_is_kept_only_after_a_fresh_connection_proves_access(fast_probe):
+    db = _FakeDB()
+    run = _session(db)
+    guard = _FakeGuard(probe=True)
+    run.guard = guard
+
+    run.arm(executor=object())
+    assert run.run.guard == "armed"
+    assert guard.armed_minutes == run.minutes
+
+    assert run.settle(success=True) == "succeeded"
+    assert guard.confirmed and not guard.reverted
+    assert run.run.confirmed_at is not None
+
+
+def test_a_change_that_took_the_access_away_is_reverted(fast_probe):
+    """The case this whole change exists for: SSH is gone after the fix."""
+    db = _FakeDB()
+    run = _session(db)
+    guard = _FakeGuard(probe=False)
+    run.guard = guard
+
+    run.arm(executor=object())
+    assert run.settle(success=True) == "reverted"
+    assert guard.reverted and not guard.confirmed
+    assert run.run.reverted_at is not None
+    assert "access" in (run.run.error or "").lower()
+
+
+def test_a_failed_change_is_reverted_rather_than_left_on_the_device(fast_probe):
+    db = _FakeDB()
+    run = _session(db)
+    guard = _FakeGuard()
+    run.guard = guard
+
+    run.arm(executor=object())
+    assert run.settle(success=False, error="the check still fails") == "reverted"
+    assert guard.reverted
+    assert "still fails" in (run.run.error or "")
+
+
+def test_an_unreachable_device_is_left_to_its_own_timer(fast_probe):
+    """If the guard cannot be reached either, the run says so rather than claiming it undid the
+    change: the device reverts on its own.
+    """
+    db = _FakeDB()
+    run = _session(db, minutes=15)
+    guard = _FakeGuard(probe=False, revert_works=False)
+    run.guard = guard
+
+    run.arm(executor=object())
+    assert run.settle(success=True) == "reverted"
+    assert "15 min" in (run.run.error or "")
+
+
+def test_a_device_without_a_rollback_is_refused_by_default(fast_probe):
+    """Nothing is changed when the device cannot undo it and running anyway was not confirmed."""
+    db = _FakeDB()
+    run = _session(db)
+    run.guard = _FakeGuard(available=False)
+
+    with pytest.raises(GuardUnavailable):
+        run.arm(executor=object())
+    assert run.run.status == "failed"
+    assert "cannot roll back" in (run.run.error or "")
+
+
+def test_a_device_without_a_rollback_runs_only_when_that_was_confirmed(fast_probe):
+    db = _FakeDB()
+    run = _session(db, allow_without_auto_revert=True)
+    guard = _FakeGuard(available=False)
+    run.guard = guard
+
+    run.arm(executor=object())
+    assert run.run.guard == "unavailable"
+    assert guard.armed_minutes is None
+
+    # Not armed: nothing to prove and nothing to release.
+    assert run.settle(success=True) == "succeeded"
+    assert not guard.confirmed and not guard.reverted
+
+
+def test_a_run_without_an_asset_is_refused(fast_probe):
+    """The record needs an asset; a device outside the inventory cannot be tracked or undone."""
+    db = _FakeDB()
+    run = _session(db, asset_id=None)
+    run.guard = _FakeGuard()
+
+    with pytest.raises(GuardUnavailable):
+        run.arm(executor=object())

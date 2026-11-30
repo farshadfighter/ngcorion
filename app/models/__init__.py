@@ -136,6 +136,11 @@ from app.models.agent import Agent, AgentEnrollmentToken, AgentSettings
 
 # Import IPAM models (depend on Asset and AssetLocation)
 from app.models.ipam import IpReservation, IpSubnet
+
+# Import the hardening-run record (depends on Asset, User and DeviceBackup)
+from app.models.hardening_run import (  # noqa: F401 - registered for the metadata
+    RUN_ACTIVE_STATUSES, RUN_FINAL_STATUSES, HardeningRun,
+)
 from app.models.topology_log import (
     TopologyLog,
     log_topology_link_created,

@@ -161,19 +161,28 @@ def _matches_pattern(paths: List[str], pattern: str) -> bool:
 
 
 def validate_commands(plan: BundlePlan, family: str) -> List[str]:
-    touched = _touched(plan)
-    return [cmd for _, pattern, cmd in FAMILY_SERVICES[family]["validate"] if _matches_pattern(touched, pattern)]
+    return commands_for_paths(_touched(plan), family, "validate")
 
 
 def reload_commands(plan: BundlePlan, family: str) -> List[str]:
-    touched = _touched(plan)
-    return [cmd for _, pattern, cmd in FAMILY_SERVICES[family]["reload"] if _matches_pattern(touched, pattern)]
+    return commands_for_paths(_touched(plan), family, "reload")
 
 
 def snapshot_command(plan: BundlePlan, workdir: str) -> str:
     """Save the current state of every touched path (content + which existed)."""
+    return snapshot_paths_command(_touched(plan), workdir)
+
+
+def snapshot_paths_command(paths: List[str], workdir: str) -> str:
+    """Save the current state of every given path (content + which existed).
+
+    Takes a path list rather than a plan so a hardening run can snapshot the
+    whole family before it knows which files the checks will touch: its
+    commands are generated as the run goes, so the guard cannot be narrower
+    than the family.
+    """
     q = shlex.quote
-    paths = " ".join(q(p) for p in _touched(plan))
+    paths = " ".join(q(p) for p in sorted(set(paths)))
     return (
         f"mkdir -p {q(workdir)} && chmod 700 {q(workdir)} && : > {q(workdir + '/absent')} && "
         f"for f in {paths}; do if [ -e \"$f\" ]; then tar -cpf - \"$f\" 2>/dev/null; "
@@ -183,13 +192,26 @@ def snapshot_command(plan: BundlePlan, workdir: str) -> str:
 
 def revert_script(plan: BundlePlan, family: str, workdir: str) -> str:
     """Shell that puts every touched path back exactly as snapshotted."""
+    return revert_paths_script(_touched(plan), family, workdir)
+
+
+def revert_paths_script(paths: List[str], family: str, workdir: str) -> str:
+    """Shell that puts every snapshotted path back and reloads the service it feeds."""
     q = shlex.quote
-    reload = " ; ".join(reload_commands(plan, family)) or "true"
+    reload = " ; ".join(commands_for_paths(paths, family, "reload")) or "true"
     return (
         f"cd / && tar -xpif {q(workdir + '/snapshot.tar')} 2>/dev/null; "
         f"while read -r f; do [ -n \"$f\" ] && rm -f \"$f\"; done < {q(workdir + '/absent')}; "
         f"{reload}"
     )
+
+
+def commands_for_paths(paths: List[str], family: str, kind: str) -> List[str]:
+    """The validate (``kind="validate"``) or reload commands for whichever services the given paths
+    feed. A path list rather than a plan, for the same reason as the snapshot.
+    """
+    return [cmd for _, pattern, cmd in FAMILY_SERVICES[family][kind]
+            if _matches_pattern(paths, pattern)]
 
 
 def write_command(path: str, content: str) -> str:

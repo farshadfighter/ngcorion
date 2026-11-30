@@ -23,7 +23,10 @@ from app.models import (
     HardeningAction
 )
 from app.models.audit import CheckStatus
+from app.models.hardening_run import GUARD_ARMED
+from app.modules.backup.restore.drivers import Credentials
 from app.modules.cisco.audit.rules import build_all_cisco_cis_rules, CISRule
+from app.modules.hardening_runs import GuardUnavailable, HardeningRunSession
 from .command_parser import RemediationParser, apply_defaults
 from .ssh_executor import CiscoHardeningExecutor, redact_secrets_in_output
 
@@ -221,7 +224,10 @@ class HardeningService:
         ssh_secret: Optional[str],
         parameters: Dict[str, str],
         skip_backup: bool = False,
-        ssh_port: int = 22
+        ssh_port: int = 22,
+        reason: str = "",
+        revert_minutes: Optional[int] = None,
+        allow_without_auto_revert: bool = False,
     ) -> Dict[str, Any]:
         """
         Execute hardening commands on device.
@@ -324,7 +330,17 @@ class HardeningService:
         db.commit()
 
         try:
-            # 6. Execute via SSH
+            # 6. Execute via SSH, inside a rollback the device owns
+            creds = Credentials(host=asset.ip_address, username=ssh_username, password=ssh_password,
+                                secret=ssh_secret, port=ssh_port)
+            run = HardeningRunSession(
+                db, family="cisco", creds=creds, device_ip=asset.ip_address,
+                asset_id=asset.id, asset_name=asset.asset_name, user_id=user_id,
+                reason=reason or f"Fix {action.check_number}", minutes=revert_minutes,
+                allow_without_auto_revert=allow_without_auto_revert,
+            )
+
+            backup = None
             with CiscoHardeningExecutor(
                 ip=asset.ip_address,
                 username=ssh_username,
@@ -335,27 +351,34 @@ class HardeningService:
                 # Test connectivity
                 executor.test_connectivity()
 
-                # Backup config
-                backup = None
-                if not skip_backup:
-                    backup = executor.backup_config()
-                    action.backup_config = backup
+                # The undo point. Taken whether or not the caller asked for it:
+                # a run that cannot be undone is the thing this guards against.
+                backup = executor.backup_config()
+                action.backup_config = backup
+                db.commit()
+                backup_row_id = None
+                try:
+                    from app.models.backup import DeviceBackup
+                    row = DeviceBackup(
+                        asset_id=asset.id,
+                        asset_name=asset.asset_name,
+                        device_ip=asset.ip_address,
+                        device_type="cisco",
+                        config_content=backup,
+                        source="hardening",
+                        hardening_action_id=action.id,
+                        created_by=user_id,
+                    )
+                    db.add(row)
                     db.commit()
-                    try:
-                        from app.models.backup import DeviceBackup
-                        db.add(DeviceBackup(
-                            asset_id=asset.id,
-                            asset_name=asset.asset_name,
-                            device_ip=asset.ip_address,
-                            device_type="cisco",
-                            config_content=backup,
-                            source="hardening",
-                            hardening_action_id=action.id,
-                            created_by=user_id,
-                        ))
-                        db.commit()
-                    except Exception as _be:
+                    backup_row_id = row.id
+                except Exception as _be:
                         logger.warning(f"Failed to save DeviceBackup row: {_be}")
+
+                run.arm(executor, pre_backup_text=backup, pre_backup_id=backup_row_id,
+                        guard_applies=bool(action.requires_config_mode))
+                action.run_id = run.run.id
+                db.commit()
 
                 # Execute commands
                 exec_result = executor.execute_commands(
@@ -376,12 +399,16 @@ class HardeningService:
                         f"{'; '.join(exec_errors)} — verifying actual device state"
                     )
 
-                # Save config (harmless if a command was rejected and nothing changed)
-                try:
-                    save_output = executor.save_config()
-                except Exception as save_err:
-                    save_output = ""
-                    logger.warning(f"save_config after execute issue for action {action_id}: {save_err}")
+                # With the revert timer armed the change is deliberately left
+                # unsaved: saving here would make it outlive the timer, which is
+                # the thing being guarded against. The guard saves it once a
+                # fresh connection has proved the access survived.
+                save_output = ""
+                if run.run.guard != GUARD_ARMED:
+                    try:
+                        save_output = executor.save_config()
+                    except Exception as save_err:
+                        logger.warning(f"save_config after execute issue for action {action_id}: {save_err}")
 
                 # Store output
                 full_output = exec_result["output"] + "\n\n" + save_output
@@ -394,43 +421,69 @@ class HardeningService:
                 action.verification_passed = passed
                 action.verification_evidence = evidence
 
-                # 8. Update final status
-                if passed:
-                    action.status = "success"
-                    audit_result = db.query(AuditResult).filter(
-                        AuditResult.id == action.audit_result_id
-                    ).first()
-                    if audit_result:
-                        audit_result.status = CheckStatus.PASS
-                        audit_result.evidence_snippet = evidence
-                    logger.info(f"Hardening action {action_id} completed successfully and verified")
-                else:
-                    action.status = "failed"
-                    # Surface the concrete command error when one occurred (e.g. an
-                    # invalid command that genuinely changed nothing); otherwise the
-                    # commands ran but the device still isn't in the desired state.
-                    action.error_message = (
-                        "; ".join(exec_errors) if exec_errors
-                        else "Verification failed: check still not passing after fix"
-                    )
-                    logger.warning(f"Hardening action {action_id} completed but verification failed")
+            # 8. Keep the change or undo it. This runs after the session closed,
+            #    so a change that took SSH away is caught before it is saved.
+            final = run.settle(
+                success=passed,
+                error=None if passed else (
+                    "; ".join(exec_errors) if exec_errors
+                    else "Verification failed: check still not passing after fix"
+                ),
+            )
 
-                action.completed_at = datetime.now(timezone.utc)
-                db.commit()
+            if passed:
+                action.status = "success"
+                audit_result = db.query(AuditResult).filter(
+                    AuditResult.id == action.audit_result_id
+                ).first()
+                if audit_result:
+                    audit_result.status = CheckStatus.PASS
+                    audit_result.evidence_snippet = evidence
+                logger.info(f"Hardening action {action_id} completed successfully and verified")
+            else:
+                action.status = "failed"
+                # Surface the concrete command error when one occurred (e.g. an
+                # invalid command that genuinely changed nothing); otherwise the
+                # commands ran but the device still isn't in the desired state.
+                action.error_message = (
+                    "; ".join(exec_errors) if exec_errors
+                    else "Verification failed: check still not passing after fix"
+                )
+                logger.warning(f"Hardening action {action_id} completed but verification failed")
 
-                # 9. Return response
-                return {
-                    "action_id": action.id,
-                    "status": action.status,
-                    "verification_passed": passed,
-                    "verification_evidence": evidence,
-                    "backup_created": backup is not None,
-                    "commands_executed": final_commands,
-                    "error_message": action.error_message
-                }
+            action.completed_at = datetime.now(timezone.utc)
+            db.commit()
 
+            # 9. Return response
+            return {
+                "action_id": action.id,
+                "status": action.status,
+                "verification_passed": passed,
+                "verification_evidence": evidence,
+                "backup_created": backup is not None,
+                "commands_executed": final_commands,
+                "error_message": action.error_message,
+                "run_id": run.run.id if run.run else None,
+                "run_status": final,
+            }
+
+        except GuardUnavailable as e:
+            # Nothing was changed: the device cannot undo the change and
+            # running without that was not confirmed.
+            action.status = "blocked"
+            action.error_message = str(e)
+            action.completed_at = datetime.now(timezone.utc)
+            db.commit()
+            logger.warning(f"Hardening of action {action_id} blocked: {e}")
+            raise
         except Exception as e:
-            # Execution exception
+            # Execution exception. If the rollback was already armed, undo the
+            # half-applied change rather than leaving it to the timer.
+            try:
+                if run.run is not None and run.run.guard == GUARD_ARMED:
+                    run.settle(success=False, error=f"{type(e).__name__}: {e}")
+            except Exception:  # noqa: BLE001 - the original error is the one worth raising
+                logger.exception(f"Could not revert the armed change for action {action_id}")
             action.status = "failed"
             action.error_message = f"{type(e).__name__}: {str(e)}"
             action.completed_at = datetime.now(timezone.utc)
