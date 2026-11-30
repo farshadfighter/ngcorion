@@ -35,6 +35,7 @@ Tags are never moved or deleted once pushed; a fix gets a new number.
 | `v2.4.0` | the "Version 2.4.0" commit | 2026-11-10; signed software updates of the appliance (online from git.ngcorion.com or uploaded), the installer service; the last image customers must deploy |
 | `v2.5.0` | the "Version 2.5.0" commit | Topology map as drawn, as discovered over LLDP/CDP and compared, with location boxes, auto-arrange and SVG/PNG/draw.io export; outbound proxy in the web interface; only the OVA is shipped; security review (OWASP WSTG) fixes; the first version installed as an update package. 2.4.1 (commit `8ca0362`) was never tagged: it is part of 2.5.0 |
 | `v2.5.1` | the "Version 2.5.1" commit | Docker inside the appliance moves to 100.127.248.0/21 (devices at 172.17/172.18 were unreachable: discovery found no open port, WinRM could not connect), with a console item to change it; discovery and WinRM name an unreachable internal address; a refused WinRM password is not tried three times |
+| `v2.6.0` | the "Version 2.6.0" commit | VMware inventory sync (any number of vCenters and standalone ESXi hosts, 6.5 U3 up, read-only, approval queue, the license counted before a sync writes) and the inventory agent (one-time enrolment, Ed25519-signed reports, Linux and Windows binary); NOC SNMP polling survives a lost packet and a failed sweep; dnspython 2.9.2, opentelemetry-api 1.45.2 |
 
 ## Making a release
 

@@ -1,5 +1,55 @@
 # Changelog
 
+## 2.6.0 — 2026-11-30
+
+### New
+
+- **VMware inventory sync.** Connects to any number of vCenters and to ESXi hosts no
+  vCenter manages (both speak the same vSphere API, so one collector reads either),
+  from vSphere 6.5 U3 up. Read-only: nothing is changed on VMware. Virtual machines
+  are matched to assets by BIOS uuid first — the identifier a rename, a new address
+  and a move to another host leave alone — then by MAC address, address and name. A
+  machine already in the inventory has the fields VMware owns refreshed (address,
+  hostname, guest OS, its host); the name, type, owner, location and risk level an
+  operator set are never overwritten. A machine that is not yet in the inventory
+  waits in an approval queue, singly or in bulk, unless the connection is set to add
+  new machines straight away. The license's asset limit is counted **before** a sync
+  writes anything: a sync that would not fit stops having changed nothing and says
+  how many it would have added. Each connection syncs on its own interval under a
+  lock, so a scheduled and a manual sync cannot run together; a certificate is
+  accepted on first use and a replacement stops the sync until an operator confirms
+  it. Page: Assets › Auto Discovery › VMware inventory.
+- **Inventory agent.** A small program on each machine reports what the machine is
+  from the inside — addresses, listening ports, CPU/memory/disk — so the inventory
+  stays current without anyone typing it in. It enrols once with a one-time token
+  and then signs every request with its own Ed25519 key, valid for five minutes, so
+  a captured request cannot be replayed and no port has to be opened towards the
+  machine or at the firewall. The agent-sourced ports are kept apart from scanned
+  ones, and a port the machine stops listening on is marked closed rather than
+  deleted. The binary is in `agent/` (Linux and Windows, standard library only),
+  built by CI; `docs/AGENT_PROTOCOL.md` is the wire contract. Page: Assets › Auto
+  Discovery › Agent.
+
+### Fixed (from testing 2.5.1)
+
+- NOC hosts kept dropping to unreachable and only "Poll Now" brought them back. A
+  single SNMP request was sent with a hard-coded 3-second timeout over UDP, so one
+  lost datagram marked a healthy device unreachable; a failed write during a sweep
+  left the shared session in pending-rollback state and silently lost every host
+  after it; and the sweep loop could die while the worker still held its lock, so
+  the health page kept reporting "running" while every host's data froze. Requests
+  are now retried (`NOC_SNMP_RETRIES`, default 2) with a configurable per-attempt
+  wait (`NOC_SNMP_TIMEOUT_SECONDS`, default 5 s); each host is stored in its own
+  savepoint, so one failure costs only that host; the loop catches its own errors
+  and a supervisor restarts it; the health page checks that polls are actually
+  advancing; and "Poll All Now" runs in the background under a sweep lock instead of
+  holding the HTTP request open.
+
+### Security
+
+- dnspython 2.9.2 (CVE-2026-128089 in 2.9.0) and opentelemetry-api 1.45.2
+  (CVE-2026-126360 in 1.45.1).
+
 ## 2.5.1 — 2026-11-13
 
 ### Fixed (from testing 2.5.0)
