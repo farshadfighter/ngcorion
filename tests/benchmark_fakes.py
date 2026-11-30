@@ -52,4 +52,31 @@ def install(monkeypatch, host, connector_key="winrm", password_field="windows_pa
             yield host
 
     monkeypatch.setitem(connectors.CONNECTORS, connector_key, _Connector())
+
+    # A simulated host has no way to roll anything back, and these tests are about what a
+    # run records, not about arming a real device. The guard is simulated too; its own
+    # behaviour is tested in test_hardening_runs.py.
+    from app.modules.hardening_runs import guards
+
+    class _SimulatedGuard(guards.BaseGuard):
+        family = "simulated"
+        method = "simulated"
+
+        def available(self, executor=None):
+            return True, "simulated"
+
+        def arm(self, executor, minutes, **kw):
+            pass
+
+        def confirm(self):
+            pass
+
+        def revert_now(self):
+            return True
+
+        def probe_access(self):
+            return True
+
+    monkeypatch.setattr(guards, "make_guard",
+                        lambda family, creds, run_id=0: _SimulatedGuard(creds, run_id))
     return host
