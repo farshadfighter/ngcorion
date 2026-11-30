@@ -41,6 +41,15 @@ class SingleFixRequest(BaseModel):
     )
     parameters: Dict[str, str] = Field(default_factory=dict, description="Parameter values")
     dry_run: bool = Field(False, description="Preview only: return the commands that would run, without connecting or changing anything")
+    reason: str = Field("", max_length=500, description="Why this fix is being applied (recorded with the run)")
+    revert_minutes: Optional[int] = Field(
+        None, ge=5, le=120,
+        description="Minutes before the device undoes the change on its own unless confirmed",
+    )
+    allow_without_auto_revert: bool = Field(
+        False,
+        description="Run even though the device cannot roll the change back (explicit acknowledgement)",
+    )
 
     class Config:
         json_schema_extra = {
@@ -163,6 +172,9 @@ async def execute_single_fix(
             ssh_port=request.ssh_port,
             sub_device_type=request.sub_device_type,
             dry_run=request.dry_run,
+            reason=request.reason,
+            revert_minutes=request.revert_minutes,
+            allow_without_auto_revert=request.allow_without_auto_revert,
         )
         if request.dry_run:
             return result

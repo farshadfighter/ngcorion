@@ -1,8 +1,10 @@
 """Tests for the guard around a hardening run: when a change is kept, when it is
 reverted, and what happens when the device cannot be reached again.
 
-No device and no database is needed: the guard and the session are driven with
-fakes. What is under test is the decision, not SSH.
+Most of these need neither a device nor a database: the guard and the session
+are driven with fakes, because what is under test is the decision, not SSH. The
+last two check that the record keeps that decision, against a migrated
+PostgreSQL in a transaction that is rolled back (as test_noc.py does).
 """
 
 import sys
@@ -17,6 +19,50 @@ import pytest
 from app.modules.backup.restore.drivers import Credentials
 from app.modules.hardening_runs import guards
 from app.modules.hardening_runs.guards import BaseGuard, GuardUnavailable, clamp_minutes
+
+
+@pytest.fixture
+def db():
+    from sqlalchemy import event
+    from sqlalchemy.orm import Session
+
+    from app.core.database import engine
+
+    connection = engine.connect()
+    trans = connection.begin()
+    session = Session(bind=connection)
+    session.begin_nested()
+
+    @event.listens_for(session, "after_transaction_end")
+    def _restart_savepoint(sess, transaction):
+        if transaction.nested and not transaction._parent.nested:
+            sess.begin_nested()
+
+    try:
+        yield session
+    finally:
+        event.remove(session, "after_transaction_end", _restart_savepoint)
+        session.close()
+        trans.rollback()
+        connection.close()
+
+
+_seq = [0]
+
+
+def _next() -> int:
+    _seq[0] += 1
+    return _seq[0]
+
+
+@pytest.fixture
+def user(db):
+    from app.models.user import User
+
+    row = User(username=f"run_test_user_{_next()}", hashed_password="x")
+    db.add(row)
+    db.flush()
+    return row
 
 
 # ======================================================================
@@ -236,3 +282,43 @@ def test_a_run_without_an_asset_is_refused(fast_probe):
 
     with pytest.raises(GuardUnavailable):
         run.arm(executor=object())
+
+
+# ======================================================================
+# The record, in the database
+# ======================================================================
+
+def test_a_run_records_the_guard_it_armed_and_how_it_ended(db, user):
+    """The row has to answer, months later, whether the change was kept or taken back, and by
+    what."""
+    from app.models import HardeningRun
+
+    run = _session(db, user_id=user.id)
+    run.guard = _FakeGuard(probe=True)
+    run.arm(executor=object())
+    assert run.settle(success=True) == "succeeded"
+
+    db.flush()
+    row = db.query(HardeningRun).filter(HardeningRun.id == run.run.id).first()
+    assert row.status == "succeeded"
+    assert row.guard == "armed"
+    assert row.confirmed_at is not None and row.reverted_at is None
+    # The operator's reason and the window are part of the record, not just the request.
+    assert row.reason == "test"
+    assert row.revert_minutes == run.minutes
+    assert any(e["step"] == "arm" and e["status"] == "done" for e in row.events)
+
+
+def test_a_reverted_run_says_so_in_the_record(db, user):
+    from app.models import HardeningRun
+
+    run = _session(db, user_id=user.id)
+    run.guard = _FakeGuard(probe=False)
+    run.arm(executor=object())
+    assert run.settle(success=True) == "reverted"
+
+    db.flush()
+    row = db.query(HardeningRun).filter(HardeningRun.id == run.run.id).first()
+    assert row.status == "reverted"
+    assert row.reverted_at is not None and row.confirmed_at is None
+    assert "access" in (row.error or "").lower()

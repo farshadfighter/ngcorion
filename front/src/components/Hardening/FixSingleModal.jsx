@@ -13,7 +13,7 @@ import {
     markCheckHardened
 } from '../../store/hardeningSlice';
 import CredentialsForm from './CredentialsForm';
-import BackupOption from './BackupOption';
+import RunOptions, { DEFAULT_REVERT_MINUTES } from './RunOptions';
 import { vdomBadgeLabel, scopeWrapper } from './vdomScope';
 import {
     isCisco,
@@ -44,7 +44,8 @@ const FixSingleModal = ({ check, assetId, sessionId, deviceType, onClose, onSucc
     const [sshCredentials, setSshCredentials] = useState(defaultCredentialsState);
     const [credErrors, setCredErrors] = useState({});
     const [vdomEnabled, setVdomEnabled] = useState(false);
-    const [createBackup, setCreateBackup] = useState(false);
+    const [reason, setReason] = useState('');
+    const [revertMinutes, setRevertMinutes] = useState(DEFAULT_REVERT_MINUTES);
     const [dryRun, setDryRun] = useState(false); // Linux only: preview commands without executing
     const [formError, setFormError] = useState(null);
     const [executionResult, setExecutionResult] = useState(null);
@@ -157,7 +158,9 @@ const FixSingleModal = ({ check, assetId, sessionId, deviceType, onClose, onSucc
                 deviceType: deviceType,
                 credentials,
                 parameters: paramValues,
-                skipBackup: !createBackup,
+                skipBackup: false,
+                reason,
+                revertMinutes,
                 dryRun,
             })).unwrap();
 
@@ -345,7 +348,8 @@ const FixSingleModal = ({ check, assetId, sessionId, deviceType, onClose, onSucc
                 canDetectVdoms={!!assetId && !!sshCredentials.ssh_username && !!sshCredentials.ssh_password}
             />
             {isCiscoOrFortinet(deviceType) && (
-                <BackupOption checked={createBackup} onChange={setCreateBackup} />
+                <RunOptions reason={reason} onReason={setReason}
+                            minutes={revertMinutes} onMinutes={setRevertMinutes} />
             )}
             {isLinux(deviceType) && (
                 <label style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '14px', padding: '12px 16px', background: '#f5f3ff', border: '1px solid #c4b5fd', borderRadius: '10px', cursor: 'pointer', fontSize: '14px', color: '#4c1d95' }}>

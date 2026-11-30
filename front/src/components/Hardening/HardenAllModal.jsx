@@ -31,7 +31,11 @@ const HardenAllModal = ({ sessionId, onClose, onSuccess }) => {
 
     const [step, setStep] = useState(0);
     const [fieldErrors, setFieldErrors] = useState({});
-    const [createBackup, setCreateBackup] = useState(false);
+    // The backup is no longer optional: a run without the undo point is exactly
+    // what the guard exists to prevent. The operator names the run and chooses
+    // how long the device keeps the change reversible.
+    const [reason, setReason] = useState('');
+    const [revertMinutes, setRevertMinutes] = useState(10);
     const [dryRun, setDryRun] = useState(false);
 
     // Only the operator's own edits live in state; everything else is derived from
@@ -136,8 +140,10 @@ const HardenAllModal = ({ sessionId, onClose, onSuccess }) => {
                 credentials,
                 parameters,
                 resultIds: selectedIds,
-                createBackup: createBackup && plan.capabilities.backup,
+                createBackup: true,
                 dryRun: dryRun && plan.capabilities.dry_run,
+                reason: reason.trim(),
+                revertMinutes,
             })).unwrap();
         } catch {
             // The error banner renders from hardenAllError; go back to credentials
@@ -302,10 +308,34 @@ const HardenAllModal = ({ sessionId, onClose, onSuccess }) => {
             {plan.credential_fields.map((field) => renderField(field, credEdits, setCredEdits))}
 
             {plan.capabilities.backup && (
-                <label className="ha-toggle">
-                    <input type="checkbox" checked={createBackup} onChange={(e) => setCreateBackup(e.target.checked)} />
-                    <span><strong>{t("Back up the device configuration first")}</strong> {" "}{t("— saved to Backups before any change is applied.")}</span>
-                </label>
+                <div className="ha-form">
+                    <label>
+                        <span>{t("Why is this being applied?")}</span>
+                        <input
+                            type="text"
+                            value={reason}
+                            maxLength={500}
+                            onChange={(e) => setReason(e.target.value)}
+                            placeholder={t("e.g. closing the findings of the last audit")}
+                        />
+                        <span className="ha-hint">
+                            {t("Recorded with the run, next to its result. The configuration is always saved first.")}
+                        </span>
+                    </label>
+                    <label>
+                        <span>{t("Undo the change automatically after")}</span>
+                        <input
+                            type="number"
+                            min={5}
+                            max={120}
+                            value={revertMinutes}
+                            onChange={(e) => setRevertMinutes(Number(e.target.value))}
+                        />
+                        <span className="ha-hint">
+                            {t("Minutes. The device keeps the old configuration until NGCorion proves the new one did not take the access away.")}
+                        </span>
+                    </label>
+                </div>
             )}
             {plan.capabilities.dry_run && (
                 <label className="ha-toggle is-dry">

@@ -395,6 +395,9 @@ class MongoDBHardeningService:
         session_id: Optional[int] = None,
         sudo_password: Optional[str] = None,
         user_id: Optional[int] = None,
+        reason: str = "",
+        revert_minutes: Optional[int] = None,
+        allow_without_auto_revert: bool = False,
     ) -> Dict[str, Any]:
         """Execute hardening for a single check with given parameters."""
         asset = db.query(Asset).filter(Asset.id == asset_id).first()
@@ -405,6 +408,19 @@ class MongoDBHardeningService:
 
         logger.info(f"Single MongoDB fix: {check_id} on {asset.ip_address}")
 
+        # Arms the host-side timer before anything is written, and proves the
+        # access survived before the change is kept.
+        run = HardeningRunSession(
+            db, family="mongodb",
+            creds=Credentials(host=asset.ip_address, username=ssh_username,
+                              password=ssh_password, sudo_password=sudo_password,
+                              port=ssh_port),
+            device_ip=asset.ip_address, asset_id=asset.id, asset_name=asset.asset_name,
+            user_id=user_id, reason=reason or f"Fix {check_id}", minutes=revert_minutes,
+            allow_without_auto_revert=allow_without_auto_revert,
+        )
+        run.arm()
+
         executor = MongoDBHardeningBatchExecutor(
             ip=asset.ip_address,
             username=ssh_username,
@@ -414,6 +430,19 @@ class MongoDBHardeningService:
         )
 
         result = executor.execute_single(check_id, parameters)
+
+        created_run_id = run.run.id if run.run else None
+        final = run.settle(
+            success=bool(result.get("success")),
+            error=None if result.get("success") else (result.get("error") or "The fix did not apply"),
+        )
+        if final != "succeeded":
+            result["success"] = False
+            result["error"] = result.get("error") or (
+                "Reverted: the host went back to its previous configuration")
+        result["run_id"] = created_run_id
+        result["run_status"] = final
+
         record_fix_results(db, session_id=session_id, asset_id=asset_id, user_id=user_id,
                            results=[result], parameters={check_id: parameters})
 

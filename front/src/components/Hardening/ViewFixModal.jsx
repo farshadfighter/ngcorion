@@ -9,7 +9,7 @@ import {
 } from '../../store/hardeningSlice';
 import { vdomBadgeLabel, wrapCommandsForDisplay } from './vdomScope';
 import CredentialsForm from './CredentialsForm';
-import BackupOption from './BackupOption';
+import RunOptions, { DEFAULT_REVERT_MINUTES } from './RunOptions';
 import {
     defaultCredentialsState,
     validateCredentials,
@@ -54,7 +54,8 @@ const ViewFixModal = ({ checkId, checkTitle, resultId, assetId, onClose, onSucce
     const [sshCredentials, setSshCredentials] = useState(defaultCredentialsState);
     const [credErrors, setCredErrors] = useState({});
     const [vdomEnabled, setVdomEnabled] = useState(false);
-    const [createBackup, setCreateBackup] = useState(false);
+    const [reason, setReason] = useState('');
+    const [revertMinutes, setRevertMinutes] = useState(DEFAULT_REVERT_MINUTES);
     const [formError, setFormError] = useState(null);
     const [executing, setExecuting] = useState(false);
     const [result, setResult] = useState(null);
@@ -315,7 +316,9 @@ const ViewFixModal = ({ checkId, checkTitle, resultId, assetId, onClose, onSucce
                 auditResultId: resultId,
                 parameters: payloadParams,
                 credentials,
-                skipBackup: !createBackup,
+                skipBackup: false,
+                reason,
+                revertMinutes,
             })).unwrap();
             setResult(data);
             setStep(5);
@@ -418,7 +421,8 @@ const ViewFixModal = ({ checkId, checkTitle, resultId, assetId, onClose, onSucce
                 onDetectVdoms={handleDetectVdoms}
                 canDetectVdoms={!!assetId && !!sshCredentials.ssh_username && !!sshCredentials.ssh_password}
             />
-            <BackupOption checked={createBackup} onChange={setCreateBackup} />
+            <RunOptions reason={reason} onReason={setReason}
+                            minutes={revertMinutes} onMinutes={setRevertMinutes} />
         </>
     );
 

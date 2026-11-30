@@ -56,7 +56,6 @@
   "Audit Session:": "نشست ممیزی:",
   "audited {{when}}": "ممیزی {{when}}",
   "average of {{count}} assets hardened in {{days}} days": "میانگین {{count}} دارایی مقاوم‌شده در {{days}} روز",
-  "Back up device configuration before hardening": "پشتیبان‌گیری از پیکربندی دستگاه پیش از مقاوم‌سازی",
   "Back up the device configuration first": "ابتدا از پیکربندی دستگاه پشتیبان بگیر",
   "Backups of this device": "پشتیبان‌های این دستگاه",
   "Be patient, connection is being established, it may take a few moments.": "لطفاً صبر کنید، اتصال در حال برقراری است و ممکن است چند لحظه طول بکشد.",
@@ -206,7 +205,6 @@
   "Ready to fix unsuccessful checks": "آمادهٔ اصلاح بررسی‌های ناموفق",
   "Ready to harden": "آمادهٔ مقاوم‌سازی",
   "Recent Hardening Activities": "فعالیت‌های اخیر مقاوم‌سازی",
-  "Recommended for rollback. Leave unchecked to skip the backup and run faster.": "برای امکان بازگشت توصیه می‌شود. اگر تیک نزنید، پشتیبان‌گیری انجام نمی‌شود و اجرا سریع‌تر است.",
   "Remediation parameters": "پارامترهای اصلاح",
   "Remediation pushed to the device{{vdomSuffix}}; manual checks are not auto-verified": "اصلاح روی دستگاه اعمال شد{{vdomSuffix}}؛ بررسی‌های دستی خودکار تأیید نمی‌شوند",
   "Required for privileged commands": "برای دستورهای ممتاز لازم است",
@@ -261,5 +259,12 @@
   "View Fix": "مشاهدهٔ اصلاح",
   "View Fix — Manual Remediation": "مشاهدهٔ اصلاح — اصلاح دستی",
   "Windows Password is required": "رمز عبور Windows الزامی است",
-  "Windows Username is required": "نام کاربری Windows الزامی است"
+  "Windows Username is required": "نام کاربری Windows الزامی است",
+  "Why is this being applied?": "چرا این تغییر اعمال می‌شود؟",
+  "e.g. closing the findings of the last audit": "مثلاً: بستن یافته‌های آخرین ممیزی",
+  "Undo automatically after": "بازگشت خودکار پس از",
+  "Undo the change automatically after": "بازگرداندن خودکار تغییر پس از",
+  "Minutes. The device keeps the old configuration until NGCorion proves the new one did not take the access away.": "دقیقه. دستگاه پیکربندی قبلی را نگه می‌دارد تا نقطه ثابت کند پیکربندی جدید دسترسی را نگرفته است.",
+  "Minutes. Until NGCorion proves the change did not take the access away, the device keeps the old configuration.": "دقیقه. تا وقتی نقطه ثابت کند تغییر دسترسی را نگرفته، دستگاه پیکربندی قبلی را نگه می‌دارد.",
+  "Recorded with the run, next to its result. The configuration is always saved first.": "همراه با اجرا و نتیجه‌اش ثبت می‌شود. پیکربندی همیشه اول ذخیره می‌شود."
 }

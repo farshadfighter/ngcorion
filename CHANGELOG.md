@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Hardening can now be undone.** Every hardening run — one check, a selected batch, or Harden All
+  — is wrapped in the device's own rollback. The configuration is saved first, the rollback is
+  armed, the changes are applied **unsaved**, the session is dropped and reopened to prove the
+  access survived, and only then are the changes kept. If the fresh session cannot be made or the
+  change does not apply, the device goes back to its previous configuration by itself. A change
+  that closes SSH or the management access is therefore taken back without anyone having to reach
+  the device. Each run records why it happened, which rollback was armed, and whether it was kept
+  or reverted (`/api/hardening/runs`, with a manual revert while the rollback is still armed).
+  Families: Cisco IOS (`configure terminal revert timer`, needs the device's `archive` feature),
+  FortiGate (`cfg-save revert`), and Linux/Apache/MongoDB (a timer on the host that survives the
+  SSH session). Windows, MSSQL, nginx, IIS and ESXi have no device-side rollback yet: those runs
+  are **blocked** unless the operator explicitly acknowledges running without it.
+
+### Changed
+
+- **The "back up the device configuration first" checkbox is gone.** The configuration is always
+  saved before a change. It was off by default, and a backup is not a rollback: putting it back
+  needs the access the change may have just taken away.
+- A hardening run now asks **why** it is happening and for how long the device should keep the
+  change reversible (10 minutes by default, 5–120).
+- Cisco: the fix is no longer saved to `startup-config` before it is verified. The save happens
+  only after a fresh connection has proved the access survived.
+
 ## 2.6.0 — 2026-11-30
 
 ### New
