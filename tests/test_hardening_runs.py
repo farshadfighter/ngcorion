@@ -65,6 +65,20 @@ def user(db):
     return row
 
 
+
+def _asset(db):
+    """A real asset row: hardening_runs.asset_id is a foreign key, so a made-up id is refused."""
+    from app.models.asset import Asset
+    from app.models.asset_types import AssetType
+
+    kind = AssetType(type_name=f"run_type_{_next()}", category="server")
+    db.add(kind)
+    db.flush()
+    row = Asset(asset_name=f"run-asset-{_next()}", asset_type_id=kind.id, ip_address="10.0.0.1")
+    db.add(row)
+    db.flush()
+    return row
+
 # ======================================================================
 # The pieces that need nothing else
 # ======================================================================
@@ -293,7 +307,7 @@ def test_a_run_records_the_guard_it_armed_and_how_it_ended(db, user):
     what."""
     from app.models import HardeningRun
 
-    run = _session(db, user_id=user.id)
+    run = _session(db, user_id=user.id, asset_id=_asset(db).id)
     run.guard = _FakeGuard(probe=True)
     run.arm(executor=object())
     assert run.settle(success=True) == "succeeded"
@@ -312,7 +326,7 @@ def test_a_run_records_the_guard_it_armed_and_how_it_ended(db, user):
 def test_a_reverted_run_says_so_in_the_record(db, user):
     from app.models import HardeningRun
 
-    run = _session(db, user_id=user.id)
+    run = _session(db, user_id=user.id, asset_id=_asset(db).id)
     run.guard = _FakeGuard(probe=False)
     run.arm(executor=object())
     assert run.settle(success=True) == "reverted"
@@ -322,3 +336,17 @@ def test_a_reverted_run_says_so_in_the_record(db, user):
     assert row.status == "reverted"
     assert row.reverted_at is not None and row.confirmed_at is None
     assert "access" in (row.error or "").lower()
+
+
+def test_one_failed_check_does_not_undo_the_ones_that_verified(fast_probe):
+    """A batch completes as a run even when a control fails verification: the guard protects the
+    access, not a control's verdict. Undoing everything would throw away fixes that did work.
+    """
+    db = _FakeDB()
+    run = _session(db)
+    guard = _FakeGuard(probe=True)
+    run.guard = guard
+
+    run.arm(executor=object())
+    assert run.settle(success=True) == "succeeded"
+    assert guard.confirmed and not guard.reverted

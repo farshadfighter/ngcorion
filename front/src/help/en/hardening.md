@@ -40,8 +40,9 @@ Every run happens inside a dead-man switch, in a fixed order that cannot be skip
 4. The session is dropped and reopened, to prove the access is still there.
 5. Only then are the changes saved and the timer released.
 
-If the fresh session cannot be made, or the change does not apply, the device goes back to its
-previous configuration **by itself**. A change that closes SSH or the management access is
+If the fresh session cannot be made, or the run stops with an error, the device goes back to its
+previous configuration **by itself**. When several checks run together and only one fails
+verification, the verified fixes stay and that one is recorded as failed. A change that closes SSH or the management access is
 therefore taken back without anyone having to reach the device.
 
 | Family | Automatic rollback |

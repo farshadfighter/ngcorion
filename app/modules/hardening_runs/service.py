@@ -9,11 +9,11 @@ be two separate code paths that drift apart. A caller does three things:
     ... send the hardening commands, no save ...
     final = run.settle(success=..., error=...)
 
-``settle`` is the part that matters. On success it drops the session, opens a
-fresh one to prove the access survived, and only then confirms the change; if
-the fresh connection cannot be made, or the guard refuses, it reverts instead.
-On failure it reverts immediately and waits for the device to come back on its
-own.
+``settle`` is the part that matters. It drops the session, opens a fresh one to
+prove the access survived, and only then confirms the change; if the fresh
+connection cannot be made, or the guard refuses, it reverts instead. A caller
+that could not get through at all passes ``success=False`` and it reverts
+immediately, waiting for the device to come back on its own.
 
 Two rules the code keeps deliberately:
 
@@ -197,7 +197,13 @@ class HardeningRunSession:
         return False
 
     def settle(self, *, success: bool, error: Optional[str] = None) -> str:
-        """Keep the change or revert it. Returns the final run status."""
+        """Keep the change or revert it. Returns the final run status.
+
+        ``success`` is whether the run itself got through - not whether every check verified. A
+        batch whose checks mostly failed still completed; its per-check verdicts are the record of
+        what worked, and undoing the whole batch would also undo the fixes that did verify. What
+        decides a revert is the access probe here, or a caller reporting that the apply raised.
+        """
         if self.run is None:
             return "failed"
 

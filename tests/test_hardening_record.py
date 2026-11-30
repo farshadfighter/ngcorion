@@ -91,11 +91,50 @@ class FakeExecutor:
         return _fixed(check_id)
 
 
+
+class _PassiveGuard:
+    """Stands in for the device-side rollback: these tests are about what is recorded, not about
+    arming a real device. The guard has its own tests (test_hardening_runs.py).
+    """
+    family = "linux"
+    method = "test guard"
+
+    def __init__(self, creds, run_id=0):
+        pass
+
+    def available(self, executor=None):
+        return True, "test guard"
+
+    def arm(self, executor, minutes, **kw):
+        pass
+
+    def confirm(self):
+        pass
+
+    def revert_now(self):
+        return True
+
+    def probe_access(self):
+        return True
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def passive_guard(monkeypatch):
+    """Keep these tests off the network: they fake the executor, so the guard must be faked too."""
+    from app.modules.hardening_runs import guards
+
+    monkeypatch.setattr(guards, "make_guard",
+                        lambda family, creds, run_id=0: _PassiveGuard(creds, run_id))
+
+
 def _actions(db, session):
     return {a.check_number: a for a in db.query(HardeningAction).filter(HardeningAction.audit_session_id == session.id)}
 
 
-def test_linux_hardening_is_recorded_and_counted_by_the_risk_score(db, audit, monkeypatch):
+def test_linux_hardening_is_recorded_and_counted_by_the_risk_score(db, audit, monkeypatch, passive_guard):
     user, asset, session = audit
     monkeypatch.setattr(linux_service, "LinuxHardeningBatchExecutor", FakeExecutor)
     before = risk_calculation_service._audit_and_hardening_risk(db, asset.id, risk_calculation_service._load_settings(db))
@@ -124,7 +163,7 @@ def test_linux_hardening_is_recorded_and_counted_by_the_risk_score(db, audit, mo
     assert after["fixes_found"] == 1                              # LNX-2: still failing, a fix was tried
 
 
-def test_a_single_linux_fix_is_recorded(db, audit, monkeypatch):
+def test_a_single_linux_fix_is_recorded(db, audit, monkeypatch, passive_guard):
     user, asset, session = audit
     monkeypatch.setattr(linux_service, "LinuxHardeningBatchExecutor", FakeExecutor)
     linux_service.LinuxHardeningService.execute_single_fix(
@@ -152,7 +191,7 @@ def _impact(db, asset):
     return _hardening_impact(db, asset.id, score)
 
 
-def test_hardening_impact_before_and_now(db, audit, monkeypatch):
+def test_hardening_impact_before_and_now(db, audit, monkeypatch, passive_guard):
     """The risk detail's Hardening Impact: findings and audit risk just after the audit and now, the risk score
     before the first change and now."""
     user, asset, session = audit
@@ -188,7 +227,7 @@ def test_a_verified_fix_still_failing_waits_for_the_reaudit(db, audit):
     assert (impact["findings_before"], impact["findings_now"], impact["awaiting_reaudit"]) == (3, 3, 1)
 
 
-def test_findings_table_statuses(db, audit, monkeypatch):
+def test_findings_table_statuses(db, audit, monkeypatch, passive_guard):
     """The risk detail's Audit Findings: every control that failed in the audit, with where its hardening
     stands. They were always "—": the table read the audit results, which carry no hardening."""
     from app.modules.risk.router import get_asset_findings

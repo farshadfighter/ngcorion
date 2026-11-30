@@ -335,21 +335,11 @@ class MongoDBHardeningService:
             run.run.pre_backup_id = backup_id
             db.commit()
 
-        # A batch that did not fully apply is reverted as a whole.
-        failed_checks = result.get("failed", 0)
-        final = run.settle(
-            success=failed_checks == 0,
-            error=None if failed_checks == 0 else (
-                f"{failed_checks} of {result.get('total', 0)} checks did not apply"),
-        )
-        if final != "succeeded":
-            for check_result in result.get("results", []):
-                if check_result.get("success"):
-                    check_result["success"] = False
-                    check_result["error"] = check_result.get("error") or (
-                        "Reverted: the host went back to its previous configuration")
-            result["successful"] = 0
-            result["failed"] = len(result.get("results", []))
+        # Keep the changes or put the files back. A batch keeps its verified
+        # fixes even when a sibling check failed: the guard is there for the
+        # access and for an apply that broke, not to overrule one check's
+        # verdict. A run that loses the access or raises is undone as a whole.
+        final = run.settle(success=True)
         result["run_id"] = created_run_id
         result["run_status"] = final
 

@@ -1893,18 +1893,10 @@ class HardeningService:
             if fixed_count > 0 and run.run.guard != GUARD_ARMED:
                 executor.save_config()
 
-        # Keep the batch or undo it as a whole.
-        final = run.settle(
-            success=failed_count == 0,
-            error=None if failed_count == 0 else f"{failed_count} of {len(check_ids)} checks failed",
-        )
-        if final != "succeeded":
-            for entry in execution_results:
-                if entry.get("status") == "success":
-                    entry["status"] = "failed"
-                    entry["error"] = "Reverted: the device went back to its previous configuration"
-            failed_count += fixed_count
-            fixed_count = 0
+        # Keep the batch or undo it. A batch keeps its verified fixes even when
+        # a sibling check failed; the guard is there for the access and for an
+        # apply that broke, not to overrule one check's verdict.
+        final = run.settle(success=True)
 
         logger.info(
             f"Batch execute complete: {fixed_count} fixed, "
