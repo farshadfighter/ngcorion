@@ -64,6 +64,9 @@ class ModuleEnum(str, enum.Enum):
     # VMware inventory sync (vCenter / ESXi)
     VMWARE = "vmware"
 
+    # Inventory agent
+    AGENT = "agent"
+
     # Remediation tracking and risk acceptance
     REMEDIATION = "remediation"
 
