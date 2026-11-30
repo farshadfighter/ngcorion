@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
     fetchTopology,
     createTopologyLink,
@@ -124,6 +124,9 @@ export const TopologyDashboard = () => {
     };
     const [search, setSearch] = useSearchParams();
     const tab = search.get("tab") === "neighbors" ? "neighbors" : "map";
+    // The register is behind its own permission: a network engineer may read it
+    // without being allowed to draw the map.
+    const canSeeIpam = usePermission("ipam", "read");
     const view = VIEWS.includes(search.get("view")) ? search.get("view") : "mine";
     const focusLink = Number(search.get("link")) || null;
     const canWrite = usePermission("topology", "write");
@@ -358,6 +361,11 @@ export const TopologyDashboard = () => {
                     onClick={() => go("map")}>{tr("Map")}</button>
             <button type="button" role="tab" aria-selected={tab === "neighbors"} className={`topology-tab ${tab === "neighbors" ? "is-on" : ""}`}
                     onClick={() => go("neighbors")}>{tr("Neighbours (LLDP/CDP)")}</button>
+            {/* The other half of the picture: the map shows where things are,
+                the register shows which ranges they come from. */}
+            {canSeeIpam && (
+                <Link to="/ipam" className="topology-tab">{tr("IP address register")}</Link>
+            )}
         </div>
     );
 
