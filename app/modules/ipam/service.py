@@ -382,16 +382,23 @@ class IpamService:
         reserved = {row.ip_address: row for row in reservations}
 
         members = []
-        for asset in db.query(Asset).filter(Asset.ip_address.isnot(None)).all():
-            address = parse_address(asset.ip_address)
+        # Only the four columns the page shows: an inventory of a few thousand
+        # machines must not be loaded whole just to read an address out of it.
+        rows = (
+            db.query(Asset.id, Asset.asset_name, Asset.asset_type_id, Asset.ip_address)
+            .filter(Asset.ip_address.isnot(None))
+            .all()
+        )
+        for asset_id, asset_name, asset_type_id, raw_address in rows:
+            address = parse_address(raw_address)
             if address is None or address.version != network.version or address not in network:
                 continue
             reservation = reserved.get(str(address))
             members.append({
-                "asset_id": asset.id,
-                "asset_name": asset.asset_name,
+                "asset_id": asset_id,
+                "asset_name": asset_name,
                 "ip_address": str(address),
-                "asset_type_id": asset.asset_type_id,
+                "asset_type_id": asset_type_id,
                 "state": RESERVED if reservation else IN_INVENTORY,
                 "reservation_label": reservation.label if reservation else None,
                 "in_dhcp_pool": in_pool(address, subnet, network),
