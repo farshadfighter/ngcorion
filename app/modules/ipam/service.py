@@ -324,20 +324,24 @@ class IpamService:
 
         inventory = IpamService._inventory_addresses(db)
 
-        # 1. One address, more than one asset.
-        names = {a.id: a.asset_name for a in
-                 db.query(Asset.id, Asset.asset_name).filter(
-                     Asset.id.in_([i for ids in inventory.values() for i in ids])).all()} \
-            if inventory else {}
-        for address_text, asset_ids in sorted(inventory.items()):
-            if len(asset_ids) > 1:
-                out.append(Finding(
-                    kind="duplicate_address",
-                    detail=f"{address_text} is recorded on {len(asset_ids)} assets: "
-                           + ", ".join(sorted(names.get(i, f"#{i}") for i in asset_ids)),
-                    addresses=[address_text],
-                    asset_ids=sorted(asset_ids),
-                ))
+        # 1. One address, more than one asset. Only the duplicated ids are
+        # looked up by name: on a site with a thousand machines sending every id
+        # in one IN would be a large query for a handful of names.
+        duplicates = {address_text: asset_ids
+                      for address_text, asset_ids in inventory.items() if len(asset_ids) > 1}
+        names = {}
+        if duplicates:
+            wanted = [i for ids in duplicates.values() for i in ids]
+            names = {asset_id: name for asset_id, name in
+                     db.query(Asset.id, Asset.asset_name).filter(Asset.id.in_(wanted)).all()}
+        for address_text, asset_ids in sorted(duplicates.items()):
+            out.append(Finding(
+                kind="duplicate_address",
+                detail=f"{address_text} is recorded on {len(asset_ids)} assets: "
+                       + ", ".join(sorted(names.get(i, f"#{i}") for i in asset_ids)),
+                addresses=[address_text],
+                asset_ids=sorted(asset_ids),
+            ))
 
         # 2. An address no network covers.
         if networks:
