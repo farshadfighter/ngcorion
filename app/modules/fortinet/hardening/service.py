@@ -28,7 +28,10 @@ from app.models import (
     HardeningAction
 )
 from app.models.audit import CheckStatus
+from app.models.hardening_run import GUARD_ARMED
+from app.modules.backup.restore.drivers import Credentials
 from app.modules.fortinet.audit.rules import get_fortinet_controls, FortiGateControl
+from app.modules.hardening_runs import GuardUnavailable, HardeningRunSession
 from app.modules.fortinet.audit.service import _parse_table_entries
 from app.modules.fortinet.audit.ssh_client import (
     SCOPE_GLOBAL,
@@ -354,7 +357,10 @@ class FortiGateHardeningService:
         parameters: Dict[str, str],
         vdom: Optional[str] = None,
         skip_backup: bool = False,
-        ssh_port: int = 22
+        ssh_port: int = 22,
+        reason: str = "",
+        revert_minutes: Optional[int] = None,
+        allow_without_auto_revert: bool = False,
     ) -> Dict[str, Any]:
         """
         Execute hardening commands on FortiGate device.
@@ -466,7 +472,21 @@ class FortiGateHardeningService:
             timings: Dict[str, float] = {}
             t_start = time.perf_counter()
 
-            # Execute via SSH
+            # Execute via SSH, inside FortiOS's own rollback. The device saves
+            # automatically by default, so the guard is what keeps a half-applied
+            # fix from surviving the run.
+            creds = Credentials(host=device_ip, username=ssh_username,
+                                password=ssh_password, port=ssh_port)
+            run_asset = db.query(Asset).filter(Asset.id == action.asset_id).first()
+            run = HardeningRunSession(
+                db, family="fortinet", creds=creds, device_ip=device_ip,
+                asset_id=action.asset_id,
+                asset_name=run_asset.asset_name if run_asset else None,
+                user_id=user_id,
+                reason=reason or f"Fix {action.check_number}", minutes=revert_minutes,
+                allow_without_auto_revert=allow_without_auto_revert,
+            )
+
             with FortiGateHardeningExecutor(
                 ip=device_ip,
                 username=ssh_username,
@@ -497,6 +517,10 @@ class FortiGateHardeningService:
                     )
                 else:
                     logger.info("FG backup: skip_backup=True for action %s — NO backup taken", action_id)
+
+                run.arm(executor, pre_backup_text=backup)
+                action.run_id = run.run.id
+                db.commit()
 
                 # Dynamic (device-state-aware) remediation: controls like FG-BL-002
                 # can't use a static template — the correct fix depends on each
@@ -538,43 +562,70 @@ class FortiGateHardeningService:
                 action.verification_passed = passed
                 action.verification_evidence = evidence
 
-                if passed:
-                    action.status = "success"
-                    audit_result.status = CheckStatus.PASS
-                    audit_result.evidence_snippet = evidence
-                    logger.info(f"FortiGate hardening action {action_id} completed successfully")
+            # Keep the fix or undo it. Runs after the session closed, so a change
+            # that took SSH away is caught before the device saves it.
+            final = run.settle(
+                success=passed,
+                error=None if passed else (
+                    "; ".join(exec_result["errors"]) if not exec_result["success"]
+                    else "Verification failed: check still not passing after fix"
+                ),
+            )
+
+            if passed:
+                action.status = "success"
+                audit_result.status = CheckStatus.PASS
+                audit_result.evidence_snippet = evidence
+                logger.info(f"FortiGate hardening action {action_id} completed successfully")
+            else:
+                action.status = "failed"
+                if not exec_result["success"]:
+                    action.error_message = "; ".join(exec_result["errors"])
                 else:
-                    action.status = "failed"
-                    if not exec_result["success"]:
-                        action.error_message = "; ".join(exec_result["errors"])
-                    else:
-                        action.error_message = "Verification failed: check still not passing after fix"
-                    logger.warning(f"FortiGate hardening action {action_id} completed but verification failed")
+                    action.error_message = "Verification failed: check still not passing after fix"
+                logger.warning(f"FortiGate hardening action {action_id} completed but verification failed")
 
-                action.completed_at = datetime.now(timezone.utc)
-                db.commit()
+            action.completed_at = datetime.now(timezone.utc)
+            db.commit()
 
-                timings["total"] = time.perf_counter() - t_start
-                logger.info(
-                    "FG timing: action %s (%s) %s",
-                    action_id, action.check_number,
-                    " ".join(f"{k}={v:.2f}s" for k, v in timings.items()),
-                )
+            timings["total"] = time.perf_counter() - t_start
+            logger.info(
+                "FG timing: action %s (%s) %s",
+                action_id, action.check_number,
+                " ".join(f"{k}={v:.2f}s" for k, v in timings.items()),
+            )
 
-                return {
-                    "action_id": action.id,
-                    "status": action.status,
-                    "verification_passed": passed,
-                    "verification_evidence": evidence,
-                    "backup_created": backup is not None,
-                    "commands_executed": final_commands,
-                    "error_message": action.error_message,
-                    "check_number": action.check_number,
-                    "scope": control.scope,
-                    "target_vdom": display_vdom
-                }
+            return {
+                "action_id": action.id,
+                "status": action.status,
+                "verification_passed": passed,
+                "verification_evidence": evidence,
+                "backup_created": backup is not None,
+                "commands_executed": final_commands,
+                "error_message": action.error_message,
+                "check_number": action.check_number,
+                "scope": control.scope,
+                "target_vdom": display_vdom,
+                "run_id": run.run.id if run.run else None,
+                "run_status": final,
+            }
 
+        except GuardUnavailable as e:
+            # Nothing was changed: this device cannot undo the fix and running
+            # without that was not confirmed.
+            action.status = "blocked"
+            action.error_message = str(e)
+            action.completed_at = datetime.now(timezone.utc)
+            db.commit()
+            logger.warning("FortiGate hardening of action %s blocked: %s", action_id, e)
+            raise
         except Exception as e:
+            # Undo a half-applied fix rather than leaving it to the timer.
+            try:
+                if run.run is not None and run.run.guard == GUARD_ARMED:
+                    run.settle(success=False, error=f"{type(e).__name__}: {e}")
+            except Exception:  # noqa: BLE001 - the original error is the one worth raising
+                logger.exception("Could not revert the armed fix for action %s", action_id)
             action.status = "failed"
             action.error_message = f"{type(e).__name__}: {str(e)}"
             action.completed_at = datetime.now(timezone.utc)
@@ -1253,7 +1304,10 @@ class FortiGateHardeningService:
         ssh_password: str,
         vdom: Optional[str] = None,
         skip_backup: bool = False,
-        ssh_port: int = 22
+        ssh_port: int = 22,
+        reason: str = "",
+        revert_minutes: Optional[int] = None,
+        allow_without_auto_revert: bool = False,
     ) -> Dict[str, Any]:
         """
         Execute hardening for selected FortiGate checks with user parameters.
@@ -1303,6 +1357,17 @@ class FortiGateHardeningService:
         action_ids = []
         execution_results = []
 
+        # One guard for the whole batch: every check below is applied under the
+        # same cfg-save revert, and the batch is kept or undone as one.
+        run = HardeningRunSession(
+            db, family="fortinet",
+            creds=Credentials(host=device_ip, username=ssh_username,
+                              password=ssh_password, port=ssh_port),
+            device_ip=device_ip, asset_id=session.asset_id, user_id=user_id,
+            reason=reason or f"Batch hardening ({len(check_ids)} checks)",
+            minutes=revert_minutes, allow_without_auto_revert=allow_without_auto_revert,
+        )
+
         with FortiGateHardeningExecutor(
             ip=device_ip,
             username=ssh_username,
@@ -1323,6 +1388,10 @@ class FortiGateHardeningService:
                 )
             else:
                 logger.info("FG backup: skip_backup=True for batch-execute on %s — NO backup taken", device_ip)
+
+            run.arm(executor, pre_backup_text=backup)
+            session_run_id = run.run.id if run.run else None
+            db.commit()
 
             for result in results:
                 check_id = result.check_number
@@ -1472,6 +1541,11 @@ class FortiGateHardeningService:
                         "error": str(e)
                     })
 
+        # Keep the batch or undo it. A batch keeps its verified fixes even when
+        # a sibling check failed; the guard is there for the access and for an
+        # apply that broke, not to overrule one check's verdict.
+        final = run.settle(success=True)
+
         logger.info(
             f"FortiGate batch execute complete: {fixed_count} fixed, "
             f"{failed_count} failed, {skipped_count} skipped"
@@ -1484,7 +1558,9 @@ class FortiGateHardeningService:
             "failed_count": failed_count,
             "skipped_count": skipped_count,
             "actions": action_ids,
-            "results": execution_results
+            "results": execution_results,
+            "run_id": session_run_id,
+            "run_status": final,
         }
 
     @staticmethod

@@ -249,6 +249,20 @@ class CiscoSSHClient:
         self.max_retries = max_retries
         self.connection = None
         self._in_enable_mode = False
+        # Set by a hardening run before it changes anything: the next
+        # configuration session is entered with IOS's own revert timer, so the
+        # changes and their rollback are one session and cannot drift apart.
+        self._revert_minutes: Optional[int] = None
+
+    def arm_revert(self, minutes: int) -> None:
+        """Ask IOS to roll the running configuration back unless it is confirmed within this many
+        minutes. Armed on the next configuration session, not now.
+        """
+        self._revert_minutes = max(1, int(minutes))
+
+    def disarm_revert(self) -> None:
+        """Forget the pending revert intent (the device is not affected)."""
+        self._revert_minutes = None
 
     def connect(self) -> None:
         """
@@ -711,6 +725,24 @@ class CiscoSSHClient:
                         "privileged mode and no enable secret was provided."
                     )
 
+            # A hardening run asks for this before it changes anything: entering
+            # configuration mode through the revert timer means every command
+            # below belongs to a session IOS will undo unless it is confirmed.
+            revert_minutes = self._revert_minutes
+            if revert_minutes:
+                self.connection.config_mode(
+                    config_command=f"configure terminal revert timer {int(revert_minutes)}"
+                )
+                if not self.connection.check_config_mode():
+                    raise RuntimeError(
+                        "The device refused 'configure terminal revert timer' "
+                        f"{int(revert_minutes)}; nothing was changed."
+                    )
+                logger.info(
+                    f"Revert timer armed on {self.ip}: the change reverts in "
+                    f"{int(revert_minutes)} min unless confirmed"
+                )
+
             # Expand any commands that contain embedded newlines (e.g. banner templates)
             # into separate list items so send_config_set handles them line-by-line.
             expanded: list = []
@@ -742,6 +774,7 @@ class CiscoSSHClient:
                         return
                     outputs.append(self.connection.send_config_set(
                         list(batch),
+                        enter_config_mode=not revert_minutes,
                         exit_config_mode=False,
                         cmd_verify=False,
                         read_timeout=self.CONFIG_READ_TIMEOUT,

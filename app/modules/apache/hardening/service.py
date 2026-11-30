@@ -15,6 +15,8 @@ import logging
 
 from app.models import AuditSession, AuditResult, Asset
 from app.models.audit import DeviceType, CheckStatus
+from app.modules.backup.restore.drivers import Credentials
+from app.modules.hardening_runs import HardeningRunSession
 from app.modules.shared.hardening_record import record_fix_results
 from .parameter_metadata import (
     aggregate_apache_parameters_for_checks,
@@ -279,7 +281,10 @@ class ApacheHardeningService:
         sudo_password: Optional[str] = None,
         checks: List[Dict[str, Any]] = None,
         create_backup: bool = False,
-        user_id: Optional[int] = None
+        user_id: Optional[int] = None,
+        reason: str = "",
+        revert_minutes: Optional[int] = None,
+        allow_without_auto_revert: bool = False,
     ) -> Dict[str, Any]:
         """
         Execute hardening for selected checks with user-provided parameters.
@@ -315,25 +320,52 @@ class ApacheHardeningService:
             port=ssh_port,
         )
 
-        result = executor.execute_selected(checks or [], create_backup=create_backup)
+        # The change runs inside a guard process on the host that puts the files
+        # back unless it is released - and survives the service reload that
+        # would otherwise take the access away with it.
+        run = HardeningRunSession(
+            db, family="apache",
+            creds=Credentials(host=asset.ip_address, username=ssh_username,
+                              password=ssh_password, sudo_password=sudo_password,
+                              port=ssh_port),
+            device_ip=asset.ip_address, asset_id=asset.id, asset_name=asset.asset_name,
+            user_id=user_id, reason=reason or "Batch hardening", minutes=revert_minutes,
+            allow_without_auto_revert=allow_without_auto_revert,
+        )
+        run.arm()
 
-        if create_backup:
-            backup_content = result.pop("backup_content", None)
-            backup_error = result.pop("backup_error", None)
-            if backup_content:
-                from app.modules.shared.hardening_backup import save_device_backup
-                save_device_backup(
-                    db,
-                    backup=backup_content,
-                    device_ip=asset.ip_address,
-                    device_type="apache",
-                    user_id=user_id,
-                    asset_id=asset_id,
-                )
-                result["backup_created"] = True
-            else:
-                result["backup_created"] = False
-                result["backup_error"] = backup_error or "No backup content captured"
+        result = executor.execute_selected(checks or [], create_backup=True)
+        created_run_id = run.run.id if run.run else None
+
+        backup_content = result.pop("backup_content", None)
+        backup_error = result.pop("backup_error", None)
+        backup_id = None
+        if backup_content:
+            from app.modules.shared.hardening_backup import save_device_backup
+            backup_id = save_device_backup(
+                db,
+                backup=backup_content,
+                device_ip=asset.ip_address,
+                device_type="apache",
+                user_id=user_id,
+                asset_id=asset_id,
+            )
+            result["backup_created"] = True
+        else:
+            result["backup_created"] = False
+            result["backup_error"] = backup_error or "No backup content captured"
+
+        if backup_id and run.run is not None:
+            run.run.pre_backup_id = backup_id
+            db.commit()
+
+        # Keep the changes or put the files back. A batch keeps its verified
+        # fixes even when a sibling check failed: the guard is there for the
+        # access and for an apply that broke, not to overrule one check's
+        # verdict. A run that loses the access or raises is undone as a whole.
+        final = run.settle(success=True)
+        result["run_id"] = created_run_id
+        result["run_status"] = final
 
         record_fix_results(db, session_id=session_id, asset_id=asset_id, user_id=user_id,
                            results=result.get("results", []),
@@ -377,6 +409,9 @@ class ApacheHardeningService:
         sudo_password: Optional[str] = None,
         session_id: Optional[int] = None,
         user_id: Optional[int] = None,
+        reason: str = "",
+        revert_minutes: Optional[int] = None,
+        allow_without_auto_revert: bool = False,
     ) -> Dict[str, Any]:
         """
         Execute hardening for a single check.
@@ -402,6 +437,19 @@ class ApacheHardeningService:
 
         logger.info(f"Executing single Apache fix {check_id} on {asset.ip_address}")
 
+        # Arms the host-side timer before anything is written, and proves the
+        # access survived before the change is kept.
+        run = HardeningRunSession(
+            db, family="apache",
+            creds=Credentials(host=asset.ip_address, username=ssh_username,
+                              password=ssh_password, sudo_password=sudo_password,
+                              port=ssh_port),
+            device_ip=asset.ip_address, asset_id=asset.id, asset_name=asset.asset_name,
+            user_id=user_id, reason=reason or f"Fix {check_id}", minutes=revert_minutes,
+            allow_without_auto_revert=allow_without_auto_revert,
+        )
+        run.arm()
+
         executor = ApacheHardeningBatchExecutor(
             ip=asset.ip_address,
             username=ssh_username,
@@ -411,6 +459,19 @@ class ApacheHardeningService:
         )
 
         result = executor.execute_single(check_id, parameters)
+
+        created_run_id = run.run.id if run.run else None
+        final = run.settle(
+            success=bool(result.get("success")),
+            error=None if result.get("success") else (result.get("error") or "The fix did not apply"),
+        )
+        if final != "succeeded":
+            result["success"] = False
+            result["error"] = result.get("error") or (
+                "Reverted: the host went back to its previous configuration")
+        result["run_id"] = created_run_id
+        result["run_status"] = final
+
         record_fix_results(db, session_id=session_id, asset_id=asset_id, user_id=user_id,
                            results=[result], parameters={check_id: parameters})
 

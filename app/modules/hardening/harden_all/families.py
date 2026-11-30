@@ -151,6 +151,11 @@ class ExecutionContext:
     checks: List[Dict[str, Any]]
     create_backup: bool = False
     dry_run: bool = False
+    # Why the operator is running this, and how the device should undo it if
+    # the run cannot prove the change is safe to keep.
+    reason: str = ""
+    revert_minutes: Optional[int] = None
+    allow_without_auto_revert: bool = False
 
     def cred(self, name: str, default: Optional[str] = None) -> Optional[str]:
         """A credential value from the request, or `default` when it is missing or empty."""
@@ -231,6 +236,9 @@ def _build_registry() -> Dict[str, FamilySpec]:
             db=ctx.db,
             audit_session_id=ctx.session.id,
             user_id=ctx.user_id,
+            reason=ctx.reason,
+            revert_minutes=ctx.revert_minutes,
+            allow_without_auto_revert=ctx.allow_without_auto_revert,
             check_ids=ctx.result_ids,
             parameters=ctx.parameters,
             ssh_username=ctx.cred("ssh_username"),
@@ -246,6 +254,9 @@ def _build_registry() -> Dict[str, FamilySpec]:
             db=ctx.db,
             audit_session_id=ctx.session.id,
             user_id=ctx.user_id,
+            reason=ctx.reason,
+            revert_minutes=ctx.revert_minutes,
+            allow_without_auto_revert=ctx.allow_without_auto_revert,
             check_ids=ctx.result_ids,
             parameters=ctx.parameters,
             ssh_username=ctx.cred("ssh_username"),
@@ -269,6 +280,9 @@ def _build_registry() -> Dict[str, FamilySpec]:
             dry_run=ctx.dry_run,
             create_backup=ctx.create_backup,
             user_id=ctx.user_id,
+            reason=ctx.reason,
+            revert_minutes=ctx.revert_minutes,
+            allow_without_auto_revert=ctx.allow_without_auto_revert,
         )
 
     def apache_execute(ctx: ExecutionContext) -> Dict[str, Any]:
@@ -284,6 +298,9 @@ def _build_registry() -> Dict[str, FamilySpec]:
             checks=ctx.checks,
             create_backup=ctx.create_backup,
             user_id=ctx.user_id,
+            reason=ctx.reason,
+            revert_minutes=ctx.revert_minutes,
+            allow_without_auto_revert=ctx.allow_without_auto_revert,
         )
 
     def mongo_execute(ctx: ExecutionContext) -> Dict[str, Any]:
@@ -299,6 +316,9 @@ def _build_registry() -> Dict[str, FamilySpec]:
             sudo_password=ctx.cred("sudo_password"),
             create_backup=ctx.create_backup,
             user_id=ctx.user_id,
+            reason=ctx.reason,
+            revert_minutes=ctx.revert_minutes,
+            allow_without_auto_revert=ctx.allow_without_auto_revert,
         )
 
     def mssql_execute(ctx: ExecutionContext) -> Dict[str, Any]:

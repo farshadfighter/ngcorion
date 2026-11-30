@@ -15,7 +15,8 @@
 2. **Review:** tick the controls to fix. Controls with no automatic fix (e.g. settings only possible through GPO) are left out.
 3. **Parameters:** give a value to controls that "Needs parameters" (password length, syslog server address …). A blank optional field means the CIS default.
 4. **Credentials:** used for this run only, never stored.
-5. Keep **"Back up the device configuration first"** on.
+5. Write **why** the change is being applied and pick the **undo window** (10 minutes by
+   default). The configuration is always saved first; there is no option to skip it.
 6. **"Preview Commands":** the exact commands, without connecting or changing anything. Read them.
 7. **"Apply Hardening"**.
 
@@ -28,6 +29,41 @@
 | Skipped | Could not be fixed automatically, or was not selected |
 
 After hardening, **audit the asset again**.
+
+## Automatic rollback
+
+Every run happens inside a dead-man switch, in a fixed order that cannot be skipped:
+
+1. The current configuration is saved.
+2. The device's own rollback is armed.
+3. The changes are applied but **not saved on the device**.
+4. The session is dropped and reopened, to prove the access is still there.
+5. Only then are the changes saved and the timer released.
+
+If the fresh session cannot be made, or the run stops with an error, the device goes back to its
+previous configuration **by itself**. When several checks run together and only one fails
+verification, the verified fixes stay and that one is recorded as failed. A change that closes SSH or the management access is
+therefore taken back without anyone having to reach the device.
+
+| Family | Automatic rollback |
+|---|---|
+| Cisco IOS | `configure terminal revert timer` (needs the `archive` feature on the device) |
+| FortiGate | `cfg-save revert` |
+| Linux, Apache, MongoDB | a timer on the host that restores the files; it survives the SSH session ending |
+| Windows, MSSQL, nginx, IIS, ESXi | not yet; the run is **blocked** unless you explicitly acknowledge running without it |
+
+> If `archive` is not configured on a switch or router, IOS cannot roll back on its own and the
+> run stops. Configure `archive` and `path` on the device to enable it.
+
+## Reverted runs
+
+A run that did not go back succeeded; a run that did appears in the list as "Reverted", with the
+reason. Look into every "Reverted" run: it usually means the change touched management access.
+
+> The dead-man switch runs on the device's own operating system. A power failure or a system that
+> does not boot defeats it; for that case only the console, iLO/iDRAC or a virtual-machine
+> snapshot helps.
+
 
 ## Example
 

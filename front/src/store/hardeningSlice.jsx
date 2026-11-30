@@ -421,7 +421,7 @@ export const previewHardenCheck = createAsyncThunk(
  */
 export const executeHardenCheck = createAsyncThunk(
     "hardening/executeCheck",
-    async ({ actionId, checkId, assetId, sessionId, deviceType, credentials, parameters, skipBackup = false, dryRun = false }, { rejectWithValue }) => {
+    async ({ actionId, checkId, assetId, sessionId, deviceType, credentials, parameters, skipBackup = false, dryRun = false, reason = '', revertMinutes = null }, { rejectWithValue }) => {
         try {
             const apiPath = getDeviceApiPath(deviceType);
             const credPayload = buildCredentialsPayload(deviceType, credentials);
@@ -434,6 +434,8 @@ export const executeHardenCheck = createAsyncThunk(
                     ...credPayload,
                     parameters: parameters || {},
                     skip_backup: skipBackup,
+                    reason,
+                    revert_minutes: revertMinutes,
                 };
                 const res = await api.post(endpoint, payload);
                 return res.data;
@@ -446,6 +448,8 @@ export const executeHardenCheck = createAsyncThunk(
                 check_id: checkId,
                 ...credPayload,
                 parameters: parameters || {},
+                reason,
+                revert_minutes: revertMinutes,
                 ...(sessionId != null && { session_id: sessionId }),
                 // Pass the known distro variant so the backend skips live distro
                 // detection (one fewer SSH round-trip). Only meaningful for Linux.
@@ -618,7 +622,8 @@ export const fetchHardenAllPlan = createAsyncThunk(
  */
 export const executeHardenAll = createAsyncThunk(
     "hardening/executeHardenAll",
-    async ({ sessionId, credentials, parameters, resultIds, createBackup = false, dryRun = false }, { rejectWithValue }) => {
+    async ({ sessionId, credentials, parameters, resultIds, createBackup = false, dryRun = false,
+             reason = "", revertMinutes = null }, { rejectWithValue }) => {
         try {
             const res = await api.post("/api/hardening/harden-all/execute", {
                 session_id:    sessionId,
@@ -627,6 +632,8 @@ export const executeHardenAll = createAsyncThunk(
                 result_ids:    resultIds && resultIds.length ? resultIds : null,
                 create_backup: createBackup,
                 dry_run:       dryRun,
+                reason,
+                revert_minutes: revertMinutes,
             });
             return res.data;
         } catch (error) {

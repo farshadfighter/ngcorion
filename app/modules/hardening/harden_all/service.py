@@ -312,6 +312,9 @@ def execute_plan(
         checks=_per_check_payload(selected, request.parameters),
         create_backup=request.create_backup and spec.capabilities.backup,
         dry_run=request.dry_run,
+        reason=request.reason,
+        revert_minutes=request.revert_minutes,
+        allow_without_auto_revert=request.allow_without_auto_revert,
     )
 
     logger.info(
