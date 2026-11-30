@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.models import Asset, AuditResult, AuditSession
 from app.models.audit import CheckStatus, DeviceType
+from app.modules.backup.restore.drivers import Credentials
+from app.modules.hardening_runs import HardeningRunSession
 from app.modules.shared.hardening_record import record_fix_results
 
 from .command_templates import get_all_supported_checks, get_mongodb_hardening_template
@@ -267,6 +269,9 @@ class MongoDBHardeningService:
         sudo_password: Optional[str] = None,
         create_backup: bool = False,
         user_id: Optional[int] = None,
+        reason: str = "",
+        revert_minutes: Optional[int] = None,
+        allow_without_auto_revert: bool = False,
     ) -> Dict[str, Any]:
         """
         Execute hardening for selected checks with user-provided parameters.
@@ -294,25 +299,59 @@ class MongoDBHardeningService:
             ssh_port=ssh_port,
         )
 
-        result = executor.execute_selected(checks, create_backup=create_backup)
+        run = HardeningRunSession(
+            db, family="mongodb",
+            creds=Credentials(host=asset.ip_address, username=ssh_username,
+                              password=ssh_password, sudo_password=sudo_password,
+                              port=ssh_port),
+            device_ip=asset.ip_address, asset_id=asset.id, asset_name=asset.asset_name,
+            user_id=user_id, reason=reason or "Batch hardening", minutes=revert_minutes,
+            allow_without_auto_revert=allow_without_auto_revert,
+        )
+        run.arm()
 
-        if create_backup:
-            backup_content = result.pop("backup_content", None)
-            backup_error = result.pop("backup_error", None)
-            if backup_content:
-                from app.modules.shared.hardening_backup import save_device_backup
-                save_device_backup(
-                    db,
-                    backup=backup_content,
-                    device_ip=asset.ip_address,
-                    device_type="mongodb",
-                    user_id=user_id,
-                    asset_id=asset_id,
-                )
-                result["backup_created"] = True
-            else:
-                result["backup_created"] = False
-                result["backup_error"] = backup_error or "No backup content captured"
+        result = executor.execute_selected(checks, create_backup=True)
+        created_run_id = run.run.id if run.run else None
+
+        backup_content = result.pop("backup_content", None)
+        backup_error = result.pop("backup_error", None)
+        backup_id = None
+        if backup_content:
+            from app.modules.shared.hardening_backup import save_device_backup
+            backup_id = save_device_backup(
+                db,
+                backup=backup_content,
+                device_ip=asset.ip_address,
+                device_type="mongodb",
+                user_id=user_id,
+                asset_id=asset_id,
+            )
+            result["backup_created"] = True
+        else:
+            result["backup_created"] = False
+            result["backup_error"] = backup_error or "No backup content captured"
+
+        if backup_id and run.run is not None:
+            run.run.pre_backup_id = backup_id
+            db.commit()
+
+        # A batch that did not fully apply is reverted as a whole.
+        failed_checks = result.get("failed", 0)
+        final = run.settle(
+            success=failed_checks == 0,
+            error=None if failed_checks == 0 else (
+                f"{failed_checks} of {result.get('total', 0)} checks did not apply"),
+        )
+        if final != "succeeded":
+            for check_result in result.get("results", []):
+                if check_result.get("success"):
+                    check_result["success"] = False
+                    check_result["error"] = check_result.get("error") or (
+                        "Reverted: the host went back to its previous configuration")
+            result["successful"] = 0
+            result["failed"] = len(result.get("results", []))
+        result["run_id"] = created_run_id
+        result["run_status"] = final
 
         record_fix_results(db, session_id=session_id, asset_id=asset_id, user_id=user_id,
                            results=result.get("results", []),

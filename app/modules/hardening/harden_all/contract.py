@@ -116,6 +116,15 @@ class HardenAllRequest(BaseModel):
     )
     create_backup: bool = Field(False, description="Back up the device config first (families with capabilities.backup)")
     dry_run: bool = Field(False, description="Preview commands only (families with capabilities.dry_run)")
+    reason: str = Field("", max_length=500, description="Why this run is happening (recorded with it)")
+    revert_minutes: Optional[int] = Field(
+        None, ge=5, le=120,
+        description="Minutes before the device undoes the change on its own unless confirmed",
+    )
+    allow_without_auto_revert: bool = Field(
+        False,
+        description="Run even though the device cannot roll the change back (explicit acknowledgement)",
+    )
 
 
 class CheckOutcome(BaseModel):

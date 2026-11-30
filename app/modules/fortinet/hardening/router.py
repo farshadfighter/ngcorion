@@ -39,6 +39,7 @@ from app.core.ssh_exceptions import (
     SSHHostKeyError
 )
 from app.models import User
+from app.modules.hardening_runs import GuardUnavailable
 from app.modules.shared.hardening_audit import log_execute_outcome, log_preview_outcome
 from .service import (
     FortiGateHardeningService,
@@ -119,7 +120,22 @@ class FortiGateExecuteRequest(BaseModel):
         description="Required parameters"
     )
     vdom: Optional[str] = Field(None, description="VDOM context (optional)")
-    skip_backup: bool = Field(default=False, description="Skip config backup")
+    skip_backup: bool = Field(
+        default=False,
+        description="Accepted for compatibility; the configuration before the change is always saved"
+    )
+    reason: str = Field(
+        default="", max_length=500,
+        description="Why this fix is being applied (recorded with the run)"
+    )
+    revert_minutes: Optional[int] = Field(
+        default=None, ge=5, le=120,
+        description="Minutes before the device undoes the change on its own unless confirmed"
+    )
+    allow_without_auto_revert: bool = Field(
+        default=False,
+        description="Run even though the device cannot roll the change back (explicit acknowledgement)"
+    )
 
     class Config:
         json_schema_extra = {
@@ -744,6 +760,9 @@ async def execute_fortinet_hardening(
             vdom=request.vdom,
             skip_backup=request.skip_backup,
             ssh_port=request.ssh_port,
+            reason=request.reason,
+            revert_minutes=request.revert_minutes,
+            allow_without_auto_revert=request.allow_without_auto_revert,
         )
         verification_passed = result.get("verification_passed") if isinstance(result, dict) else None
         succeeded = (
@@ -760,6 +779,14 @@ async def execute_fortinet_hardening(
         )
         return result
 
+    except GuardUnavailable as e:
+        # Nothing was changed: this device cannot undo the fix and running
+        # without that was not confirmed.
+        _fail(e)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"message": str(e), "code": "no_rollback"}
+        )
     except (FortiGateCheckAlreadyPassingError, FortiGateNotAutoFixableError) as e:
         _fail(e)
         raise HTTPException(

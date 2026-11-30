@@ -1641,7 +1641,10 @@ class HardeningService:
         ssh_password: str,
         ssh_secret: Optional[str] = None,
         skip_backup: bool = False,
-        ssh_port: int = 22
+        ssh_port: int = 22,
+        reason: str = "",
+        revert_minutes: Optional[int] = None,
+        allow_without_auto_revert: bool = False,
     ) -> Dict[str, Any]:
         """
         Execute hardening for selected checks with user-provided parameters.
@@ -1700,6 +1703,17 @@ class HardeningService:
         action_ids = []
         execution_results = []
 
+        # One guard for the whole batch: every check below is applied in the
+        # same revert session, and the batch is kept or undone as one.
+        run = HardeningRunSession(
+            db, family="cisco",
+            creds=Credentials(host=device_ip, username=ssh_username, password=ssh_password,
+                              secret=ssh_secret, port=ssh_port),
+            device_ip=device_ip, asset_id=session.asset_id, user_id=user_id,
+            reason=reason or f"Batch hardening ({len(check_ids)} checks)",
+            minutes=revert_minutes, allow_without_auto_revert=allow_without_auto_revert,
+        )
+
         with CiscoHardeningExecutor(
             ip=device_ip,
             username=ssh_username,
@@ -1730,6 +1744,12 @@ class HardeningService:
                     db.commit()
                 except Exception as _be:
                     logger.warning(f"Failed to save DeviceBackup row: {_be}")
+
+            # Every check in this path applies a template, and every template is
+            # a configuration change, so the batch always needs the guard.
+            run.arm(executor, pre_backup_text=backup)
+            session_run_id = run.run.id if run.run else None
+            db.commit()
 
             for result in results:
                 check_number = result.check_number
@@ -1799,7 +1819,8 @@ class HardeningService:
                         commands_json=json.dumps(redact_commands(final_commands, merged_params)),
                         requires_config_mode=parsed.requires_config_mode,
                         credentials_provided=True,
-                        backup_config=backup if not skip_backup else None,
+                        backup_config=backup,
+                        run_id=session_run_id,
                         executed_at=datetime.now(timezone.utc)
                     )
                     db.add(action)
@@ -1866,9 +1887,24 @@ class HardeningService:
                         "error": str(e)
                     })
 
-            # Save config after all fixes
-            if fixed_count > 0:
+            # Save config after all fixes, unless IOS's revert timer is holding
+            # them: saving then would make them outlive the timer. The guard
+            # saves once a fresh connection has proved the access survived.
+            if fixed_count > 0 and run.run.guard != GUARD_ARMED:
                 executor.save_config()
+
+        # Keep the batch or undo it as a whole.
+        final = run.settle(
+            success=failed_count == 0,
+            error=None if failed_count == 0 else f"{failed_count} of {len(check_ids)} checks failed",
+        )
+        if final != "succeeded":
+            for entry in execution_results:
+                if entry.get("status") == "success":
+                    entry["status"] = "failed"
+                    entry["error"] = "Reverted: the device went back to its previous configuration"
+            failed_count += fixed_count
+            fixed_count = 0
 
         logger.info(
             f"Batch execute complete: {fixed_count} fixed, "
@@ -1882,5 +1918,7 @@ class HardeningService:
             "failed_count": failed_count,
             "skipped_count": skipped_count,
             "actions": action_ids,
-            "results": execution_results
+            "results": execution_results,
+            "run_id": session_run_id,
+            "run_status": final,
         }
