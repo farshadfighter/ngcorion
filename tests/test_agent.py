@@ -6,6 +6,7 @@ the agent would use, and the database half against a migrated PostgreSQL (each
 test in a transaction that is rolled back, as test_noc.py does).
 """
 
+import asyncio
 import sys
 import time
 from pathlib import Path
@@ -346,14 +347,61 @@ def test_a_report_records_when_the_agent_was_last_seen(db, user):
 # The HTTP side: the signed dependency reads the raw body and the headers
 # ======================================================================
 
-def test_the_signed_endpoint_needs_the_three_headers(monkeypatch):
-    """Without them the request is refused before any work; with them the exact
-    path and body the agent signed reach the verifier."""
+def asgi_request(app, method: str, path: str, body: bytes = b"", headers=()):
+    """Send one request straight through the ASGI app.
+
+    The same minimal driver test_security_headers.py uses: starlette's
+    TestClient wants httpx, which is not a dependency of this project.
+    """
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": method,
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "scheme": "http",
+        "server": ("testserver", 80),
+        "client": ("1.2.3.4", 1234),
+        "headers": [(k.lower().encode(), v.encode()) for k, v in headers],
+    }
+    captured = {"body": b""}
+    sent = {"done": False}
+
+    async def receive():
+        if sent["done"]:
+            return {"type": "http.disconnect"}
+        sent["done"] = True
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            captured["status"] = message["status"]
+        elif message["type"] == "http.response.body":
+            captured["body"] += message.get("body", b"")
+
+    asyncio.run(app(scope, receive, send))
+    return captured["status"], captured["body"]
+
+
+def _agent_app(monkeypatch, agent_service_cls):
+    """A tiny app with only the agent router, over a stub database."""
     from fastapi import FastAPI
-    from fastapi.testclient import TestClient
 
     from app.core.database import get_db
     from app.modules.agent import router as agent_router
+
+    app = FastAPI()
+    app.include_router(agent_router.router)
+    app.dependency_overrides[get_db] = lambda: None
+    return app
+
+
+def test_the_signed_endpoint_needs_the_three_headers(monkeypatch):
+    """Without them the request is refused before any work; with them the exact
+    path and the raw body the agent signed reach the verifier."""
     from app.modules.agent.service import AgentService
 
     class Dummy:
@@ -373,37 +421,26 @@ def test_the_signed_endpoint_needs_the_three_headers(monkeypatch):
                         staticmethod(lambda db, agent, report: {"asset_id": None, "linked": False,
                                                                 "ports": len(report.get("ports") or [])}))
 
-    app = FastAPI()
-    app.include_router(agent_router.router)
-    app.dependency_overrides[get_db] = lambda: None
-    client = TestClient(app)
+    app = _agent_app(monkeypatch, AgentService)
 
-    assert client.post("/api/agent/report", json={"ports": []}).status_code == 401
+    status, _body = asgi_request(app, "POST", "/api/agent/report", b'{"ports": []}',
+                                 headers=[("Content-Type", "application/json")])
+    assert status == 401
 
     body = b'{"ports":[{"port":22}]}'
-    res = client.post("/api/agent/report", content=body, headers={
-        "X-Agent-Id": "uid-1", "X-Agent-Timestamp": "123", "X-Agent-Signature": "sig",
-        "Content-Type": "application/json"})
-    assert res.status_code == 200
-    assert res.json()["ports"] == 1
+    status, response = asgi_request(app, "POST", "/api/agent/report", body, headers=[
+        ("X-Agent-Id", "uid-1"), ("X-Agent-Timestamp", "123"), ("X-Agent-Signature", "sig"),
+        ("Content-Type", "application/json")])
+    assert status == 200
+    assert b'"ports":1' in response
     # The path and the exact bytes the agent signed - not the parsed JSON.
     assert seen["path"] == "/api/agent/report"
     assert seen["body"] == body
 
 
-def test_a_report_bigger_than_any_report_is_refused(monkeypatch):
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
-    from app.core.database import get_db
-    from app.modules.agent import router as agent_router
-
-    app = FastAPI()
-    app.include_router(agent_router.router)
-    app.dependency_overrides[get_db] = lambda: None
-    client = TestClient(app)
-
-    res = client.post("/api/agent/report", content=b"x" * (300 * 1024), headers={
-        "X-Agent-Id": "uid-1", "X-Agent-Timestamp": "123", "X-Agent-Signature": "sig",
-        "Content-Type": "application/json"})
-    assert res.status_code == 413
+def test_a_report_bigger_than_any_report_is_refused():
+    app = _agent_app(None, None)
+    status, _body = asgi_request(app, "POST", "/api/agent/report", b"x" * (300 * 1024), headers=[
+        ("X-Agent-Id", "uid-1"), ("X-Agent-Timestamp", "123"), ("X-Agent-Signature", "sig"),
+        ("Content-Type", "application/json")])
+    assert status == 413
