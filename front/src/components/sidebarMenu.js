@@ -80,7 +80,9 @@ export const MENU_GROUPS = [
             { key: "noc-hosts", label: t("Hosts"), path: "/noc/hosts", perm: "noc" },
             { key: "noc-unknown", label: t("Unknown devices"), path: "/noc/unknown-devices", perm: "noc" },
             { key: "noc-syslog", label: t("Syslog"), path: "/noc/syslog", perm: "noc" },
-            { key: "topology", label: t("Topology"), path: "/topology", perm: "topology" },
+            // The address register is the other half of the network picture: a second page of
+            // this entry (see PATHS), so the group keeps its seven entries.
+            { key: "topology", keys: ["ipam"], label: t("Topology"), path: "/topology", perm: "topology" },
             { key: "design-suggestion", label: t("Suggested Design"), path: "/design-suggestion",
               perm: "design_configuration" },
             { key: "architecture-validation", label: t("Architecture Validation"), path: "/architecture-validation",
@@ -166,6 +168,7 @@ const PATHS = [
     ["/backup/runs", "backup-runs"],
     ["/backup", "backup"],
     ["/topology", "topology"],
+    ["/ipam", "ipam"],
     ["/design-suggestion", "design-suggestion"],
     ["/architecture-validation", "architecture-validation"],
     ["/design-configuration", "design-configuration"],

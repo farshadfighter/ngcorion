@@ -133,6 +133,9 @@ from app.models.vmware import VmwareConnection, VmwarePendingVm, VmwareVmLink
 
 # Import inventory-agent models (depend on Asset and User)
 from app.models.agent import Agent, AgentEnrollmentToken, AgentSettings
+
+# Import IPAM models (depend on Asset and AssetLocation)
+from app.models.ipam import IpReservation, IpSubnet
 from app.models.topology_log import (
     TopologyLog,
     log_topology_link_created,
@@ -339,6 +342,9 @@ __all__ = [
     "Agent",
     "AgentEnrollmentToken",
     "AgentSettings",
+    # IPAM
+    "IpSubnet",
+    "IpReservation",
 ]
 
 # Remediation tracking and risk acceptance (see app/models/remediation.py)

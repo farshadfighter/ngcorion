@@ -24,6 +24,7 @@ import cveReducer from "./cveSlice.jsx";
 import nocReducer from "./nocSlice.jsx";
 import vmwareReducer from "./vmwareSlice.jsx";
 import agentReducer from "./agentSlice.jsx";
+import ipamReducer from "./ipamSlice.jsx";
 
 
 export const store = configureStore({
@@ -50,5 +51,6 @@ export const store = configureStore({
         noc: nocReducer,
         vmware: vmwareReducer,
         agent: agentReducer,
+        ipam: ipamReducer,
     },
 });

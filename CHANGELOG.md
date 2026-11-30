@@ -35,6 +35,17 @@
   built by CI; `docs/AGENT_PROTOCOL.md` is the wire contract. Page: Assets › Auto
   Discovery › Agent.
 
+- **IP address register.** Add the ranges you have - as many as you have, nested
+  if your site is - and the page shows, for each, how much of it is spoken for
+  by assets, by reservations (a gateway, a printer) and by the DHCP pool, and
+  how much nothing accounts for. Each address is attributed to the most
+  specific network that contains it. Three things that no other page shows are
+  worked out from what the product already knows: **one address on two assets**,
+  **an address no network covers**, and **two networks that overlap**. It is a
+  record, not an allocator: NGCorion never hands out an address, and the page
+  says "not in the inventory" rather than "free", because a DHCP lease is not
+  visible to it. Page: Topology › IP address register.
+
 ### Fixed (from testing 2.5.1)
 
 - NOC hosts kept dropping to unreachable and only "Poll Now" brought them back. A

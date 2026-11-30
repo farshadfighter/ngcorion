@@ -52,6 +52,7 @@ const CveDatabase = lazy(() => import("./components/CVE/CveDatabase").then((m) =
 const NocDashboard = lazy(() => import("./components/NOC/NocDashboard").then((m) => ({ default: m.NocDashboard })));
 const VmwarePage = lazy(() => import("./components/VMware/VmwarePage").then((m) => ({ default: m.VmwarePage })));
 const AgentPage = lazy(() => import("./components/Agent/AgentPage").then((m) => ({ default: m.AgentPage })));
+const IpamPage = lazy(() => import("./components/Ipam/IpamPage").then((m) => ({ default: m.IpamPage })));
 const AssetDetailPage = lazy(() => import("./components/AssetList/AssetDetailPage").then((m) => ({ default: m.AssetDetailPage })));
 const SyslogPage = lazy(() => import("./components/NOC/SyslogPage").then((m) => ({ default: m.SyslogPage })));
 const UnknownDevicesPage = lazy(() => import("./components/NOC/UnknownDevicesPage").then((m) => ({ default: m.UnknownDevicesPage })));
@@ -392,6 +393,13 @@ function AppContent() {
                         <Route path="/agent" element={
                             <RequirePermission module="agent" name={t("Agent")}>
                                 <AgentPage />
+                            </RequirePermission>
+                        } />
+
+                        {/* The address register */}
+                        <Route path="/ipam" element={
+                            <RequirePermission module="ipam" name={t("IP address register")}>
+                                <IpamPage />
                             </RequirePermission>
                         } />
 

@@ -67,6 +67,9 @@ class ModuleEnum(str, enum.Enum):
     # Inventory agent
     AGENT = "agent"
 
+    # The address register (IPAM)
+    IPAM = "ipam"
+
     # Remediation tracking and risk acceptance
     REMEDIATION = "remediation"
 
