@@ -104,8 +104,8 @@ def test_each_family_gets_a_guard_that_can_do_the_work():
 
 
 def test_a_family_without_a_rollback_says_so_instead_of_pretending():
-    """Windows, ESXi and the rest have no guard yet. They must not be allowed to look protected."""
-    guard = guards.make_guard("windows", Credentials(host="10.0.0.1", username="u", password="p"))
+    """ESXi, MSSQL and the rest have no guard yet. They must not be allowed to look protected."""
+    guard = guards.make_guard("esxi", Credentials(host="10.0.0.1", username="u", password="p"))
     assert type(guard) is BaseGuard
     available, reason = guard.available()
     assert not available and "rollback" in reason
@@ -350,3 +350,45 @@ def test_one_failed_check_does_not_undo_the_ones_that_verified(fast_probe):
     run.arm(executor=object())
     assert run.settle(success=True) == "succeeded"
     assert guard.confirmed and not guard.reverted
+
+
+# ======================================================================
+# Phase 2: Windows, nginx, and the family that has no rollback yet
+# ======================================================================
+
+def test_windows_gets_a_guard_that_can_restore_the_policy():
+    creds = Credentials(host="10.0.0.9", username="admin", password="p")
+    guard = guards.make_guard("windows", creds, 3)
+    assert isinstance(guard, guards.WindowsGuard)
+    available, method = guard.available()
+    assert available and "host" in method
+    # The export is a real file on the host: only that can be fed back to secedit.
+    script = guard._revert_script(10)
+    assert "secedit /configure" in script
+    assert "Start-Sleep -Seconds 600" in script
+    # Unless the run confirms, the process puts the policy back.
+    assert "'keep'" in script
+
+
+def test_nginx_is_guarded_as_a_file_family_and_iis_is_not_given_a_guard():
+    creds = Credentials(host="10.0.0.9", username="u", password="p")
+    nginx = guards.make_guard("nginx", creds)
+    assert isinstance(nginx, guards.FileGuard) and nginx.family == "nginx"
+
+    # IIS changes appcmd settings and the registry, which the policy snapshot does not
+    # cover; it must not be handed a guard that cannot undo anything.
+    iis = guards.make_guard("iis", creds)
+    assert type(iis) is BaseGuard
+
+
+def test_nginx_configuration_is_snapshotted_and_validated_before_reload():
+    from app.modules.backup.restore import file_bundle
+
+    paths = file_bundle.family_paths("nginx")
+    assert "/etc/nginx/nginx.conf" in paths
+    assert any("conf.d" in p for p in paths)
+
+    snapshot = file_bundle.snapshot_paths_command(paths, "/var/tmp/g")
+    assert "/etc/nginx/nginx.conf" in snapshot
+    # A broken config must be caught before the reload, not after.
+    assert file_bundle.commands_for_paths(paths, "nginx", "validate") == ["nginx -t 2>&1"]

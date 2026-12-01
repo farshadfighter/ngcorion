@@ -29,6 +29,7 @@ from app.core.asset_entitlement import require_licensed_asset
 from app.core.dependencies import assert_session_access, owner_scope, require_permission
 from app.core.hardening_param_security import ParameterSecurityError
 from app.models import Asset, AuditSession, User, log_action
+from app.modules.hardening_runs import GuardUnavailable
 from app.modules.shared.hardening_audit import log_session_execute_outcome
 
 from .audit_service import BenchmarkAuditService
@@ -222,6 +223,11 @@ def build_hardening_router(spec: ModuleSpec) -> APIRouter:
         session_id=(Optional[int], Field(None, description="Audit session whose result is updated on success")),
         check_id=(str, Field(..., max_length=100)),
         parameters=(Dict[str, str], Field(default_factory=dict)),
+        reason=(str, Field("", max_length=500, description="Why this fix is being applied (recorded with the run)")),
+        revert_minutes=(Optional[int], Field(None, ge=5, le=120,
+                                             description="Minutes before the host undoes the change on its own")),
+        allow_without_auto_revert=(bool, Field(False,
+                                               description="Run even though the host cannot roll the change back")),
         **copy.deepcopy(connector.request_fields),
     )
 
@@ -293,7 +299,13 @@ def build_hardening_router(spec: ModuleSpec) -> APIRouter:
                                         success_count=success, failed_count=failed, error=error)
         try:
             result = service.execute_single(db, body.asset_id, _credentials(body, spec), body.check_id,
-                                            body.parameters, session_id=body.session_id, user_id=user_id)
+                                            body.parameters, session_id=body.session_id, user_id=user_id,
+                                            reason=body.reason, revert_minutes=body.revert_minutes,
+                                            allow_without_auto_revert=body.allow_without_auto_revert)
+        except GuardUnavailable as exc:
+            _log(0, 1, str(exc))
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                detail={"message": str(exc), "code": "no_rollback"})
         except ValueError as exc:
             _log(0, 1, str(exc))
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))

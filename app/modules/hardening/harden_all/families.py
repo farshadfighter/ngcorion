@@ -348,6 +348,9 @@ def _build_registry() -> Dict[str, FamilySpec]:
             transport=ctx.cred("transport", "ntlm"),
             create_backup=ctx.create_backup,
             user_id=ctx.user_id,
+            reason=ctx.reason,
+            revert_minutes=ctx.revert_minutes,
+            allow_without_auto_revert=ctx.allow_without_auto_revert,
         )
 
     return {
@@ -473,7 +476,9 @@ def _benchmark_family(module) -> FamilySpec:
         creds = {k: v for k, v in creds.items() if v is not None}
         return service.batch_execute_selected(
             db=ctx.db, session_id=ctx.session.id, asset_id=ctx.asset.id, credentials=creds,
-            checks=ctx.checks, create_backup=ctx.create_backup, user_id=ctx.user_id)
+            checks=ctx.checks, create_backup=ctx.create_backup, user_id=ctx.user_id,
+            reason=ctx.reason, revert_minutes=ctx.revert_minutes,
+            allow_without_auto_revert=ctx.allow_without_auto_revert)
 
     return FamilySpec(
         key=module.key,

@@ -50,7 +50,10 @@ therefore taken back without anyone having to reach the device.
 | Cisco IOS | `configure terminal revert timer` (needs the `archive` feature on the device) |
 | FortiGate | `cfg-save revert` |
 | Linux, Apache, MongoDB | a timer on the host that restores the files; it survives the SSH session ending |
-| Windows, MSSQL, nginx, IIS, ESXi | not yet; the run is **blocked** unless you explicitly acknowledge running without it |
+| Windows Server | the `secedit` file is kept on the host and a detached process restores the security policy after the window |
+| nginx | the same host timer, over `/etc/nginx`; checked with `nginx -t` before the reload |
+| IIS | **no** — its changes are `appcmd` and registry settings, which the policy snapshot does not cover; the run is blocked unless you explicitly acknowledge running without a rollback |
+| MSSQL, ESXi and the other benchmark families | not yet; same rule: blocked unless explicitly acknowledged |
 
 > If `archive` is not configured on a switch or router, IOS cannot roll back on its own and the
 > run stops. Configure `archive` and `path` on the device to enable it.

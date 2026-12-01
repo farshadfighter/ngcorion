@@ -18,6 +18,8 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models import Asset, AuditResult, AuditSession
 from app.models.audit import CheckStatus, DeviceType
+from app.modules.backup.restore.drivers import Credentials
+from app.modules.hardening_runs import HardeningRunSession
 from app.modules.windows.winrm_endpoint import DEFAULT_WINRM_PORT
 from app.modules.windows.audit.rules import (
     DEFAULT_SEVERITY_WEIGHT,
@@ -287,6 +289,9 @@ class WindowsHardeningService:
         verify_ssl: Optional[bool] = None,
         create_backup: bool = False,
         user_id: Optional[int] = None,
+        reason: str = "",
+        revert_minutes: Optional[int] = None,
+        allow_without_auto_revert: bool = False,
     ) -> Dict[str, Any]:
         """Execute hardening for selected checks with user-provided parameters.
 
@@ -325,25 +330,42 @@ class WindowsHardeningService:
             ),
         )
 
-        result = executor.execute_selected(checks, create_backup=create_backup)
+        # The policy is exported to the host and a process there puts it back
+        # unless this run confirms; the text snapshot below is for reading, the
+        # export is what can actually be restored.
+        run = HardeningRunSession(
+            db, family="windows",
+            creds=Credentials(host=asset.ip_address, username=windows_username,
+                              password=windows_password, port=winrm_port),
+            device_ip=asset.ip_address, asset_id=asset.id, asset_name=asset.asset_name,
+            user_id=user_id, reason=reason or "Batch hardening", minutes=revert_minutes,
+            allow_without_auto_revert=allow_without_auto_revert,
+        )
+        run.arm()
+        created_run_id = run.run.id if run.run else None
 
-        if create_backup:
-            backup_content = result.pop("backup_content", None)
-            backup_error = result.pop("backup_error", None)
-            if backup_content:
-                from app.modules.shared.hardening_backup import save_device_backup
-                save_device_backup(
-                    db,
-                    backup=backup_content,
-                    device_ip=asset.ip_address,
-                    device_type="windows",
-                    user_id=user_id,
-                    asset_id=asset_id,
-                )
-                result["backup_created"] = True
-            else:
-                result["backup_created"] = False
-                result["backup_error"] = backup_error or "No backup content captured"
+        result = executor.execute_selected(checks, create_backup=True)
+        final = run.settle(success=True)
+        result["run_id"] = created_run_id
+        result["run_status"] = final
+
+        # The text snapshot for the Backups page; always taken now.
+        backup_content = result.pop("backup_content", None)
+        backup_error = result.pop("backup_error", None)
+        if backup_content:
+            from app.modules.shared.hardening_backup import save_device_backup
+            save_device_backup(
+                db,
+                backup=backup_content,
+                device_ip=asset.ip_address,
+                device_type="windows",
+                user_id=user_id,
+                asset_id=asset_id,
+            )
+            result["backup_created"] = True
+        else:
+            result["backup_created"] = False
+            result["backup_error"] = backup_error or "No backup content captured"
 
         record_fix_results(db, session_id=session_id, asset_id=asset_id, user_id=user_id,
                            results=result.get("results", []),
@@ -388,6 +410,9 @@ class WindowsHardeningService:
         verify_ssl: Optional[bool] = None,
         session_id: Optional[int] = None,
         user_id: Optional[int] = None,
+        reason: str = "",
+        revert_minutes: Optional[int] = None,
+        allow_without_auto_revert: bool = False,
     ) -> Dict[str, Any]:
         """Execute hardening for a single check with given parameters."""
         asset = db.query(Asset).filter(Asset.id == asset_id).first()
@@ -409,7 +434,29 @@ class WindowsHardeningService:
             ),
         )
 
+        run = HardeningRunSession(
+            db, family="windows",
+            creds=Credentials(host=asset.ip_address, username=windows_username,
+                              password=windows_password, port=winrm_port),
+            device_ip=asset.ip_address, asset_id=asset.id, asset_name=asset.asset_name,
+            user_id=user_id, reason=reason or f"Fix {check_id}", minutes=revert_minutes,
+            allow_without_auto_revert=allow_without_auto_revert,
+        )
+        run.arm()
+        created_run_id = run.run.id if run.run else None
+
         result = executor.execute_single(check_id, parameters)
+        final = run.settle(
+            success=bool(result.get("success")),
+            error=None if result.get("success") else (result.get("error") or "The fix did not apply"),
+        )
+        if final != "succeeded":
+            result["success"] = False
+            result["error"] = result.get("error") or (
+                "Reverted: the host went back to its previous security policy")
+        result["run_id"] = created_run_id
+        result["run_status"] = final
+
         record_fix_results(db, session_id=session_id, asset_id=asset_id, user_id=user_id,
                            results=[result], parameters={check_id: parameters})
 

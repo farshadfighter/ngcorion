@@ -46,7 +46,25 @@ FAMILY_SERVICES = {
         "validate": [],
         "reload": [("mongod", "*", "systemctl restart mongod && sleep 3 && systemctl is-active mongod")],
     },
+    "nginx": {
+        # The whole test is the validation: a broken file is caught before the reload,
+        # which is what keeps a bad config from taking the site down.
+        "validate": [("nginx", "*", "nginx -t 2>&1")],
+        "reload": [("nginx", "*", "systemctl reload nginx 2>/dev/null || nginx -s reload")],
+    },
 }
+
+# What an nginx server's configuration is made of. Globs, so a site added after this
+# release is covered without a code change.
+NGINX_BACKUP_PATHS = [
+    "/etc/nginx/nginx.conf",
+    "/etc/nginx/mime.types",
+    "/etc/nginx/conf.d/*.conf",
+    "/etc/nginx/sites-available/*",
+    "/etc/nginx/sites-enabled/*",
+    "/etc/nginx/snippets/*.conf",
+    "/etc/nginx/dhparam.pem",
+]
 
 
 def family_paths(family: str) -> List[str]:
@@ -62,6 +80,8 @@ def family_paths(family: str) -> List[str]:
     if family == "mongodb":
         from app.modules.mongodb.hardening.ssh_executor import MONGODB_BACKUP_PATHS
         return MONGODB_BACKUP_PATHS
+    if family == "nginx":
+        return NGINX_BACKUP_PATHS
     raise ValueError(f"Not a file-bundle family: {family}")
 
 
