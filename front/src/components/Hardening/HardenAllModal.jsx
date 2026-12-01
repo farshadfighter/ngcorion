@@ -36,6 +36,7 @@ const HardenAllModal = ({ sessionId, onClose, onSuccess }) => {
     // how long the device keeps the change reversible.
     const [reason, setReason] = useState('');
     const [revertMinutes, setRevertMinutes] = useState(10);
+    const [noRollbackAck, setNoRollbackAck] = useState(false);
     const [dryRun, setDryRun] = useState(false);
 
     // Only the operator's own edits live in state; everything else is derived from
@@ -144,6 +145,7 @@ const HardenAllModal = ({ sessionId, onClose, onSuccess }) => {
                 dryRun: dryRun && plan.capabilities.dry_run,
                 reason: reason.trim(),
                 revertMinutes,
+                allowWithoutAutoRevert: noRollbackAck,
             })).unwrap();
         } catch {
             // The error banner renders from hardenAllError; go back to credentials
@@ -336,6 +338,16 @@ const HardenAllModal = ({ sessionId, onClose, onSuccess }) => {
                         </span>
                     </label>
                 </div>
+            )}
+            {plan.capabilities.rollback === false && (
+                <label className="ha-toggle" style={{ color: '#b45309' }}>
+                    <input type="checkbox" checked={noRollbackAck}
+                           onChange={(e) => setNoRollbackAck(e.target.checked)} />
+                    <span>
+                        <strong>{t("This family has no automatic rollback.")}</strong>{" "}
+                        {t("If the change takes the access away, nothing restores it on its own. I understand and want to run it.")}
+                    </span>
+                </label>
             )}
             {plan.capabilities.dry_run && (
                 <label className="ha-toggle is-dry">

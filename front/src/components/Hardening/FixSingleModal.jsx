@@ -10,8 +10,10 @@ import {
     discoverFortinetVdoms,
     clearPreviewData,
     clearMessages,
-    markCheckHardened
+    markCheckHardened,
+    getDeviceApiPath,
 } from '../../store/hardeningSlice';
+import api from '../../config/api.js';
 import CredentialsForm from './CredentialsForm';
 import RunOptions, { DEFAULT_REVERT_MINUTES } from './RunOptions';
 import { vdomBadgeLabel, scopeWrapper } from './vdomScope';
@@ -46,6 +48,10 @@ const FixSingleModal = ({ check, assetId, sessionId, deviceType, onClose, onSucc
     const [vdomEnabled, setVdomEnabled] = useState(false);
     const [reason, setReason] = useState('');
     const [revertMinutes, setRevertMinutes] = useState(DEFAULT_REVERT_MINUTES);
+    // Whether this family can undo a change. The server knows; until it answers,
+    // assume it can (every family this product guards answers true).
+    const [familyRollback, setFamilyRollback] = useState(true);
+    const [noRollbackAck, setNoRollbackAck] = useState(false);
     const [dryRun, setDryRun] = useState(false); // Linux only: preview commands without executing
     const [formError, setFormError] = useState(null);
     const [executionResult, setExecutionResult] = useState(null);
@@ -54,6 +60,20 @@ const FixSingleModal = ({ check, assetId, sessionId, deviceType, onClose, onSucc
     const missingAction = isCiscoOrFortinet(deviceType) && !previewData?.action_id;
 
     // Fetch preview on mount for all device types
+    useEffect(() => {
+        let alive = true;
+        // Ask the family what it can undo; a family with no such endpoint (the
+        // ones this product always guards) simply keeps the default.
+        api.get(`/api/hardening/${getDeviceApiPath(deviceType)}/supported-checks`)
+            .then((res) => {
+                if (!alive) return;
+                const value = res.data?.rollback;
+                if (typeof value === "boolean") setFamilyRollback(value);
+            })
+            .catch(() => { /* a 404 means "not a benchmark module": guarded */ });
+        return () => { alive = false; };
+    }, [deviceType]);
+
     useEffect(() => {
         if (check?.id && deviceType) {
             dispatch(previewHardenCheck({
@@ -161,6 +181,7 @@ const FixSingleModal = ({ check, assetId, sessionId, deviceType, onClose, onSucc
                 skipBackup: false,
                 reason,
                 revertMinutes,
+                allowWithoutAutoRevert: noRollbackAck,
                 dryRun,
             })).unwrap();
 
@@ -350,7 +371,9 @@ const FixSingleModal = ({ check, assetId, sessionId, deviceType, onClose, onSucc
             {/* Every family that can undo a change asks for the reason and the window;
                 the families that cannot are refused by the server unless acknowledged. */}
             <RunOptions reason={reason} onReason={setReason}
-                        minutes={revertMinutes} onMinutes={setRevertMinutes} />
+                        minutes={revertMinutes} onMinutes={setRevertMinutes}
+                        needsAcknowledgement={!familyRollback}
+                        acknowledged={noRollbackAck} onAcknowledged={setNoRollbackAck} />
             {isLinux(deviceType) && (
                 <label style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '14px', padding: '12px 16px', background: '#f5f3ff', border: '1px solid #c4b5fd', borderRadius: '10px', cursor: 'pointer', fontSize: '14px', color: '#4c1d95' }}>
                     <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} />

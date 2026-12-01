@@ -279,7 +279,8 @@ def test_audit_then_fix(ctx, fw):
     out = BenchmarkHardeningService(SPEC).batch_execute_selected(db, session.id, asset.id, dict(c), [
         {"check_id": "SOPHOS-1.5", "parameters": {}}, {"check_id": "SOPHOS-1.1", "parameters": {"CONFIRM": "yes"}},
         {"check_id": "SOPHOS-1.7", "parameters": {"MIN_PASSWORD_LENGTH": "14"}},
-        {"check_id": "SOPHOS-1.9", "parameters": {}}])
+        {"check_id": "SOPHOS-1.9", "parameters": {}}],
+        allow_without_auto_revert=True)
     assert out["successful"] == 3 and out["failed"] == 1
     rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
     assert rows["SOPHOS-1.5"] == rows["SOPHOS-1.1"] == rows["SOPHOS-1.7"] == CheckStatus.PASS

@@ -648,6 +648,9 @@ class FortiGateHardeningService:
         vdom: Optional[str] = None,
         skip_backup: bool = True,
         ssh_port: int = 22,
+        reason: str = "",
+        revert_minutes: Optional[int] = None,
+        allow_without_auto_revert: bool = False,
     ) -> Dict[str, Any]:
         """
         Execute a MANUAL check's remediation on the device.
@@ -725,6 +728,19 @@ class FortiGateHardeningService:
         db.commit()
         db.refresh(action)
 
+        # A manual fix changes the device like any other, so it runs inside the
+        # same rollback: armed before the change, kept only after a fresh
+        # connection proves the access survived.
+        run = HardeningRunSession(
+            db, family="fortinet",
+            creds=Credentials(host=device_ip, username=ssh_username,
+                              password=ssh_password, port=ssh_port),
+            device_ip=device_ip, asset_id=asset.id if asset else None,
+            asset_name=asset.asset_name if asset else None, user_id=user_id,
+            reason=reason or f"Manual fix {result.check_number}", minutes=revert_minutes,
+            allow_without_auto_revert=allow_without_auto_revert,
+        )
+
         try:
             with FortiGateHardeningExecutor(
                 ip=device_ip,
@@ -748,6 +764,17 @@ class FortiGateHardeningService:
                     )
                 else:
                     logger.info("FG backup: skip_backup=True for manual action %s — NO backup taken", action.id)
+
+                if asset is not None:
+                    run.arm(executor, pre_backup_text=backup)
+                    action.run_id = run.run.id if run.run else None
+                    db.commit()
+                else:
+                    # No inventory asset means no run row: the guard has nowhere to
+                    # record itself. Said plainly rather than silently skipped.
+                    logger.warning(
+                        "FG manual fix %s has no inventory asset; running without a recorded "
+                        "rollback", result.check_number)
 
                 # Run every block in this one SSH session, tracking per-target
                 # success/failure (multi-policy selections keep going after one
@@ -822,20 +849,41 @@ class FortiGateHardeningService:
                 action.completed_at = datetime.now(timezone.utc)
                 db.commit()
 
-                return {
-                    "success": overall_success,
-                    "output": clean_output,
-                    "errors": all_errors,
-                    "commands_executed": redacted_cmds,
-                    "backup_created": backup is not None,
-                    "check_number": result.check_number,
-                    "check_title": result.check_title,
-                    "per_target": per_target,
-                    "scope": control.scope,
-                    "target_vdom": display_vdom,
-                }
+            # The session is closed: keep the fix or undo it, on a fresh connection.
+            final = "succeeded"
+            if asset is not None:
+                final = run.settle(
+                    success=overall_success,
+                    error=None if overall_success else ("; ".join(all_errors) or "The fix failed"),
+                )
+                if final != "succeeded":
+                    overall_success = False
+                    action.status = "failed"
+                    action.error_message = ("Reverted: the device went back to its previous "
+                                            "configuration")
+                    db.commit()
+
+            return {
+                "success": overall_success,
+                "output": clean_output,
+                "errors": all_errors,
+                "commands_executed": redacted_cmds,
+                "backup_created": backup is not None,
+                "check_number": result.check_number,
+                "check_title": result.check_title,
+                "per_target": per_target,
+                "scope": control.scope,
+                "target_vdom": display_vdom,
+                "run_id": run.run.id if run.run else None,
+                "run_status": final,
+            }
 
         except Exception as e:
+            try:
+                if run.run is not None and run.run.guard == GUARD_ARMED:
+                    run.settle(success=False, error=f"{type(e).__name__}: {e}")
+            except Exception:  # noqa: BLE001 - the original error is the one worth raising
+                logger.exception("Could not revert the armed manual fix for %s", result.check_number)
             action.status = "failed"
             action.error_message = f"{type(e).__name__}: {str(e)}"
             action.completed_at = datetime.now(timezone.utc)

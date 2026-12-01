@@ -390,7 +390,8 @@ def test_audit_then_fix(ctx):
     assert session.passed_checks == 28 and session.failed_checks == 35
     out = BenchmarkHardeningService(SPEC).batch_execute_selected(db, session.id, asset.id, dict(CREDS), [
         {"check_id": "ESXI-5.6", "parameters": {}}, {"check_id": "ESXI-2.1", "parameters": {"NTP_SERVERS": "10.10.0.5"}},
-        {"check_id": "ESXI-7.1", "parameters": {"CONFIRM": "yes"}}, {"check_id": "ESXI-5.3", "parameters": {}}])
+        {"check_id": "ESXI-7.1", "parameters": {"CONFIRM": "yes"}}, {"check_id": "ESXI-5.3", "parameters": {}}],
+        allow_without_auto_revert=True)
     assert out["successful"] == 3 and out["failed"] == 1
     rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
     assert rows["ESXI-5.6"] == rows["ESXI-2.1"] == rows["ESXI-7.1"] == CheckStatus.PASS

@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.models import Asset, AuditResult, AuditSession
 from app.models.audit import CheckStatus, DeviceType
+from app.modules.backup.restore.drivers import Credentials
+from app.modules.hardening_runs import HardeningRunSession
 from app.modules.shared.hardening_record import record_fix_results
 
 from .command_templates import get_all_supported_checks, get_mssql_hardening_template
@@ -268,6 +270,9 @@ class MSSQLHardeningService:
         mssql_port: int = 1433,
         create_backup: bool = False,
         user_id: Optional[int] = None,
+        reason: str = "",
+        revert_minutes: Optional[int] = None,
+        allow_without_auto_revert: bool = False,
     ) -> Dict[str, Any]:
         """
         Execute hardening for selected checks with user-provided parameters.
@@ -297,25 +302,47 @@ class MSSQLHardeningService:
             port=mssql_port,
         )
 
-        result = executor.execute_selected(checks, create_backup=create_backup)
+        # Capture the settings before anything is changed. SQL Server has no
+        # timer of its own, so this is a replay-on-failure guard, not a
+        # dead-man switch; the run records which kind it had.
+        run = HardeningRunSession(
+            db, family="mssql",
+            creds=Credentials(host=asset.ip_address, username=mssql_username,
+                              password=mssql_password, port=mssql_port),
+            device_ip=asset.ip_address, asset_id=asset.id, asset_name=asset.asset_name,
+            user_id=user_id, reason=reason or "Batch hardening", minutes=revert_minutes,
+            allow_without_auto_revert=allow_without_auto_revert,
+        )
+        run.arm()
+        created_run_id = run.run.id if run.run else None
 
-        if create_backup:
-            backup_content = result.pop("backup_content", None)
-            backup_error = result.pop("backup_error", None)
-            if backup_content:
-                from app.modules.shared.hardening_backup import save_device_backup
-                save_device_backup(
-                    db,
-                    backup=backup_content,
-                    device_ip=asset.ip_address,
-                    device_type="mssql",
-                    user_id=user_id,
-                    asset_id=asset_id,
-                )
-                result["backup_created"] = True
-            else:
-                result["backup_created"] = False
-                result["backup_error"] = backup_error or "No backup content captured"
+        result = executor.execute_selected(checks, create_backup=True)
+        final = run.settle(success=True)
+        result["run_id"] = created_run_id
+        result["run_status"] = final
+        if final != "succeeded":
+            for entry in result.get("results", []):
+                if entry.get("success"):
+                    entry["success"] = False
+                    entry["error"] = "Reverted: the server is back on its previous settings"
+            result["successful"], result["failed"] = 0, len(result.get("results", []))
+
+        backup_content = result.pop("backup_content", None)
+        backup_error = result.pop("backup_error", None)
+        if backup_content:
+            from app.modules.shared.hardening_backup import save_device_backup
+            save_device_backup(
+                db,
+                backup=backup_content,
+                device_ip=asset.ip_address,
+                device_type="mssql",
+                user_id=user_id,
+                asset_id=asset_id,
+            )
+            result["backup_created"] = True
+        else:
+            result["backup_created"] = False
+            result["backup_error"] = backup_error or "No backup content captured"
 
         record_fix_results(db, session_id=session_id, asset_id=asset_id, user_id=user_id,
                            results=result.get("results", []),
@@ -358,6 +385,9 @@ class MSSQLHardeningService:
         mssql_port: int = 1433,
         session_id: Optional[int] = None,
         user_id: Optional[int] = None,
+        reason: str = "",
+        revert_minutes: Optional[int] = None,
+        allow_without_auto_revert: bool = False,
     ) -> Dict[str, Any]:
         """Execute hardening for a single check with given parameters."""
         asset = db.query(Asset).filter(Asset.id == asset_id).first()
@@ -379,7 +409,29 @@ class MSSQLHardeningService:
             port=mssql_port,
         )
 
+        run = HardeningRunSession(
+            db, family="mssql",
+            creds=Credentials(host=asset.ip_address, username=mssql_username,
+                              password=mssql_password, port=mssql_port),
+            device_ip=asset.ip_address, asset_id=asset.id, asset_name=asset.asset_name,
+            user_id=user_id, reason=reason or f"Fix {check_id}", minutes=revert_minutes,
+            allow_without_auto_revert=allow_without_auto_revert,
+        )
+        run.arm()
+        created_run_id = run.run.id if run.run else None
+
         result = executor.execute_single(check_id, parameters)
+        final = run.settle(
+            success=bool(result.get("success")),
+            error=None if result.get("success") else (result.get("error") or "The fix did not apply"),
+        )
+        if final != "succeeded":
+            result["success"] = False
+            result["error"] = result.get("error") or (
+                "Reverted: the server is back on its previous settings")
+        result["run_id"] = created_run_id
+        result["run_status"] = final
+
         record_fix_results(db, session_id=session_id, asset_id=asset_id, user_id=user_id,
                            results=[result], parameters={check_id: parameters})
 

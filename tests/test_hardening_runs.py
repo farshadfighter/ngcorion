@@ -392,3 +392,62 @@ def test_nginx_configuration_is_snapshotted_and_validated_before_reload():
     assert "/etc/nginx/nginx.conf" in snapshot
     # A broken config must be caught before the reload, not after.
     assert file_bundle.commands_for_paths(paths, "nginx", "validate") == ["nginx -t 2>&1"]
+
+
+# ======================================================================
+# The rule itself: guarded by default, refused otherwise
+# ======================================================================
+
+def test_a_family_is_allowed_only_when_it_is_named_as_guarded():
+    """The rule is a default, not a list of exceptions: a family that is not in GUARDED_FAMILIES is
+    refused, so a family added later cannot quietly run with nothing to undo it.
+    """
+    from app.modules.benchmark.hardening_service import BLOCKED_FAMILIES, GUARDED_FAMILIES
+
+    creds = Credentials(host="10.0.0.9", username="u", password="p")
+    for family in GUARDED_FAMILIES:
+        assert type(guards.make_guard(family, creds)) is not BaseGuard, family
+
+    # Everything else the product knows about must be refused, and say so.
+    for family in BLOCKED_FAMILIES:
+        guard = guards.make_guard(family, creds)
+        assert type(guard) is BaseGuard, family
+        available, reason = guard.available()
+        assert not available and "rollback" in reason, family
+
+    # The two sets must not overlap: a family cannot be both guarded and refused.
+    assert not (GUARDED_FAMILIES & BLOCKED_FAMILIES)
+
+
+def test_sql_server_keeps_the_settings_it_can_replay():
+    """SQL Server has no timer, so the guard is a snapshot replayed on failure. It must capture
+    before the change and be able to replay it afterwards.
+    """
+    creds = Credentials(host="10.0.0.9", username="sa", password="p", port=1433)
+    guard = guards.make_guard("mssql", creds)
+    assert isinstance(guard, guards.MssqlGuard)
+    available, method = guard.available()
+    assert available and "snapshot" in method
+    # Nothing is claimed about a timer it does not have.
+    assert "timer" not in method.lower()
+
+    class _Executor:
+        def __init__(self):
+            self.captured = None
+
+        def _execute(self, sql):
+            self.captured = sql
+            return "EXEC sp_configure 'max degree of parallelism', 0;"
+
+    ex = _Executor()
+    guard.arm(ex, 10)
+    assert "sys.configurations" in ex.captured      # it reads every option
+    assert guard._snapshot
+
+    # A run that gets nothing back is not allowed to start.
+    class _Empty(_Executor):
+        def _execute(self, sql):
+            return "(ok)"
+
+    with pytest.raises(guards.GuardError):
+        guards.make_guard("mssql", creds).arm(_Empty(), 10)

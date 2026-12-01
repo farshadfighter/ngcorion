@@ -71,6 +71,11 @@ class PlanCapabilities(BaseModel):
     """Optional execution features this family supports."""
     backup: bool = Field(False, description="Device config can be backed up before changes")
     dry_run: bool = Field(False, description="Commands can be previewed without connecting")
+    rollback: bool = Field(
+        False,
+        description="The change can be undone by NGCorion after it is applied. When false the run "
+                    "is refused unless the operator explicitly accepts running without one.",
+    )
 
 
 class HardenAllPlan(BaseModel):

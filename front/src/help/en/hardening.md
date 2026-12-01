@@ -52,8 +52,13 @@ therefore taken back without anyone having to reach the device.
 | Linux, Apache, MongoDB | a timer on the host that restores the files; it survives the SSH session ending |
 | Windows Server | the `secedit` file is kept on the host and a detached process restores the security policy after the window |
 | nginx | the same host timer, over `/etc/nginx`; checked with `nginx -t` before the reload |
-| IIS | **no** — its changes are `appcmd` and registry settings, which the policy snapshot does not cover; the run is blocked unless you explicitly acknowledge running without a rollback |
-| MSSQL, ESXi and the other benchmark families | not yet; same rule: blocked unless explicitly acknowledged |
+| SQL Server | the `sp_configure` values are captured before the change and replayed on failure. **Note:** SQL Server has no timer of its own, so this is a revert on failure, not a dead-man switch |
+| IIS | **no** — its changes are `appcmd` and registry settings, which the policy snapshot does not cover |
+| ESXi and the other benchmark families (Active Directory, DHCP, DNS, Docker, Kubernetes, MySQL, Sophos) | not yet |
+
+> **The rule:** a family without a rollback does not run unless the operator ticks "I understand
+> and want to run it". This is a default, not a list of exceptions: a family that gains a guard is
+> allowed automatically.
 
 > If `archive` is not configured on a switch or router, IOS cannot roll back on its own and the
 > run stops. Configure `archive` and `path` on the device to enable it.

@@ -351,11 +351,31 @@ def test_audit_then_fix(ctx):
     assert session.passed_checks == 55 and session.failed_checks == 31
     out = BenchmarkHardeningService(SPEC).batch_execute_selected(db, session.id, asset.id, dict(CREDS), [
         {"check_id": "DKR-2.15", "parameters": {}}, {"check_id": "DKR-2.16", "parameters": {}},
-        {"check_id": "DKR-2.2", "parameters": {}}, {"check_id": "DKR-5.5", "parameters": {}}])
+        {"check_id": "DKR-2.2", "parameters": {}}, {"check_id": "DKR-5.5", "parameters": {}}],
+        allow_without_auto_revert=True)
     assert out["successful"] == 2 and out["failed"] == 2
     rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
     assert rows["DKR-2.15"] == rows["DKR-2.16"] == CheckStatus.PASS
     assert rows["DKR-2.2"] == rows["DKR-5.5"] == CheckStatus.FAIL
+
+
+def test_a_family_without_a_guard_is_refused_unless_acknowledged(ctx):
+    """Docker has no rollback yet, so a run is refused by default; the fix only happens when the
+    operator explicitly accepts running without one. Nothing is changed on the host either way in
+    the refused case.
+    """
+    from app.modules.hardening_runs import GuardUnavailable
+
+    db, user, asset, host = ctx
+    session = BenchmarkAuditService(SPEC).execute(db, asset.id, user.id, dict(CREDS))
+    before = len(host.executed)
+    with pytest.raises(GuardUnavailable):
+        BenchmarkHardeningService(SPEC).batch_execute_selected(
+            db, session.id, asset.id, dict(CREDS),
+            [{"check_id": "DKR-2.15", "parameters": {}}])
+    assert len(host.executed) == before          # refused before anything ran
+    rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
+    assert rows["DKR-2.15"] != CheckStatus.PASS
 
 
 def test_integration_and_classification():
@@ -367,6 +387,9 @@ def test_integration_and_classification():
     assert t.icon == "container" and t.category == "platforms" and t.connects_via == "SSH"
     fam = get_family(DeviceType.DOCKER)
     assert fam.capabilities.backup and {f.name for f in fam.credential_fields} >= {"ssh_username", "sudo_password"}
+    # The plan tells the UI this family cannot undo a change, so the wizard can
+    # ask for the acknowledgement instead of letting the run fail unexplained.
+    assert fam.capabilities.rollback is False
     assert "docker" in SUPPORTED_TECHNOLOGIES and REQUIRED_PARAMS["docker"] == {"ssh_username", "ssh_password"}
 
     def asset(name, os_name, type_name):

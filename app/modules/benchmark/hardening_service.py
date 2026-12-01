@@ -97,14 +97,24 @@ def run_template(spec: ModuleSpec, conn, check_id: str, parameters: Optional[Dic
     return result
 
 
-# Families whose hardening lives in files this product can put back.
-GUARDED_FAMILIES = frozenset({"nginx"})
+# Families this product can put back after a change: their hardening lives in files, in
+# the platform's own configuration, or in a policy this product already knows how to
+# snapshot and restore.
+GUARDED_FAMILIES = frozenset({"nginx", "mssql"})
 
-# Families named in the rollback plan whose change has no device-side undo yet. A run
-# against one of these is refused unless the operator explicitly accepts running without
-# a rollback, rather than appearing protected when it is not: IIS changes appcmd settings
-# and the registry, which the security-policy snapshot does not cover.
-BLOCKED_FAMILIES = frozenset({"iis"})
+# Every other benchmark family is refused by default. This is the rule, not a list of
+# exceptions: a family that gains a guard joins GUARDED_FAMILIES and is allowed; one that
+# does not is refused rather than changed with nothing to undo it. Families that are
+# refused today, and why:
+#   iis             - changes appcmd settings and the registry; the security-policy
+#                     snapshot does not cover them, so a guard would restore nothing.
+#   esxi            - a change to the hypervisor can take the host and its VMs with it.
+#   active_directory, dhcp_server, dns_server, docker, kubernetes, mysql, sophos
+#                   - no guard exists yet.
+BLOCKED_FAMILIES = frozenset({
+    "iis", "esxi", "active_directory", "dhcp_server", "dns_server",
+    "docker", "kubernetes", "mysql", "sophos",
+})
 
 
 class BenchmarkHardeningService:
@@ -122,7 +132,9 @@ class BenchmarkHardeningService:
         would let a run look protected when it is not. The families covered are those whose change
         lives in files or policy this product already knows how to put back.
         """
-        if spec.key not in GUARDED_FAMILIES and spec.key not in BLOCKED_FAMILIES:
+        if spec.key not in GUARDED_FAMILIES:
+            # Refused by default. A family must be named here as guarded to run at all;
+            # BLOCKED_FAMILIES is documentation of which ones are refused and why.
             return None
         from app.modules.backup.restore.drivers import Credentials
         from app.modules.hardening_runs import HardeningRunSession

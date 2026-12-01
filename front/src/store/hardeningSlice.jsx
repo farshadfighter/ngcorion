@@ -81,7 +81,7 @@ const DEVICE_API_PATH_MAP = {
  * Returns the backend API path segment for a given UI device type.
  * Falls back gracefully for unknown types.
  */
-const getDeviceApiPath = (deviceType) => {
+export const getDeviceApiPath = (deviceType) => {
     if (!deviceType) return "cisco";
     return DEVICE_API_PATH_MAP[deviceType] || deviceType;
 };
@@ -570,7 +570,8 @@ export const fetchFortinetDeviceOptions = createAsyncThunk(
  */
 export const executeFortinetManualFix = createAsyncThunk(
     "hardening/executeFortinetManualFix",
-    async ({ auditResultId, parameters, credentials, skipBackup = true }, { rejectWithValue }) => {
+    async ({ auditResultId, parameters, credentials, skipBackup = true,
+             reason = "", revertMinutes = null }, { rejectWithValue }) => {
         try {
             const credPayload = buildCredentialsPayload("fortinet", credentials);
             const payload = {
@@ -578,6 +579,8 @@ export const executeFortinetManualFix = createAsyncThunk(
                 ...credPayload,
                 parameters: parameters || {},
                 skip_backup: skipBackup,
+                reason,
+                revert_minutes: revertMinutes,
             };
             const res = await api.post("/api/hardening/fortinet/manual-execute", payload);
             return res.data;
@@ -623,7 +626,7 @@ export const fetchHardenAllPlan = createAsyncThunk(
 export const executeHardenAll = createAsyncThunk(
     "hardening/executeHardenAll",
     async ({ sessionId, credentials, parameters, resultIds, createBackup = false, dryRun = false,
-             reason = "", revertMinutes = null }, { rejectWithValue }) => {
+             reason = "", revertMinutes = null, allowWithoutAutoRevert = false }, { rejectWithValue }) => {
         try {
             const res = await api.post("/api/hardening/harden-all/execute", {
                 session_id:    sessionId,
@@ -634,6 +637,7 @@ export const executeHardenAll = createAsyncThunk(
                 dry_run:       dryRun,
                 reason,
                 revert_minutes: revertMinutes,
+                allow_without_auto_revert: allowWithoutAutoRevert,
             });
             return res.data;
         } catch (error) {

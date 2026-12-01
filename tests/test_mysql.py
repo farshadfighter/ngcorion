@@ -273,7 +273,8 @@ def test_audit_then_fix(ctx):
     assert session.passed_checks == 26 and session.failed_checks == 27
     out = BenchmarkHardeningService(SPEC).batch_execute_selected(db, session.id, asset.id, dict(CREDS), [
         {"check_id": "MYSQL-4.4", "parameters": {"CONFIRM": "yes"}}, {"check_id": "MYSQL-3.1", "parameters": {}},
-        {"check_id": "MYSQL-8.3", "parameters": {"MAX_USER_CONN": "200"}}, {"check_id": "MYSQL-7.6", "parameters": {}}])
+        {"check_id": "MYSQL-8.3", "parameters": {"MAX_USER_CONN": "200"}}, {"check_id": "MYSQL-7.6", "parameters": {}}],
+        allow_without_auto_revert=True)
     assert out["successful"] == 3 and out["failed"] == 1
     rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
     assert rows["MYSQL-4.4"] == rows["MYSQL-3.1"] == rows["MYSQL-8.3"] == CheckStatus.PASS
