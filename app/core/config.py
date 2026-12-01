@@ -20,7 +20,7 @@ class Settings(BaseSettings):
 
     # Project Info
     PROJECT_NAME: str = "NGcorion"
-    VERSION: str = "2.6.0"
+    VERSION: str = "2.7.0"
     DESCRIPTION: str = "Network Monitoring and Asset Management System"
 
     # Database
