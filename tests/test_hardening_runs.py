@@ -451,3 +451,45 @@ def test_sql_server_keeps_the_settings_it_can_replay():
 
     with pytest.raises(guards.GuardError):
         guards.make_guard("mssql", creds).arm(_Empty(), 10)
+
+
+def test_an_unguarded_family_still_gets_a_run_that_refuses():
+    """The bug this rule nearly shipped with: the service returned no run at all for an unguarded
+    family, so the change went ahead with nothing wrapped around it. A run must always exist; it is
+    ``arm`` that finds no guard and refuses.
+    """
+    from app.modules.benchmark.hardening_service import BenchmarkHardeningService
+
+    class _Spec:
+        key = "docker"
+        label = "Docker"
+
+    class _Asset:
+        id = 1
+        ip_address = "10.0.0.7"
+        asset_name = "docker-01"
+
+    guard = BenchmarkHardeningService.__dict__["_guard"]
+    run = guard(
+        object(),                          # self
+        _FakeDB(),                         # db: enough for add/commit
+        _Spec(),                           # spec
+        _Asset(),                          # asset
+        {"ssh_username": "u", "ssh_password": "p"},   # credentials
+        None,                              # user_id
+        reason="test", revert_minutes=None, allow_without_auto_revert=False,
+    )
+    assert run is not None, "an unguarded family must still be wrapped in a run"
+
+    with pytest.raises(GuardUnavailable):
+        run.arm()
+
+    # The acknowledgement is a property of the run, not of arm(): a run built with it goes ahead
+    # and records that it had no guard.
+    allowed = guard(
+        object(), _FakeDB(), _Spec(), _Asset(),
+        {"ssh_username": "u", "ssh_password": "p"}, None,
+        reason="test", revert_minutes=None, allow_without_auto_revert=True,
+    )
+    allowed.arm()
+    assert allowed.run.guard == "unavailable"
