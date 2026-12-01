@@ -371,6 +371,15 @@ class FortiGateManualExecuteRequest(BaseModel):
     )
     vdom: Optional[str] = Field(None, description="VDOM context (optional)")
     skip_backup: bool = Field(default=True, description="Skip config backup (manual fixes skip by default)")
+    reason: str = Field("", max_length=500, description="Why this fix is being applied (recorded with the run)")
+    revert_minutes: Optional[int] = Field(
+        None, ge=5, le=120,
+        description="Minutes before the device undoes the change on its own unless confirmed",
+    )
+    allow_without_auto_revert: bool = Field(
+        False,
+        description="Run even though the device cannot roll the change back (explicit acknowledgement)",
+    )
 
     class Config:
         json_schema_extra = {
@@ -449,8 +458,11 @@ async def execute_fortinet_manual_remediation(
             parameters=request.parameters,
             vdom=request.vdom,
             skip_backup=request.skip_backup,
-            ssh_port=request.ssh_port,
+            reason=request.reason,
+            revert_minutes=request.revert_minutes,
+            allow_without_auto_revert=request.allow_without_auto_revert,
         )
+
         log_execute_outcome(
             db, device_type="fortinet",
             action_id=None, user_id=user_id,

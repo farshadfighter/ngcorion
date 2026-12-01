@@ -269,7 +269,8 @@ def test_audit_then_fix(ctx):
     assert session.error_checks == 0
     out = BenchmarkHardeningService(SPEC).batch_execute_selected(db, session.id, asset.id, dict(CREDS), [
         {"check_id": "K8S-1.2.15", "parameters": {}}, {"check_id": "K8S-4.1.9", "parameters": {}},
-        {"check_id": "K8S-4.2.13", "parameters": {"PIDS_LIMIT": "4096"}}, {"check_id": "K8S-1.3.1", "parameters": {}}])
+        {"check_id": "K8S-4.2.13", "parameters": {"PIDS_LIMIT": "4096"}}, {"check_id": "K8S-1.3.1", "parameters": {}}],
+        allow_without_auto_revert=True)
     assert out["successful"] == 3 and out["failed"] == 1
     rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
     assert rows["K8S-1.2.15"] == rows["K8S-4.1.9"] == rows["K8S-4.2.13"] == CheckStatus.PASS

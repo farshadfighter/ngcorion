@@ -16,6 +16,7 @@ from app.core.database import get_db
 from app.core.asset_entitlement import require_licensed_asset
 from app.core.dependencies import require_own_session, require_permission
 from app.models import User
+from app.modules.hardening_runs import GuardUnavailable
 from app.modules.shared.hardening_audit import log_session_execute_outcome
 
 from .service import MSSQLHardeningService
@@ -35,6 +36,16 @@ class SingleFixRequest(BaseModel):
     mssql_port: int = Field(1433, ge=1, le=65535)
     check_id: str = Field(..., description="CIS check ID to fix")
     parameters: Dict[str, str] = Field(default_factory=dict)
+    reason: str = Field("", max_length=500, description="Why this fix is being applied (recorded with the run)")
+    revert_minutes: Optional[int] = Field(
+        None, ge=5, le=120,
+        description="Kept for parity with the other families; SQL Server has no timer, "
+                    "so the settings are replayed on failure rather than after a delay",
+    )
+    allow_without_auto_revert: bool = Field(
+        False,
+        description="Run even though the server cannot restore its settings automatically",
+    )
 
     class Config:
         json_schema_extra = {
@@ -150,6 +161,9 @@ async def execute_single_fix(
             parameters=request.parameters,
             mssql_port=request.mssql_port,
             session_id=request.session_id,
+            reason=request.reason,
+            revert_minutes=request.revert_minutes,
+            allow_without_auto_revert=request.allow_without_auto_revert,
         )
 
         succeeded = isinstance(result, dict) and result.get("success") is True
@@ -163,6 +177,13 @@ async def execute_single_fix(
         )
         return result
 
+    except GuardUnavailable as exc:
+        # Nothing was changed: the server has no rollback and running without it
+        # was not confirmed.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"message": str(exc), "code": "no_rollback"},
+        )
     except ValueError as exc:
         log_session_execute_outcome(
             db, device_type="mssql", action="execute_single",

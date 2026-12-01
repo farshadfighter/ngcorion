@@ -266,5 +266,8 @@
   "Undo the change automatically after": "بازگرداندن خودکار تغییر پس از",
   "Minutes. The device keeps the old configuration until NGCorion proves the new one did not take the access away.": "دقیقه. دستگاه پیکربندی قبلی را نگه می‌دارد تا نقطه ثابت کند پیکربندی جدید دسترسی را نگرفته است.",
   "Minutes. Until NGCorion proves the change did not take the access away, the device keeps the old configuration.": "دقیقه. تا وقتی نقطه ثابت کند تغییر دسترسی را نگرفته، دستگاه پیکربندی قبلی را نگه می‌دارد.",
-  "Recorded with the run, next to its result. The configuration is always saved first.": "همراه با اجرا و نتیجه‌اش ثبت می‌شود. پیکربندی همیشه اول ذخیره می‌شود."
+  "Recorded with the run, next to its result. The configuration is always saved first.": "همراه با اجرا و نتیجه‌اش ثبت می‌شود. پیکربندی همیشه اول ذخیره می‌شود.",
+  "This device family has no automatic rollback.": "این خانوادهٔ دستگاه بازگشت خودکار ندارد.",
+  "This family has no automatic rollback.": "این خانواده بازگشت خودکار ندارد.",
+  "If the change takes the access away, nothing restores it on its own. I understand and want to run it.": "اگر تغییر دسترسی را از بین ببرد، هیچ چیزی خودش آن را برنمی‌گرداند. این را می‌دانم و می‌خواهم اجرا شود."
 }

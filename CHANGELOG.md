@@ -4,6 +4,17 @@
 
 ### New
 
+- **Hardening refuses a family it cannot undo.** The rule is now the default, not a list of
+  exceptions: a family without a device-side rollback does not run unless the operator ticks
+  "I understand and want to run it". Active Directory, DHCP, DNS, Docker, Kubernetes, MySQL,
+  Sophos, ESXi and IIS are refused by default; Windows, nginx, SQL Server and the three network
+  families are not. A family added later is covered by the same rule automatically.
+- **SQL Server can be put back.** Its `sp_configure` values are captured before the run and
+  replayed if the fix fails. Stated plainly everywhere it appears: SQL Server has no timer of its
+  own, so this is a revert on failure, not a dead-man switch like IOS's.
+- **FortiGate manual fixes now run inside the rollback too.** They change the device like any
+  other fix and had been left outside it.
+
 - **The agent can be installed without Go.** Every appliance now carries the built agent and
   hands it out from its own Agent page (`GET /api/agent/download/linux` or `/windows`, with the
   SHA-256 of each file), and every release attaches both binaries next to the OVA. Before this the

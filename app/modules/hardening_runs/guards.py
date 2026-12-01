@@ -37,7 +37,7 @@ from app.modules.backup.restore.drivers import Credentials
 
 logger = logging.getLogger(__name__)
 
-FAMILIES = ("cisco", "fortinet", "linux", "apache", "mongodb", "nginx", "windows")
+FAMILIES = ("cisco", "fortinet", "linux", "apache", "mongodb", "nginx", "windows", "mssql")
 
 # Below this, a run is more likely to be reverted by its own timer than to be
 # finished and confirmed. Above it, a broken change keeps the device out of
@@ -517,6 +517,92 @@ class WindowsGuard(BaseGuard):
             return False
 
 
+# --------------------------------------------------------------------------- #
+#  SQL Server                                                                 #
+# --------------------------------------------------------------------------- #
+
+class MssqlGuard(BaseGuard):
+    """A replayable snapshot of ``sp_configure``, captured before anything is changed.
+
+    SQL Server has no revert timer of its own: nothing on the server will put the settings back if
+    this process dies. So this guard is honest about being the weaker kind - it restores the
+    captured values when the run asks it to, and on any failure the run does ask. What it cannot do
+    is come back on its own after losing the connection, and that matters most for the one change
+    that can cause it (turning SQL authentication off while connecting with it). The run records
+    which kind of guard it had, so the record is not read as more than it is.
+    """
+
+    family = "mssql"
+    method = "replay the sp_configure snapshot on failure"
+
+    _CAPTURE_SQL = (
+        "SELECT 'EXEC sp_configure ''' + name + ''', ' "
+        "+ CONVERT(varchar(20), value_in_use) + ';' "
+        "FROM sys.configurations ORDER BY name"
+    )
+
+    def __init__(self, creds: Credentials, run_id: int = 0):
+        super().__init__(creds, run_id)
+        self._snapshot: Optional[str] = None
+
+    def _open(self):
+        from app.modules.mssql.hardening.tsql_executor import MSSQLTSQLExecutor
+
+        executor = MSSQLTSQLExecutor(
+            ip=self.creds.host, username=self.creds.username, password=self.creds.password,
+            port=self.creds.port or 1433,
+        )
+        executor.connect()
+        return executor
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        return True, self.method
+
+    def arm(self, executor, minutes: int) -> None:
+        """Capture the settings now.
+
+        ``minutes`` is deliberately unused: nothing here fires on a timer, and pretending
+        otherwise would promise a revert this product cannot deliver.
+        """
+        if executor is None:
+            # The caller hands over a batch wrapper, not a raw connection; open our own.
+            with self._open() as own:
+                text = own._execute(self._CAPTURE_SQL)
+        else:
+            text = executor._execute(self._CAPTURE_SQL)
+        if not text or not text.strip() or text.strip() == "(ok)":
+            raise GuardError("Reading the SQL Server configuration returned nothing; not starting")
+        self._snapshot = text
+
+    def confirm(self) -> None:
+        """Nothing to release: the settings are already in effect, and the snapshot was only ever
+        the way back."""
+        self._snapshot = None
+
+    def revert_now(self) -> bool:
+        if not self._snapshot:
+            return False
+        try:
+            with self._open() as executor:
+                # Advanced options may be exactly what the run changed; enable them first so
+                # the replay is accepted, then put every option back.
+                executor._execute("EXEC sp_configure 'show advanced options', 1; RECONFIGURE;")
+                executor._execute(self._snapshot)
+                executor._execute("RECONFIGURE;")
+            return True
+        except Exception:  # noqa: BLE001 - the caller records the failure and says so
+            logger.exception("[hardening-guard] Replaying the SQL Server snapshot on %s failed",
+                             self.creds.host)
+            return False
+
+    def probe_access(self) -> bool:
+        try:
+            with self._open() as executor:
+                return bool(executor.is_connected())
+        except Exception:  # noqa: BLE001
+            return False
+
+
 def make_guard(family: str, creds: Credentials, run_id: int = 0) -> BaseGuard:
     """The guard for a device family. A family with no device-side rollback gets a guard that says
     so, so a caller can refuse the run instead of changing a device without one.
@@ -530,4 +616,6 @@ def make_guard(family: str, creds: Credentials, run_id: int = 0) -> BaseGuard:
         return FileGuard(creds, run_id, family)
     if family == "windows":
         return WindowsGuard(creds, run_id)
+    if family == "mssql":
+        return MssqlGuard(creds, run_id)
     return BaseGuard(creds, run_id)

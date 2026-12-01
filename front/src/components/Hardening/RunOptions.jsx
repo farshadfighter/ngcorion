@@ -15,7 +15,8 @@ export const DEFAULT_REVERT_MINUTES = 10;
 export const MIN_REVERT_MINUTES = 5;
 export const MAX_REVERT_MINUTES = 120;
 
-const RunOptions = ({ reason, onReason, minutes, onMinutes, style }) => (
+const RunOptions = ({ reason, onReason, minutes, onMinutes, style,
+                      needsAcknowledgement = false, acknowledged = false, onAcknowledged }) => (
     <div
         style={{
             display: 'flex',
@@ -54,6 +55,21 @@ const RunOptions = ({ reason, onReason, minutes, onMinutes, style }) => (
                 {t("Minutes. Until NGCorion proves the change did not take the access away, the device keeps the old configuration.")}
             </span>
         </label>
+        {needsAcknowledgement && (
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '13px',
+                            color: '#b45309' }}>
+                <input
+                    type="checkbox"
+                    checked={acknowledged}
+                    onChange={(e) => onAcknowledged?.(e.target.checked)}
+                    style={{ marginTop: '2px' }}
+                />
+                <span>
+                    <strong>{t("This device family has no automatic rollback.")}</strong>{" "}
+                    {t("If the change takes the access away, nothing restores it on its own. I understand and want to run it.")}
+                </span>
+            </label>
+        )}
     </div>
 );
 

@@ -333,6 +333,9 @@ def _build_registry() -> Dict[str, FamilySpec]:
             mssql_port=ctx.int_cred("mssql_port", 1433),
             create_backup=ctx.create_backup,
             user_id=ctx.user_id,
+            reason=ctx.reason,
+            revert_minutes=ctx.revert_minutes,
+            allow_without_auto_revert=ctx.allow_without_auto_revert,
         )
 
     def windows_execute(ctx: ExecutionContext) -> Dict[str, Any]:
@@ -457,7 +460,9 @@ def _build_registry() -> Dict[str, FamilySpec]:
 def _benchmark_family(module) -> FamilySpec:
     """Adapter for a benchmark module (app/modules/benchmark)."""
     from app.modules.benchmark.connectors import get_connector
-    from app.modules.benchmark.hardening_service import BenchmarkHardeningService
+    # GUARDED_FAMILIES: which benchmark families can undo a change. The plan tells the
+    # UI, so it asks for an explicit acknowledgement only where one is needed.
+    from app.modules.benchmark.hardening_service import GUARDED_FAMILIES, BenchmarkHardeningService
 
     ts = module.templates
     connector = get_connector(module.connector)
@@ -490,7 +495,8 @@ def _benchmark_family(module) -> FamilySpec:
         execute=execute,
         normalize_rows=_normalize_success_rows,
         credential_fields=list(connector.credential_fields),
-        capabilities=PlanCapabilities(backup=module.backup is not None),
+        capabilities=PlanCapabilities(backup=module.backup is not None,
+                                      rollback=module.key in GUARDED_FAMILIES),
     )
 
 

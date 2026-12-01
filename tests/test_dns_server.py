@@ -157,7 +157,8 @@ class TestEndToEnd:
             {"check_id": "DNS-AU-3", "parameters": {}},
             {"check_id": "DNS-AC-1", "parameters": {"CONFIRM": "yes"}},
             {"check_id": "DNS-SC-1", "parameters": {}},          # missing confirmation
-        ])
+        ],
+        allow_without_auto_revert=True)
         assert out["successful"] == 2 and out["failed"] == 1
         rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
         assert rows["DNS-AU-3"] == rows["DNS-AC-1"] == CheckStatus.PASS

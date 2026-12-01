@@ -97,14 +97,24 @@ def run_template(spec: ModuleSpec, conn, check_id: str, parameters: Optional[Dic
     return result
 
 
-# Families whose hardening lives in files this product can put back.
-GUARDED_FAMILIES = frozenset({"nginx"})
+# Families this product can put back after a change: their hardening lives in files, in
+# the platform's own configuration, or in a policy this product already knows how to
+# snapshot and restore.
+GUARDED_FAMILIES = frozenset({"nginx", "mssql"})
 
-# Families named in the rollback plan whose change has no device-side undo yet. A run
-# against one of these is refused unless the operator explicitly accepts running without
-# a rollback, rather than appearing protected when it is not: IIS changes appcmd settings
-# and the registry, which the security-policy snapshot does not cover.
-BLOCKED_FAMILIES = frozenset({"iis"})
+# Every other benchmark family is refused by default. This is the rule, not a list of
+# exceptions: a family that gains a guard joins GUARDED_FAMILIES and is allowed; one that
+# does not is refused rather than changed with nothing to undo it. Families that are
+# refused today, and why:
+#   iis             - changes appcmd settings and the registry; the security-policy
+#                     snapshot does not cover them, so a guard would restore nothing.
+#   esxi            - a change to the hypervisor can take the host and its VMs with it.
+#   active_directory, dhcp_server, dns_server, docker, kubernetes, mysql, sophos
+#                   - no guard exists yet.
+BLOCKED_FAMILIES = frozenset({
+    "iis", "esxi", "active_directory", "dhcp_server", "dns_server",
+    "docker", "kubernetes", "mysql", "sophos",
+})
 
 
 class BenchmarkHardeningService:
@@ -116,14 +126,12 @@ class BenchmarkHardeningService:
 
     def _guard(self, db, spec, asset, credentials, user_id, *, reason, revert_minutes,
                allow_without_auto_revert):
-        """The device-side rollback for this spec, or None when the family has none.
+        """The run for this spec, always - never None.
 
-        Only a family that has a real guard gets one: handing back a guard that cannot do anything
-        would let a run look protected when it is not. The families covered are those whose change
-        lives in files or policy this product already knows how to put back.
+        A family that is not guarded still gets a run: ``arm`` then finds no guard, records the run
+        as failed and raises ``GuardUnavailable`` unless the operator acknowledged. Returning None
+        here instead let the run continue unguarded, which is the bug this whole change is about.
         """
-        if spec.key not in GUARDED_FAMILIES and spec.key not in BLOCKED_FAMILIES:
-            return None
         from app.modules.backup.restore.drivers import Credentials
         from app.modules.hardening_runs import HardeningRunSession
 
@@ -190,8 +198,7 @@ class BenchmarkHardeningService:
         run = self._guard(db, spec, asset, credentials, user_id, reason=reason,
                           revert_minutes=revert_minutes,
                           allow_without_auto_revert=allow_without_auto_revert)
-        if run is not None:
-            run.arm()
+        run.arm()
         with get_connector(spec.connector).open(asset.ip_address, credentials) as conn:
             if create_backup and spec.backup:
                 try:
@@ -220,16 +227,15 @@ class BenchmarkHardeningService:
                 out["backup_created"] = False
                 out["backup_error"] = backup_error or (
                     "No backup content captured" if spec.backup else f"{spec.label} has no configuration backup")
-        if run is not None:
-            final = run.settle(success=True)
-            out["run_id"] = run.run.id if run.run else None
-            out["run_status"] = final
-            if final != "succeeded":
-                for entry in results:
-                    if entry.get("success"):
-                        entry["success"] = False
-                        entry["error"] = "Reverted: the host went back to its previous configuration"
-                out["successful"], out["failed"] = 0, len(results)
+        final = run.settle(success=True)
+        out["run_id"] = run.run.id if run.run else None
+        out["run_status"] = final
+        if final != "succeeded":
+            for entry in results:
+                if entry.get("success"):
+                    entry["success"] = False
+                    entry["error"] = "Reverted: the host went back to its previous configuration"
+            out["successful"], out["failed"] = 0, len(results)
         record_fix_results(db, session_id=session_id, asset_id=asset_id, user_id=user_id, results=results,
                            parameters={c.get("check_id"): c.get("parameters") for c in checks})
         self._mark_passed(db, session_id, results)
@@ -250,21 +256,19 @@ class BenchmarkHardeningService:
         run = self._guard(db, spec, asset, credentials, user_id, reason=reason or f"Fix {check_id}",
                           revert_minutes=revert_minutes,
                           allow_without_auto_revert=allow_without_auto_revert)
-        if run is not None:
-            run.arm()
+        run.arm()
         with get_connector(spec.connector).open(asset.ip_address, credentials) as conn:
             result = run_template(spec, conn, check_id, parameters)
-        if run is not None:
-            final = run.settle(
-                success=bool(result.get("success")),
-                error=None if result.get("success") else (result.get("error") or "The fix did not apply"),
-            )
-            if final != "succeeded":
-                result["success"] = False
-                result["error"] = result.get("error") or (
-                    "Reverted: the host went back to its previous configuration")
-            result["run_id"] = run.run.id if run.run else None
-            result["run_status"] = final
+        final = run.settle(
+            success=bool(result.get("success")),
+            error=None if result.get("success") else (result.get("error") or "The fix did not apply"),
+        )
+        if final != "succeeded":
+            result["success"] = False
+            result["error"] = result.get("error") or (
+                "Reverted: the host went back to its previous configuration")
+        result["run_id"] = run.run.id if run.run else None
+        result["run_status"] = final
         if session_id is not None:
             record_fix_results(db, session_id=session_id, asset_id=asset_id, user_id=user_id, results=[result],
                                parameters={check_id: parameters})

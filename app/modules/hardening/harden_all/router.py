@@ -22,6 +22,7 @@ from app.core.ssh_exceptions import (
     SSHNetworkError,
 )
 from app.models import AuditSession, User
+from app.modules.hardening_runs import GuardUnavailable
 from app.modules.shared.hardening_audit import log_session_execute_outcome
 
 from . import service
@@ -116,6 +117,15 @@ def execute_harden_all(
             _log(success=result.successful, failed=result.failed)
         return result
 
+    except GuardUnavailable as e:
+        # Nothing was changed: this family cannot undo the change and running
+        # without that was not confirmed. A 409, not a 500 - the request was
+        # understood and refused for a reason the operator can act on.
+        _log(failed=1, error=str(e))
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"message": str(e), "code": "no_rollback"},
+        )
     except ValueError as e:
         _log(failed=1, error=str(e))
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))

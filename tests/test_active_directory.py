@@ -379,7 +379,8 @@ class TestEndToEnd:
         svc = BenchmarkHardeningService(SPEC)
         before = session.compliance_pct
 
-        result = svc.execute_single(db, asset.id, dict(CREDS), "AD-DOM-5.4", session_id=session.id)
+        result = svc.execute_single(db, asset.id, dict(CREDS), "AD-DOM-5.4", session_id=session.id,
+                                allow_without_auto_revert=True)
         assert result["success"] is True and result["verification_result"] == "PASS"
         row = db.query(AuditResult).filter_by(session_id=session.id, check_number="AD-DOM-5.4").one()
         assert row.status == CheckStatus.PASS
@@ -388,12 +389,14 @@ class TestEndToEnd:
 
         # a gated fix without its confirmation is refused before anything runs
         n = len(fake_dc.executed)
-        result = svc.execute_single(db, asset.id, dict(CREDS), "AD-DOM-2.1", session_id=session.id)
+        result = svc.execute_single(db, asset.id, dict(CREDS), "AD-DOM-2.1", session_id=session.id,
+                                allow_without_auto_revert=True)
         assert result["success"] is False and "CONFIRM" in result["error_message"]
         assert len(fake_dc.executed) == n
 
         # manual checks are never run
-        result = svc.execute_single(db, asset.id, dict(CREDS), "AD-DOM-1.2")
+        result = svc.execute_single(db, asset.id, dict(CREDS), "AD-DOM-1.2",
+                                allow_without_auto_revert=True)
         assert result["success"] is False and result["manual_only"] is True
 
     def test_batch_with_backup(self, db, user, asset, fake_dc, monkeypatch):
@@ -403,7 +406,9 @@ class TestEndToEnd:
         out = BenchmarkHardeningService(SPEC).batch_execute_selected(
             db, session.id, asset.id, dict(CREDS),
             [{"check_id": "AD-CIS-5.1", "parameters": {}}, {"check_id": "AD-DOM-3.4", "parameters": {"CONFIRM": "yes"}}],
-            create_backup=True, user_id=user.id)
+            create_backup=True, user_id=user.id,
+            allow_without_auto_revert=True,
+        )
         assert out["successful"] == 2 and out["backup_created"] is True
 
     def test_session_of_another_family_is_refused(self, db, user, asset, fake_dc):
@@ -412,7 +417,7 @@ class TestEndToEnd:
         db.add(other)
         db.flush()
         with pytest.raises(ValueError, match="not a Active Directory audit session|not an? Active Directory"):
-            BenchmarkHardeningService(SPEC).batch_execute_selected(db, other.id, asset.id, dict(CREDS), [])
+            BenchmarkHardeningService(SPEC).batch_execute_selected(db, other.id, asset.id, dict(CREDS), [], allow_without_auto_revert=True)
 
 
 # ── the rest of the product knows the module ──────────────────────────────

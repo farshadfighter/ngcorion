@@ -330,7 +330,15 @@ def build_hardening_router(spec: ModuleSpec) -> APIRouter:
 
     @router.get("/supported-checks")
     def supported_checks(current_user: User = Depends(require_permission("HARDENING", "read"))):
-        return service.supported_checks()
+        """The checks this module can fix, plus whether its changes can be undone. The Fix dialog
+        reads the second to know whether it must ask for an acknowledgement.
+        """
+        from app.modules.benchmark.hardening_service import GUARDED_FAMILIES
+
+        body = service.supported_checks()
+        if isinstance(body, dict):
+            body["rollback"] = spec.key in GUARDED_FAMILIES
+        return body
 
     @router.get("/check/{check_id}/template")
     def check_template(check_id: str, current_user: User = Depends(require_permission("HARDENING", "read"))):

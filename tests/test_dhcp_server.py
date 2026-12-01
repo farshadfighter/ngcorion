@@ -130,7 +130,8 @@ def test_audit_then_fix(ctx):
     assert session.status == "completed" and session.device_type == DeviceType.DHCP_SERVER
     out = BenchmarkHardeningService(SPEC).batch_execute_selected(db, session.id, asset.id, dict(CREDS), [
         {"check_id": "DHCP-DN-2", "parameters": {}}, {"check_id": "DHCP-AV-5", "parameters": {}},
-        {"check_id": "DHCP-DN-1", "parameters": {}}])
+        {"check_id": "DHCP-DN-1", "parameters": {}}],
+        allow_without_auto_revert=True)
     assert out["successful"] == 2 and out["failed"] == 1
     rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
     assert rows["DHCP-DN-2"] == rows["DHCP-AV-5"] == CheckStatus.PASS
