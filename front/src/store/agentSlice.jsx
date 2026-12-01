@@ -17,6 +17,17 @@ export const fetchAgents = createAsyncThunk(
     }
 );
 
+export const fetchDownloads = createAsyncThunk(
+    "agent/fetchDownloads",
+    async (_arg, { rejectWithValue }) => {
+        try {
+            return (await api.get("/api/agent/downloads")).data;
+        } catch (err) {
+            return rejectWithValue(apiErrorDetail(err, t("Failed to check the agent downloads")));
+        }
+    }
+);
+
 export const fetchTokens = createAsyncThunk(
     "agent/fetchTokens",
     async (_arg, { rejectWithValue }) => {
@@ -121,6 +132,7 @@ const agentSlice = createSlice({
     name: "agent",
     initialState: {
         agents: [],
+        downloads: [],
         tokens: [],
         settings: null,
         createdToken: null,
@@ -184,6 +196,10 @@ const agentSlice = createSlice({
                 state.successMessage = t("The agent is removed. Its asset stays.");
             })
             .addCase(deleteAgent.rejected, (state, action) => { state.error = action.payload; })
+
+            .addCase(fetchDownloads.fulfilled, (state, action) => {
+                state.downloads = action.payload?.platforms || [];
+            })
 
             .addCase(linkAgent.fulfilled, (state) => {
                 state.successMessage = t("The agent is linked to the asset.");

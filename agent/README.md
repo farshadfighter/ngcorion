@@ -29,7 +29,13 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o n
 
 ## Install
 
-1. On the Agent page in NGCorion, create an enrolment token and copy it.
+You do not need Go to install the agent. Every NGCorion appliance carries a
+built copy and hands it out from its Agent page (`GET /api/agent/download/linux`
+or `/windows`), and each release attaches both binaries. **Build** below is for
+working on the agent itself.
+
+1. On the Agent page in NGCorion, create an enrolment token and copy it, then
+   download the binary for the machine's platform from the same page.
 2. Run the agent once with the token:
 
    ```sh

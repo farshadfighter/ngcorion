@@ -18,6 +18,7 @@ import {
     saveSettings,
 } from "../../store/agentSlice.jsx";
 import { fetchAssetTypes } from "../../store/assetSlice.jsx";
+import { fetchDownloads } from "../../store/agentSlice.jsx";
 import DiscoveryTabs from "../AutoDiscovery/DiscoveryTabs.jsx";
 import { t, uiLocale } from "../../i18n";
 import "../../assets/Vmware.css";
@@ -95,7 +96,8 @@ const AgentRow = ({ agent }) => {
 
 export const AgentPage = () => {
     const dispatch = useDispatch();
-    const { agents, tokens, settings, createdToken, error, successMessage, isLoading, isSaving } =
+    const { agents, tokens, downloads, settings, createdToken, error, successMessage,
+        isLoading, isSaving } =
         useSelector((state) => state.agent);
     const { assetTypes } = useSelector((state) => state.assets);
     const [label, setLabel] = useState("");
@@ -113,6 +115,7 @@ export const AgentPage = () => {
         dispatch(fetchTokens());
         dispatch(fetchSettings());
         dispatch(fetchAssetTypes());
+        dispatch(fetchDownloads());
     }, [dispatch]);
 
     useEffect(() => {
@@ -173,6 +176,24 @@ export const AgentPage = () => {
                             </button>
                         </div>
                     )}
+
+                    <div className="vmw-inline-check" style={{ marginTop: 12, gap: 10 }}>
+                        <strong>{t("The agent program")}</strong>
+                        {downloads.length > 0 ? (
+                            downloads.map((d) => (
+                                <a key={d.platform} className="bkm-btn"
+                                   href={`/api/agent/download/${d.platform}`}
+                                   download={d.filename}
+                                   title={`SHA-256 ${d.sha256}`}>
+                                    {t("Download for {{platform}}", { platform: d.platform })}
+                                </a>
+                            ))
+                        ) : (
+                            <span className="vmw-muted">
+                                {t("This installation does not carry the agent; build it from agent/ (see its README).")}
+                            </span>
+                        )}
+                    </div>
 
                     {tokens.length > 0 && (
                         <div className="vmw-table-wrap">

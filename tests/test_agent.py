@@ -444,3 +444,55 @@ def test_a_report_bigger_than_any_report_is_refused():
         ("X-Agent-Id", "uid-1"), ("X-Agent-Timestamp", "123"), ("X-Agent-Signature", "sig"),
         ("Content-Type", "application/json")])
     assert status == 413
+
+
+# ======================================================================
+# Handing the binary to the customer
+# ======================================================================
+
+def _fake_binaries(tmp_path, monkeypatch):
+    """A directory that looks like a built deployment, with stand-in files."""
+    from app.modules.agent import binaries
+
+    (tmp_path / "ngcorion-agent").write_bytes(b"\x7fELF fake linux agent")
+    (tmp_path / "ngcorion-agent.exe").write_bytes(b"MZ fake windows agent")
+    monkeypatch.setattr(binaries, "_CANDIDATES", (tmp_path,))
+    monkeypatch.delenv("NGCORION_AGENT_DIR", raising=False)
+    return binaries
+
+
+def test_both_platforms_are_offered_when_they_were_built(tmp_path, monkeypatch):
+    binaries = _fake_binaries(tmp_path, monkeypatch)
+    assert sorted(binaries.available_platforms()) == ["linux", "windows"]
+    linux = binaries.binary_path("linux")
+    assert linux is not None and len(binaries.sha256_of(linux)) == 64
+
+
+def test_an_install_without_a_build_says_so_instead_of_failing(tmp_path, monkeypatch):
+    """A source checkout before a build is a normal state; the page says to build from source."""
+    from app.modules.agent import binaries
+
+    monkeypatch.setattr(binaries, "_CANDIDATES", (tmp_path / "absent",))
+    monkeypatch.delenv("NGCORION_AGENT_DIR", raising=False)
+    assert binaries.available_platforms() == []
+    assert binaries.binary_path("linux") is None
+    # An unknown platform is not an error to raise on; it is simply not carried.
+    assert binaries.binary_path("solaris") is None
+
+
+def test_the_binary_dir_can_be_pointed_elsewhere(tmp_path, monkeypatch):
+    """The image places the files its own way; an operator can move them without a rebuild."""
+    from app.modules.agent import binaries
+
+    (tmp_path / "ngcorion-agent").write_bytes(b"x")
+    monkeypatch.setenv("NGCORION_AGENT_DIR", str(tmp_path))
+    assert binaries.binary_dir() == tmp_path
+    assert binaries.available_platforms() == ["linux"]
+
+
+def test_the_platform_name_cannot_escape_the_binary_directory(tmp_path, monkeypatch):
+    """The path is built from a fixed platform table, never from what the caller sent: a download
+    route that took a filename would be a file-read hole."""
+    binaries = _fake_binaries(tmp_path, monkeypatch)
+    for bad in ("../../etc/passwd", "/etc/shadow", "linux/../../etc/passwd", "LINUX", ""):
+        assert binaries.binary_path(bad) is None

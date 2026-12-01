@@ -81,6 +81,13 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v7
+      # The image carries the agent so the Agent page can serve it; CI builds a
+      # real one rather than an empty directory, so this path is exercised too.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Build the inventory agent
+        run: scripts/build_agent.sh
       - name: Build
         run: |
           docker build -f Dockerfile.ngcorion --target production \
@@ -274,10 +281,12 @@ jobs:
           go vet ./...
           go test ./...
       # Both platforms are built here: the Windows collector cannot be compiled
-      # anywhere else in this pipeline.
+      # anywhere else in this pipeline. scripts/build_agent.sh is the one build
+      # command, shared with the image and the release so the three cannot drift.
       - name: Build for Linux and Windows
-        working-directory: agent
-        run: |
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/ngcorion-agent .
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/ngcorion-agent.exe .
-          ls -l dist
+        run: scripts/build_agent.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ngcorion-agent
+          path: agent-dist/*
+          if-no-files-found: error

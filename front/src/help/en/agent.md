@@ -5,7 +5,9 @@ A small program on each machine that reports what the machine is from the inside
 ## How a machine enrols
 
 1. **Create a token** on this page. It is shown once — copy it and give it to whoever installs the agent.
-2. **Run the installer** on the machine with that token. The agent calls NGCorion, receives its own key and keeps it.
+2. **Download the agent program** from this page (Linux or Windows) and run it once with that token:
+   `sudo ./ngcorion-agent --server https://<appliance address> --token '<token>'`
+   It enrols, writes its key to `/root/.config/ngcorion-agent/state.json` and starts reporting.
 3. **It appears here.** From then on it reports on its own schedule; nothing has to be opened on the machine or on the firewall towards it.
 
 A token can enrol one machine, and it expires (24 hours by default).

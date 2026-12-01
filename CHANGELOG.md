@@ -4,6 +4,13 @@
 
 ### New
 
+- **The agent can be installed without Go.** Every appliance now carries the built agent and
+  hands it out from its own Agent page (`GET /api/agent/download/linux` or `/windows`, with the
+  SHA-256 of each file), and every release attaches both binaries next to the OVA. Before this the
+  binary only existed as a short-lived CI artifact: the help said "run the installer" but there
+  was no installer to run, and the README expected the customer to have a Go toolchain. Offline
+  sites matter here — the appliance is often the only host they can reach.
+
 - **Hardening can now be undone.** Every hardening run — one check, a selected batch, or Harden All
   — is wrapped in the device's own rollback. The configuration is saved first, the rollback is
   armed, the changes are applied **unsaved**, the session is dropped and reopened to prove the
