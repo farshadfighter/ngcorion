@@ -1,14 +1,14 @@
 # Changelog
 
-## Unreleased
+## 2.7.0 — 2026-12-01
 
 ### New
 
 - **Hardening refuses a family it cannot undo.** The rule is now the default, not a list of
   exceptions: a family without a device-side rollback does not run unless the operator ticks
   "I understand and want to run it". Active Directory, DHCP, DNS, Docker, Kubernetes, MySQL,
-  Sophos, ESXi and IIS are refused by default; Windows, nginx, SQL Server and the three network
-  families are not. A family added later is covered by the same rule automatically.
+  Sophos, ESXi and IIS are refused by default; Cisco, FortiGate, Linux, Apache, MongoDB, nginx,
+  Windows and SQL Server are not. A family added later is covered by the same rule automatically.
 - **SQL Server can be put back.** Its `sp_configure` values are captured before the run and
   replayed if the fix fails. Stated plainly everywhere it appears: SQL Server has no timer of its
   own, so this is a revert on failure, not a dead-man switch like IOS's.
@@ -33,12 +33,16 @@
   Families: Cisco IOS (`configure terminal revert timer`, needs the device's `archive` feature),
   FortiGate (`cfg-save revert`), Linux/Apache/MongoDB/nginx (a timer on the host that survives the
   SSH session), and Windows Server (`secedit` export kept on the host, restored by a detached
-  process). nginx is validated with `nginx -t` before the reload. IIS, MSSQL, ESXi and the other
-  benchmark families have no device-side rollback yet: those runs are **blocked** unless the
-  operator explicitly acknowledges running without it.
+  process), and SQL Server (a replayable `sp_configure` snapshot — no timer of its own, so a revert
+  on failure rather than a dead-man switch). nginx is validated with `nginx -t` before the reload.
+  IIS, ESXi and the other benchmark families have no device-side rollback: those runs are refused
+  unless the operator explicitly acknowledges running without it.
 
 ### Changed
 
+- `react-router-dom` 7.18.4 → 7.18.7 and `cross-spawn` 7.0.6 → 7.1.2, clearing two React Router
+  advisories and a critical command injection. `cross-spawn` comes in under eslint, whose own range
+  (`^7.0.6`) admits the fix, so eslint is unchanged.
 - **The "back up the device configuration first" checkbox is gone.** The configuration is always
   saved before a change. It was off by default, and a backup is not a rollback: putting it back
   needs the access the change may have just taken away.
