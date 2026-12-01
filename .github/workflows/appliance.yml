@@ -144,6 +144,17 @@ jobs:
             python scripts/docs_pdf.py --out "$out"
           (cd "$out" && sha256sum NGCorion-*-fa.pdf >> SHA256SUMS)
 
+      - name: Inventory agent binaries
+        # Also carried inside the appliance; published here so a site can install
+        # the agent without reaching its NGCorion host first.
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          out="$PWD/appliance/output/$VERSION"
+          cp agent-dist/ngcorion-agent "$out/ngcorion-$VERSION-agent-linux-amd64"
+          cp agent-dist/ngcorion-agent.exe "$out/ngcorion-$VERSION-agent-windows-amd64.exe"
+          (cd "$out" && sha256sum ngcorion-"$VERSION"-agent-* >> SHA256SUMS)
+
       - name: Split files over 2 GiB
         id: files
         env:

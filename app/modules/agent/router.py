@@ -239,3 +239,51 @@ def update_settings(data: SettingsIn, db: Session = Depends(get_db),
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return _settings_out(db)
+
+
+# --------------------------------------------------------------------------- #
+#  The agent binary itself                                                    #
+# --------------------------------------------------------------------------- #
+
+@router.get("/downloads")
+def list_downloads(current_user: User = Depends(require_permission("agent", "read"))):
+    """Which agent binaries this installation can hand out.
+
+    A source checkout before a build answers with an empty list rather than an error: the page says
+    the agent can be built from source, which is what the README already promises.
+    """
+    from app.modules.agent import binaries
+
+    return {
+        "platforms": [
+            {"platform": platform, "filename": binaries.PLATFORMS[platform],
+             "sha256": binaries.sha256_of(binaries.binary_path(platform))}
+            for platform in binaries.available_platforms()
+        ]
+    }
+
+
+@router.get("/download/{platform}")
+def download_agent(platform: str,
+                   current_user: User = Depends(require_permission("agent", "read"))):
+    """Serve the agent binary so a customer never needs Go or this repository's CI artifacts.
+
+    Offline sites matter here: the appliance is often the only reachable host, so the binary has to
+    come from it rather than from a release page.
+    """
+    from fastapi.responses import FileResponse
+
+    from app.modules.agent import binaries
+
+    path = binaries.binary_path(platform)
+    if path is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"This installation does not carry an agent for '{platform}'. "
+                   f"Build it from agent/ (see agent/README.md).",
+        )
+    filename = binaries.PLATFORMS[platform]
+    return FileResponse(
+        path, media_type="application/octet-stream", filename=filename,
+        headers={"X-Checksum-SHA256": binaries.sha256_of(path)},
+    )

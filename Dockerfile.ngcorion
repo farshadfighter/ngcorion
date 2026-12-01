@@ -118,6 +118,11 @@ RUN uv sync --frozen --no-dev -i "$PYPI_INDEX" \
 COPY --from=compiled /build/app /app/app
 RUN python -m compileall -q app alembic scripts
 COPY --from=frontend /front/dist /app/front/dist
+# The inventory agent, so the Agent page can hand it out from the appliance
+# itself (app/modules/agent/binaries.py). Built by scripts/build_agent.sh before
+# the image; a build without it leaves the directory absent, which the endpoint
+# reports rather than fails on.
+COPY agent-dist /app/agent-dist
 
 ARG NGCORION_VERSION=dev
 LABEL org.opencontainers.image.title="NGCorion" \

@@ -40,5 +40,9 @@
   "Unused": "استفاده‌نشده",
   "Used": "استفاده‌شده",
   "Where this token goes (e.g. rack A)": "این توکن کجا می‌رود (مثلاً رک A)",
-  "{{left}} more asset(s) fit in the license.": "{{left}} دارایی دیگر در لایسنس جا می‌شود."
+  "{{left}} more asset(s) fit in the license.": "{{left}} دارایی دیگر در لایسنس جا می‌شود.",
+  "The agent program": "برنامهٔ ایجنت",
+  "Download for {{platform}}": "دانلود برای {{platform}}",
+  "This installation does not carry the agent; build it from agent/ (see its README).": "این نصب ایجنت را همراه ندارد؛ آن را از پوشهٔ agent/ بسازید (راهنمایش را ببینید).",
+  "Failed to check the agent downloads": "بررسی دانلود ایجنت ناموفق بود"
 }
