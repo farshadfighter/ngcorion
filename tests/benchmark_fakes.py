@@ -58,12 +58,21 @@ def install(monkeypatch, host, connector_key="winrm", password_field="windows_pa
     # behaviour is tested in test_hardening_runs.py.
     from app.modules.hardening_runs import guards
 
+    real_make_guard = guards.make_guard
+
     class _SimulatedGuard(guards.BaseGuard):
-        family = "simulated"
+        """Simulates the mechanism, not the decision: whether this family has a rollback at all is
+        still the real factory's answer, so a family without one is still refused (IIS).
+        """
         method = "simulated"
 
+        def __init__(self, creds, run_id=0, family=""):
+            super().__init__(creds, run_id)
+            self.family = family
+            self._real = real_make_guard(family, creds, run_id)
+
         def available(self, executor=None):
-            return True, "simulated"
+            return self._real.available()
 
         def arm(self, executor, minutes, **kw):
             pass
@@ -78,5 +87,5 @@ def install(monkeypatch, host, connector_key="winrm", password_field="windows_pa
             return True
 
     monkeypatch.setattr(guards, "make_guard",
-                        lambda family, creds, run_id=0: _SimulatedGuard(creds, run_id))
+                        lambda family, creds, run_id=0: _SimulatedGuard(creds, run_id, family))
     return host
