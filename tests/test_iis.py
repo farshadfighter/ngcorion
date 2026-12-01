@@ -171,13 +171,34 @@ def ctx(monkeypatch):
 CREDS = {"windows_username": "CORP\\webaudit", "windows_password": "Corp-Pass-1", "winrm_port": 5985, "transport": "ntlm"}
 
 
+CHECKS = [{"check_id": "IIS-3.11", "parameters": {}}, {"check_id": "IIS-1.3", "parameters": {}},
+          {"check_id": "IIS-1.4", "parameters": {}}]
+
+
+def test_iis_hardening_is_refused_without_an_acknowledged_rollback(ctx):
+    """IIS has no guard: its changes are appcmd and registry settings that the security-policy
+    snapshot does not cover, so a guard there would restore nothing. The run is refused rather
+    than looking protected.
+    """
+    from app.modules.hardening_runs import GuardUnavailable
+
+    db, user, asset, _host = ctx
+    session = BenchmarkAuditService(SPEC).execute(db, asset.id, user.id, dict(CREDS))
+    with pytest.raises(GuardUnavailable):
+        BenchmarkHardeningService(SPEC).batch_execute_selected(
+            db, session.id, asset.id, dict(CREDS), CHECKS)
+    # Nothing was changed: every finding is still failing.
+    rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
+    assert rows["IIS-3.11"] != CheckStatus.PASS
+
+
 def test_audit_then_fix(ctx):
+    """With the missing rollback explicitly accepted, the fixes run and verify as before."""
     db, user, asset, host = ctx
     session = BenchmarkAuditService(SPEC).execute(db, asset.id, user.id, dict(CREDS))
     assert session.status == "completed" and session.device_type == DeviceType.IIS
-    out = BenchmarkHardeningService(SPEC).batch_execute_selected(db, session.id, asset.id, dict(CREDS), [
-        {"check_id": "IIS-3.11", "parameters": {}}, {"check_id": "IIS-1.3", "parameters": {}},
-        {"check_id": "IIS-1.4", "parameters": {}}])
+    out = BenchmarkHardeningService(SPEC).batch_execute_selected(
+        db, session.id, asset.id, dict(CREDS), CHECKS, allow_without_auto_revert=True)
     assert out["successful"] == 2 and out["failed"] == 1
     rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
     assert rows["IIS-3.11"] == rows["IIS-1.3"] == CheckStatus.PASS
