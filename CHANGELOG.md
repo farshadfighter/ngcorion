@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Worker count and the database pool are settings, not baked into the image.** A larger
+  inventory needs more worker processes, and until now the appliance's four were fixed in the
+  image, so extra vCPUs went unused. `NGCORION_WORKERS` (default 4) sets the uvicorn worker
+  count, `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` (default 20 / 30, per worker) set its database pool,
+  and PostgreSQL is started with `POSTGRES_MAX_CONNECTIONS` (default 200) so it accepts
+  `workers x (pool + overflow)` connections — the old defaults could already exceed its own
+  limit of 100. Recommended values per inventory size (25 to 20,000 assets) are now in
+  `docs/fa/ADMIN_GUIDE.md`.
+
 ## 2.7.0 — 2026-12-01
 
 ### New

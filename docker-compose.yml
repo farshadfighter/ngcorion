@@ -127,6 +127,15 @@ services:
       - /run/systemd:/run/systemd
     environment:
       DATABASE_URL: postgresql+psycopg://netease:${POSTGRES_PASSWORD:-1234}@postgres:5432/netease_db
+      # Worker processes and their database pools (Dockerfile.ngcorion's CMD,
+      # app/core/config.py). The database must accept
+      #   NGCORION_WORKERS x (DB_POOL_SIZE + DB_MAX_OVERFLOW)
+      # connections, which is why postgres below is started with
+      # POSTGRES_MAX_CONNECTIONS. Raise the three together for a larger
+      # inventory; the sizing table is in docs/fa/ADMIN_GUIDE.md.
+      NGCORION_WORKERS: ${NGCORION_WORKERS:-4}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-20}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-30}
       # Uvicorn only trusts X-Forwarded-For/X-Forwarded-Proto from a peer in
       # FORWARDED_ALLOW_IPS, which defaults to "127.0.0.1". Traefik reaches
       # this container over the "app" bridge network, not loopback, so its
@@ -212,6 +221,12 @@ services:
     restart: always
     image: docker.arvancloud.ir/postgres:17-alpine
     container_name: postgres
+    # The backend's pools allow NGCORION_WORKERS x (DB_POOL_SIZE +
+    # DB_MAX_OVERFLOW) connections (200 with the defaults), well past
+    # PostgreSQL's own default of 100: a busy worker would otherwise be
+    # refused a connection it is configured to open. Override together with
+    # the pool settings, not on its own.
+    command: ["postgres", "-c", "max_connections=${POSTGRES_MAX_CONNECTIONS:-200}"]
     environment:
       POSTGRES_DB: netease_db
       POSTGRES_USER: netease

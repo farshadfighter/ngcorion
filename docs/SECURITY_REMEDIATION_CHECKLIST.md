@@ -321,7 +321,8 @@ verifiable and revertible.
     bind-mounted in docker-compose.yml, so pins survive container recreation)
     with a `~/.ngcorion/known_hosts` fallback for bare-metal/dev — no manual
     configuration needed in either case. Writes are `flock`-guarded and atomic
-    because production runs `uvicorn --workers 4`.
+    because production runs several uvicorn workers (4 by default,
+    `NGCORION_WORKERS`).
   - **SSH paths found and fixed (7 connection sites, 5 in-app + 2 in a script)**:
     | Path | Client | Before | After |
     |---|---|---|---|

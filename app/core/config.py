@@ -28,6 +28,16 @@ class Settings(BaseSettings):
     # Set DATABASE_URL in .env file for production
     DATABASE_URL: str = "postgresql://netease:1234@localhost/netease_db"
 
+    # Connection pool, per backend worker process (app/core/database.py).
+    # The server runs NGCORION_WORKERS uvicorn workers and each opens its own
+    # pool, so PostgreSQL must accept
+    #   workers x (DB_POOL_SIZE + DB_MAX_OVERFLOW)
+    # connections; docker-compose sizes it with POSTGRES_MAX_CONNECTIONS
+    # (default 200 for 4 workers). Raise both together for a larger inventory -
+    # the sizing table is in docs/fa/ADMIN_GUIDE.md, "resource sizing".
+    DB_POOL_SIZE: int = 20
+    DB_MAX_OVERFLOW: int = 30
+
     # Security
     # WARNING: This default SECRET_KEY is INSECURE!
     # Generate a secure key with: openssl rand -hex 32

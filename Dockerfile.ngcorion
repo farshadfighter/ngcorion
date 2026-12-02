@@ -144,5 +144,12 @@ RUN chmod +x /app/entrypoint.sh
 # longer than that on a slow or busy VM, so every worker was killed while
 # starting, in a loop, and the server never came up (found on the appliance).
 # Two minutes still replaces a hung worker.
+#
+# Worker count is the one setting that changes with inventory size: each
+# worker is one CPU-bound process with its own database pool. NGCORION_WORKERS
+# defaults to 4; set it (docker-compose.yml, .env) to match the vCPU count and
+# raise DB_POOL_SIZE / POSTGRES_MAX_CONNECTIONS with it - the sizing table is
+# in docs/fa/ADMIN_GUIDE.md. A shell CMD so the default applies when the
+# variable is unset; `exec` keeps uvicorn as the process the container stops.
 ENTRYPOINT ["/app/entrypoint.sh"]
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4", "--timeout-worker-healthcheck", "120", "--no-server-header"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers \"${NGCORION_WORKERS:-4}\" --timeout-worker-healthcheck 120 --no-server-header"]

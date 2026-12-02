@@ -19,13 +19,15 @@ logger = logging.getLogger(__name__)
 # pool_recycle: Recycle connections after N seconds (prevents timeout issues)
 #
 # Configuration adjusted for concurrent audit operations:
-# - pool_size=20: Support up to 20 concurrent database connections
-# - max_overflow=30: Allow up to 30 additional temporary connections under load
-# - This allows ~50 concurrent operations before connection queueing
+# - pool_size (DB_POOL_SIZE, default 20): connections kept open per worker
+# - max_overflow (DB_MAX_OVERFLOW, default 30): temporary connections under load
+# Both are per worker process: with N uvicorn workers the database must accept
+# N x (pool_size + max_overflow) connections. docker-compose sizes PostgreSQL
+# with POSTGRES_MAX_CONNECTIONS for exactly that reason.
 engine = create_engine(
     settings.DATABASE_URL,
-    pool_size=getattr(settings, 'DB_POOL_SIZE', 20),  # Increased from 5 for concurrent audits
-    max_overflow=getattr(settings, 'DB_MAX_OVERFLOW', 30),  # Increased from 10
+    pool_size=settings.DB_POOL_SIZE,
+    max_overflow=settings.DB_MAX_OVERFLOW,
     pool_pre_ping=True,
     pool_recycle=3600,  # Recycle connections after 1 hour
 )

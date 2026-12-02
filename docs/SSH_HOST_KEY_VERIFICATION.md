@@ -73,9 +73,10 @@ The file is created `0600` on first pin. Entries are keyed by host **and port**
 (`10.0.0.1` for port 22, `[10.0.0.1]:2222` otherwise), matching paramiko's and
 OpenSSH's own convention.
 
-Writes are safe under `uvicorn --workers 4`: each read-modify-write takes an
-`flock` and replaces the file atomically, so two workers pinning different
-devices simultaneously cannot clobber each other.
+Writes are safe under several uvicorn workers (4 by default,
+`NGCORION_WORKERS`): each read-modify-write takes an `flock` and replaces the
+file atomically, so two workers pinning different devices simultaneously
+cannot clobber each other.
 
 ---
 
