@@ -173,14 +173,30 @@ class System:
 
     def ensure_env(self) -> Dict[str, str]:
         """Write /opt/ngcorion/.env. The secrets are made on the first run only: the
-        database was initialised with POSTGRES_PASSWORD, so a later run keeps them."""
+        database was initialised with POSTGRES_PASSWORD, so a later run keeps them.
+        The capacity keys set from the console are kept too."""
         existing = render.parse_env(self.read(ENV_FILE) or "")
         keys = render.new_secrets()
         for k in keys:
             if existing.get(k):
                 keys[k] = existing[k]
-        self.write(ENV_FILE, render.env_file(keys), mode=0o600)
+        capacity = {k: existing[k] for k in render.CAPACITY_KEYS if k in existing}
+        self.write(ENV_FILE, render.env_file(keys, capacity), mode=0o600)
         return keys
+
+    def capacity(self) -> Dict[str, str]:
+        """The capacity keys currently in .env (empty when never set: the image's defaults apply)."""
+        env = render.parse_env(self.read(ENV_FILE) or "")
+        return {k: env[k] for k in render.CAPACITY_KEYS if k in env}
+
+    def apply_capacity(self, workers: int) -> Dict[str, str]:
+        """Write the worker count and the database pool it implies into .env, keeping
+        the installation's secrets and every other setting already there."""
+        values = render.capacity_env(workers)
+        env = render.parse_env(self.read(ENV_FILE) or "")
+        env.update(values)
+        self.write(ENV_FILE, render.env_text(env), mode=0o600)
+        return values
 
     def ensure_tls_certificate(self, name: str) -> bool:
         """A self-signed certificate for the web interface, made once (the System

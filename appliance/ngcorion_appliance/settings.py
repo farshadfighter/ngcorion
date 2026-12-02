@@ -80,6 +80,18 @@ def server_list(value: str) -> List[str]:
     return out
 
 
+def workers(value: str) -> int:
+    """Backend worker processes (one per vCPU at most). Upper bound: uvicorn's
+    own supervisor does not need more, and each worker is a full process."""
+    try:
+        count = int((value or "").strip())
+    except ValueError:
+        raise ValueError("Enter a whole number of worker processes, e.g. 4")
+    if not 1 <= count <= 64:
+        raise ValueError("Enter a number from 1 to 64")
+    return count
+
+
 # The special characters NGCorion's password policy counts
 # (app/schemas/user.py, validate_password_strength).
 _SPECIAL = r"[!@#$%^&*()_+=\-[\]{};':\"\\|,.<>/?]"

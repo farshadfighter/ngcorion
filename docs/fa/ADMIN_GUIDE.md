@@ -93,8 +93,9 @@
 | ۱۰٬۰۰۰ | ۳۲ | ۶۴ گیگابایت | ۱۶ | ۴ ترابایت |
 | ۲۰٬۰۰۰ | ۴۸ | ۹۶ گیگابایت | ۲۴ | ۶ ترابایت |
 
-سه تنظیم باید با هم تغییر کنند (در `.env` کنار `docker-compose.yml` یا در
-اپلاینس `/opt/ngcorion/.env`، سپس `./deploy.sh` یا `docker compose up -d`):
+سه تنظیم باید با هم تغییر کنند. روی اپلاینس از منوی کنسول
+«Performance (workers and database connections)» و در نصب Docker در `.env` کنار
+`docker-compose.yml` (سپس `./deploy.sh` یا `docker compose up -d`):
 
 | متغیر | پیش‌فرض | کاربرد |
 |---|---|---|

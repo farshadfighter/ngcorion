@@ -10,8 +10,10 @@
   count, `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` (default 20 / 30, per worker) set its database pool,
   and PostgreSQL is started with `POSTGRES_MAX_CONNECTIONS` (default 200) so it accepts
   `workers x (pool + overflow)` connections — the old defaults could already exceed its own
-  limit of 100. Recommended values per inventory size (25 to 20,000 assets) are now in
-  `docs/fa/ADMIN_GUIDE.md`.
+  limit of 100. On the appliance, where there is no shell, a new console item
+  ("Performance (workers and database connections)") sets the worker count and the pool sizes it
+  implies, then restarts the stack. Recommended values per inventory size (25 to 20,000 assets)
+  are now in `docs/fa/ADMIN_GUIDE.md`.
 
 ## 2.7.0 — 2026-12-01
 

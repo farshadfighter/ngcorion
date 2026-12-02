@@ -200,6 +200,31 @@ def test_secrets_are_made_once(machine):
     assert oct(env_path.stat().st_mode & 0o777) == "0o600"
 
 
+def test_capacity_env_sizes_the_pool_and_database():
+    values = render.capacity_env(8)
+    assert values["NGCORION_WORKERS"] == "8" and values["DB_POOL_SIZE"] == "10"
+    # PostgreSQL must accept every connection the workers may open.
+    assert int(values["POSTGRES_MAX_CONNECTIONS"]) >= 8 * (10 + 10)
+    # A small machine never drops below PostgreSQL's own default.
+    assert int(render.capacity_env(2)["POSTGRES_MAX_CONNECTIONS"]) == 200
+
+
+def test_capacity_survives_a_setup_rerun(machine):
+    """The console writes the worker count into .env; the first-start setup rewrites
+    that file from scratch, so it must carry these keys over."""
+    system, _, root = machine
+    secrets = system.ensure_env()
+    system.apply_capacity(8)
+    env_path = root / "opt/ngcorion/.env"
+    assert oct(env_path.stat().st_mode & 0o777) == "0o600"
+    assert system.capacity()["NGCORION_WORKERS"] == "8"
+
+    system.ensure_env()
+    env = render.parse_env(env_path.read_text())
+    assert env["NGCORION_WORKERS"] == "8"
+    assert env["SECRET_KEY"] == secrets["SECRET_KEY"]
+
+
 def test_admin_password_never_on_a_command_line(machine):
     system, rec, _ = machine
     system.create_admin(GOOD_PASSWORD)
@@ -446,6 +471,22 @@ def test_menu_reset_password_and_errors_stay_in_the_menu(machine, monkeypatch):
     con = Scripted([str(labels.index("Host name") + 1), "ngc02"])
     menu.run_once(con, system)                   # no exception escapes to a shell
     assert any("permission denied" in line for line in con.output)
+
+
+def test_the_console_sets_the_worker_count_and_restarts(machine):
+    """The appliance offers no shell, so this menu item is the only way an operator can
+    match the worker count to the machine and the inventory size."""
+    system, rec, root = machine
+    system.mark_configured()
+    system.ensure_env()
+    labels = [label for label, _ in menu.menu_items(system)]
+    idx = str(labels.index("Performance (workers and database connections)") + 1)
+    menu.run_once(Scripted([idx, "8", "y"]), system)
+
+    env = render.parse_env((root / "opt/ngcorion/.env").read_text())
+    assert env["NGCORION_WORKERS"] == "8"
+    assert int(env["POSTGRES_MAX_CONNECTIONS"]) >= 8 * (10 + 10)
+    assert ["systemctl", "restart", "ngcorion.service"] in rec.commands()
 
 
 def test_a_failed_start_reports_the_compose_error(machine):

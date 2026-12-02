@@ -4,7 +4,7 @@ in, text out, so every file can be checked by tests before it reaches a
 machine.
 """
 import secrets
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from .settings import Network
 
@@ -62,14 +62,41 @@ def new_secrets() -> Dict[str, str]:
     }
 
 
-def env_file(keys: Dict[str, str]) -> str:
+def env_file(keys: Dict[str, str], capacity: Optional[Dict[str, str]] = None) -> str:
     """/opt/ngcorion/.env: read by docker compose for interpolation and passed to the backend
-    (env_file). Only this installation's secrets: the license server is built into NGCorion."""
+    (env_file). Only this installation's secrets, plus the capacity keys the console's
+    Performance screen owns; the license server is built into NGCorion."""
     values = {
         "SECRET_KEY": keys["SECRET_KEY"],
         "POSTGRES_PASSWORD": keys["POSTGRES_PASSWORD"],
         "NGCORION_TAG": "latest",
     }
+    values.update(capacity or {})
+    return env_text(values)
+
+
+# The keys the console's Performance screen writes. Kept when the first-start setup
+# rewrites .env, so running the setup again does not silently drop them.
+CAPACITY_KEYS = ("NGCORION_WORKERS", "DB_POOL_SIZE", "DB_MAX_OVERFLOW", "POSTGRES_MAX_CONNECTIONS")
+
+
+def capacity_env(workers: int) -> Dict[str, str]:
+    """The four capacity keys for a worker count.
+
+    Each worker keeps 10 database connections open with 10 more under load; PostgreSQL
+    is given that many plus 40 for maintenance and the console itself, never fewer than
+    its own default of 200. The sizing table behind these numbers is in
+    docs/fa/ADMIN_GUIDE.md.
+    """
+    return {
+        "NGCORION_WORKERS": str(workers),
+        "DB_POOL_SIZE": "10",
+        "DB_MAX_OVERFLOW": "10",
+        "POSTGRES_MAX_CONNECTIONS": str(max(200, workers * 20 + 40)),
+    }
+
+
+def env_text(values: Dict[str, str]) -> str:
     for k, v in values.items():
         if "\n" in v or '"' in v:
             raise ValueError(f"{k} cannot contain newlines or quotes")

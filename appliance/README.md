@@ -103,7 +103,8 @@ unattended.
 
 After the first start, the console shows the status (with the disk usage and
 SSH) and a menu: network, host name, NTP, a check of the connection to the
-license server, using the whole disk, SSH access, Docker's internal address range, the software update status,
+license server, using the whole disk, SSH access, Docker's internal address range,
+performance (worker processes and database connections), the software update status,
 restart, the application log, resetting the web administrator's password, reboot and shut down. There
 is no shell and no
 login prompt on any terminal; Ctrl-C only returns to the menu.

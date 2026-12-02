@@ -3,9 +3,11 @@ The appliance console on tty1: status and the few settings an operator needs,
 with no way to a shell. systemd restarts it if it ever exits
 (ngcorion-console.service), and no other terminal offers a login.
 """
+import os
 from typing import Callable, List, Optional, Tuple
 
 from . import LICENSE_SERVER_HOST
+from . import render
 from . import settings as S
 from . import wizard
 from .system import CommandFailed, System
@@ -100,6 +102,35 @@ def _update_status(console, system):
     for h in history[:5]:
         console.say(f"   {h.get('finished') or h.get('started')}  {h.get('from')} -> {h.get('to')}  {h.get('result')}")
     console.say(" New versions are installed on the web interface: Administration > Backup and software update.")
+
+
+def _capacity(console, system):
+    """Worker processes, and the database connections they imply.
+
+    This is the one setting that follows the inventory size rather than the network:
+    the license's asset count decides how many workers the machine should run, and
+    each worker opens its own database pool. Both live in .env, which nothing else
+    on the appliance lets an operator edit."""
+    cpus = os.cpu_count() or 4
+    current = int(system.capacity().get("NGCORION_WORKERS", "4"))
+    console.say(f" NGCorion runs worker processes, at most one per vCPU; this machine has {cpus}.")
+    console.say(f" Now: {current} worker(s). Recommended by inventory size: see the admin guide")
+    console.say(" (25 assets: 2, 500: 4, 2,500: 8, 5,000: 12, 10,000: 16, 20,000: 24).")
+    workers = wizard.ask_valid(console, "Worker processes", S.workers, str(current))
+    values = render.capacity_env(workers)
+    console.say(f" {values['NGCORION_WORKERS']} worker(s); {values['DB_POOL_SIZE']} database "
+                f"connections each (+{values['DB_MAX_OVERFLOW']} under load); PostgreSQL "
+                f"accepts up to {values['POSTGRES_MAX_CONNECTIONS']}.")
+    if workers == current:
+        console.say(" Nothing to change.")
+        return
+    if not console.confirm("Apply? NGCorion restarts and is unavailable for a minute or two",
+                           default=False):
+        return
+    system.apply_capacity(workers)
+    system.restart_stack()
+    console.say("Applied." if system.wait_healthy(timeout=600) else
+                "Applied, not healthy yet; see the application log.")
 
 
 def _restart(console, system):
@@ -253,6 +284,7 @@ def menu_items(system: System, ssh: bool = False) -> List[Tuple[str, Callable]]:
         ("Check the connection to the license server", _license_server),
         ("Use the whole disk (after enlarging it)", _grow_disk),
         ("Docker's internal address range", _docker_net),
+        ("Performance (workers and database connections)", _capacity),
         ("Software update status", _update_status),
         ("Restart NGCorion", _restart),
         ("Show the application log", _logs),
