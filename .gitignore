@@ -99,3 +99,6 @@ traefik/certs/*.crt
 # CVE database snapshots (hundreds of MB) are release artifacts, never committed.
 data/cve/*.ngcve
 appliance/output/
+
+# Inventory agent binaries (built by scripts/build_agent.sh, shipped in releases)
+agent-dist/

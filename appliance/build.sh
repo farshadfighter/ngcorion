@@ -41,6 +41,22 @@ echo "[appliance] NGCorion $VERSION -> $OUT"
 rm -rf "$OUT"
 mkdir -p "$STAGE/bundle"
 
+# The image carries the agent so the Agent page can hand it out (Dockerfile.ngcorion
+# copies agent-dist/). Build it here when Go is available; otherwise leave an empty
+# directory, which the image build needs and the download endpoint reports honestly as
+# "this installation carries no agent".
+AGENT_DIST="$REPO/agent-dist"
+mkdir -p "$AGENT_DIST"
+if [ -x "$AGENT_DIST/ngcorion-agent" ] && [ -x "$AGENT_DIST/ngcorion-agent.exe" ]; then
+    echo "[appliance] Using the agent binaries already in agent-dist/"
+elif command -v go >/dev/null 2>&1; then
+    echo "[appliance] Building the inventory agent..."
+    "$REPO/scripts/build_agent.sh"
+else
+    echo "[appliance] No Go toolchain: the image will carry no agent binaries." >&2
+    echo "[appliance] Build them with scripts/build_agent.sh (Go 1.22+) and run this again to include them." >&2
+fi
+
 if [ -n "${NGCORION_BACKEND_IMAGE:-}" ]; then
     # An image built and tested elsewhere (e.g. by CI), packaged as it is.
     echo "[appliance] Using the backend image $NGCORION_BACKEND_IMAGE"
