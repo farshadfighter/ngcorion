@@ -25,6 +25,10 @@ on:
         description: "Release tag (empty: v<VERSION> from app/core/config.py)"
         required: false
         default: ""
+      ref:
+        description: "Commit, branch or tag to build (empty: the ref this run started from). The workflow itself is taken from the branch it is run from, so a fix to the build can be used for an already-tagged commit."
+        required: false
+        default: ""
 
 permissions:
   contents: write  # create the draft release and upload to it
@@ -37,13 +41,15 @@ jobs:
   build:
     name: Build OVA and update package
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    # KVM builds in ~25 minutes; without it tcg takes an hour or more, so the
+    # limit is set for the slow path rather than the fast one.
+    timeout-minutes: 330
     env:
       PACKER_VERSION: "1.16.1"
       BASE_REGISTRY: docker.io
       PYPI_INDEX: https://pypi.org/simple
       NPM_REGISTRY: ""
-      PACKER_ACCELERATOR: kvm
+      # PACKER_ACCELERATOR is chosen per runner (KVM when present, tcg otherwise).
       # packer init downloads the qemu plugin through the GitHub API; with a
       # token it is not subject to the anonymous rate limit.
       PACKER_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -53,6 +59,12 @@ jobs:
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v7
+        id: checkout
+        with:
+          # A tag push leaves this empty and checks out the tag. A dispatch can name
+          # another ref, so the image can be built from a tag while the workflow file
+          # comes from main.
+          ref: ${{ inputs.ref }}
 
       - name: Version and release tag
         id: version
@@ -86,13 +98,30 @@ jobs:
           docker system prune -af >/dev/null
           df -h /
 
-      - name: Enable KVM
+      - name: Choose the build accelerator
+        id: accel
+        # /dev/kvm makes the VM build take minutes. A runner without it is not a
+        # reason to fail: packer can emulate the CPU instead (accel=tcg), which is
+        # slower but produces the same image. Set PACKER_ACCELERATOR to force one.
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
           sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          test -w /dev/kvm || { echo "::error::/dev/kvm is not available on this runner"; exit 1; }
+          sudo udevadm trigger --name-match=kvm || true
+          wanted="${PACKER_ACCELERATOR:-}"
+          if [ "$wanted" = "tcg" ]; then
+            accel=tcg
+          elif [ "$wanted" = "kvm" ]; then
+            test -w /dev/kvm || { echo "::error::PACKER_ACCELERATOR=kvm was forced but /dev/kvm is not available"; exit 1; }
+            accel=kvm
+          elif test -w /dev/kvm; then
+            accel=kvm
+          else
+            accel=tcg
+            echo "::warning::/dev/kvm is not available on this runner; building with tcg (software emulation). Expect an hour or more."
+          fi
+          echo "accelerator=$accel" >> "$GITHUB_OUTPUT"
+          echo "Accelerator: **$accel**" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install Packer, QEMU, xorriso
         run: |
@@ -110,6 +139,7 @@ jobs:
 
       - name: Build the appliance
         env:
+          PACKER_ACCELERATOR: ${{ steps.accel.outputs.accelerator }}
           # Also makes the signed software update package (scripts/make_update_package.py).
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           UPDATE_PACKAGE_PYTHON: uv run --no-project --with cryptography==50.0.2 python
@@ -178,10 +208,11 @@ jobs:
       - name: Release notes
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          BUILT_SHA: ${{ steps.checkout.outputs.commit }}
           SPLIT: ${{ steps.files.outputs.split }}
         run: |
           {
-            echo "NGCorion $VERSION virtual appliance, built from \`${GITHUB_SHA::12}\`."
+            echo "NGCorion $VERSION virtual appliance, built from \`${BUILT_SHA::12}\`."
             echo
             echo "| File | For |"
             echo "|---|---|"
@@ -224,13 +255,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
           TAG: ${{ steps.version.outputs.tag }}
+          BUILT_SHA: ${{ steps.checkout.outputs.commit }}
         run: |
           cd "appliance/output/$VERSION"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG exists: replacing its files"
             gh release edit "$TAG" --notes-file /tmp/notes.md
           else
-            gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+            gh release create "$TAG" --draft --target "$BUILT_SHA" \
               --title "NGCorion $VERSION appliance" --notes-file /tmp/notes.md
           fi
           gh release upload "$TAG" --clobber ./*
