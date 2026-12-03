@@ -85,3 +85,22 @@ TEMPLATES.manual("MDB-6.3", "chmod 640 the error log.")
 TEMPLATES.manual("MDB-7.3", "Set log_error in the option file and restart MariaDB.")
 TEMPLATES.manual("MDB-7.4", "Install the server_audit plugin (INSTALL SONAME 'server_audit') and turn "
                             "its logging on.")
+
+# ── the expanded rule set ────────────────────────────────────────────────
+
+TEMPLATES.manual("MDB-2.6", "chmod 640 the ssl_key file (and 644 the certificate).")
+TEMPLATES.manual("MDB-2.7", "DROP USER ''@'<host>' for every host it exists on.")
+TEMPLATES.manual("MDB-2.8", "Set a password (or unix_socket authentication) for every account.")
+TEMPLATES.manual("MDB-2.9", "Set the mysql account's shell to /usr/sbin/nologin.")
+TEMPLATES.manual("MDB-2.10", "Set umask 007 (or 027) for the mysql account.")
+TEMPLATES.manual("MDB-3.4", "REVOKE GRANT OPTION from accounts that do not administer the server.")
+TEMPLATES.manual("MDB-3.5", "Review accounts whose password has not changed in a year.")
+TEMPLATES.manual("MDB-4.5", "Grant schema privileges to named application accounts, not to '%' hosts.")
+TEMPLATES.manual("MDB-4.6", "REVOKE DROP on application schemas from accounts that only read or "
+                            "write.")
+TEMPLATES.manual("MDB-4.7", "Avoid SQL SECURITY DEFINER on routines an application account may call.")
+TEMPLATES.manual("MDB-5.3", "Set simple_password_check_minimal_length and enable "
+                            "password_reuse_check.")
+TEMPLATES.manual("MDB-6.4", "chmod 640 the error log and 750 its directory.")
+TEMPLATES.manual("MDB-6.5", "chmod 640 the ssl_key file.")
+TEMPLATES.manual("MDB-7.5", "chmod 640 the binary log files.")

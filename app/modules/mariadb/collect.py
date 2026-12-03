@@ -60,6 +60,17 @@ SQL_COMMANDS: Dict[str, str] = {
                         "'status', PLUGIN_STATUS)), JSON_ARRAY()) FROM information_schema.PLUGINS"),
     "MDB_DBS": _sql("SELECT COALESCE(JSON_ARRAYAGG(SCHEMA_NAME), JSON_ARRAY()) "
                     "FROM information_schema.SCHEMATA"),
+    # Schema-level privileges: who may create, drop or grant inside a schema.
+    "MDB_DB_PRIVS": _sql(
+        "SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT('user', User, 'host', Host, 'db', Db, "
+        "'grant', Grant_priv = 'Y', 'drop', Drop_priv = 'Y', 'alter', Alter_priv = 'Y', "
+        "'create', Create_priv = 'Y')), JSON_ARRAY()) FROM mysql.db"),
+    # Anonymous accounts are a separate row with an empty user name.
+    "MDB_ANON": _sql("SELECT COUNT(*) FROM mysql.user WHERE User = ''"),
+    # Accounts whose password is empty (not unix_socket).
+    "MDB_EMPTY_PW": _sql(
+        "SELECT COALESCE(JSON_ARRAYAGG(CONCAT(User, '@', Host)), JSON_ARRAY()) FROM mysql.user "
+        "WHERE COALESCE(Password, '') = '' AND plugin NOT IN ('unix_socket', 'auth_socket')"),
 }
 
 _CNF = (
@@ -87,13 +98,29 @@ _FILES = (
     "echo END"
 )
 
+_ACCOUNT = (
+    "id mysql 2>/dev/null || echo 'no-mysql-account'; "
+    "echo \"shell=$(getent passwd mysql | cut -d: -f7)\"; "
+    "echo \"umask=$(su -s /bin/sh mysql -c umask 2>/dev/null)\"; echo END"
+)
+
+_SSL_FILES = (
+    "h=$(mariadbd --verbose --help 2>/dev/null || mysqld --verbose --help 2>/dev/null); "
+    "v() { echo \"$h\" | awk -v k=\"$1\" '$1==k { if ($2 !~ /^\\(No/) print $2; exit }'; }; "
+    "for f in \"$(v ssl-ca)\" \"$(v ssl-cert)\" \"$(v ssl-key)\" \"$(v datadir)\"mysql\"\"; do "
+    "[ -n \"$f\" ] && [ -e \"$f\" ] && echo \"$f|$(stat -c '%a|%U|%G' \"$f\" 2>/dev/null)\"; done; echo END"
+)
+
 _PROC = (
     "for d in /proc/[0-9]*; do c=$(tr '\\0' ' ' < $d/cmdline 2>/dev/null); [ -n \"$c\" ] || continue; "
     "set -- $c; b=$(basename \"$1\"); { [ \"$b\" = mariadbd ] || [ \"$b\" = mysqld ]; } && "
     "echo \"$(stat -c %U $d)|$c\"; done; echo END"
 )
 
-SHELL_COMMANDS: Dict[str, str] = {"MDB_CNF": _CNF, "MDB_FILES": _FILES, "MDB_PROC": _PROC}
+SHELL_COMMANDS: Dict[str, str] = {
+    "MDB_CNF": _CNF, "MDB_FILES": _FILES, "MDB_PROC": _PROC,
+    "MDB_ACCOUNT": _ACCOUNT, "MDB_SSL_FILES": _SSL_FILES,
+}
 
 _PASSWORD_LINE = re.compile(r"^(\s*(?:password|ssl[-_]?key[-_]?password)\s*=\s*)(.*)$", re.I | re.M)
 

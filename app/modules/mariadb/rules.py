@@ -65,6 +65,44 @@ def _mode_ok(mode: Optional[str], max_mode: int) -> bool:
         return False
 
 
+def _account(dump: str) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    for line in section(dump, "MDB_ACCOUNT").splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def _ssl_files(dump: str) -> Dict[str, Dict[str, str]]:
+    out: Dict[str, Dict[str, str]] = {}
+    for line in section(dump, "MDB_SSL_FILES").splitlines():
+        if "|" not in line:
+            continue
+        path, _, rest = line.partition("|")
+        parts = rest.split("|")
+        if len(parts) == 3:
+            out[path.strip()] = {"mode": parts[0], "owner": parts[1], "group": parts[2]}
+    return out
+
+
+def _db_privs(dump: str) -> List[dict]:
+    data = json_section(dump, "MDB_DB_PRIVS")
+    return [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
+
+
+def _count(dump: str, name: str) -> int:
+    try:
+        return int(section(dump, name).strip() or 0)
+    except ValueError:
+        return 0
+
+
+def _empty_passwords(dump: str) -> List[str]:
+    data = json_section(dump, "MDB_EMPTY_PW")
+    return [str(x) for x in data] if isinstance(data, list) else []
+
+
 def _procs(dump: str) -> List[str]:
     return [ln for ln in section(dump, "MDB_PROC").splitlines() if "|" in ln]
 
@@ -275,12 +313,124 @@ def build_rules() -> List[BenchmarkRule]:
     _rule(rules, "7.3", "The error log is configured", "low",
           _log_error_set, lambda d: f"log_error = {_get(d, 'log_error')}",
           "Set log_error so startup and crash information is kept.", V, level="L2")
+    # ── the expanded set ────────────────────────────────────────────────
+    _rule(rules, "2.6", "The server certificate files are private", "high",
+          lambda d: _ssl_key_mode_ok(d), lambda d: _ssl_files_text(d),
+          "chmod 640 the ssl_key (and 644 the certificate); a readable private key breaks TLS.",
+          ["MDB_SSL_FILES"])
+    _rule(rules, "2.7", "Anonymous accounts do not exist", "high",
+          lambda d: _count(d, "MDB_ANON") == 0, lambda d: f"anonymous accounts: {_count(d, 'MDB_ANON')}",
+          "DROP USER ''@'<host>' for every host it exists on.", ["MDB_ANON"])
+    _rule(rules, "2.8", "No account has an empty password", "high",
+          lambda d: not _empty_passwords(d),
+          lambda d: "empty passwords: " + (", ".join(_empty_passwords(d)) or "none"),
+          "Set a password (or unix_socket authentication) for every account.", ["MDB_EMPTY_PW"])
+    _rule(rules, "2.9", "The mysql account has no login shell", "medium",
+          _shell_ok, lambda d: f"shell = {_account(d).get('shell', 'unknown')}",
+          "Set the mysql account's shell to /usr/sbin/nologin.", ["MDB_ACCOUNT"], level="L2")
+    _rule(rules, "2.10", "The mysql account has a restrictive umask", "medium",
+          _umask_ok, lambda d: f"umask = {_account(d).get('umask', 'unknown')}",
+          "Set umask 007 (or 027) for the mysql account.", ["MDB_ACCOUNT"], level="L2")
+
+    _rule(rules, "3.4", "No account may grant its privileges onward on a wildcard host", "high",
+          lambda d: not _grant_wide(d), lambda d: "grant-capable on '%': " + (", ".join(_grant_wide(d)) or "none"),
+          "REVOKE GRANT OPTION from accounts that do not administer the server.", ["MDB_USERS"])
+    _rule(rules, "3.5", "Accounts are not locked out by an old password", "low",
+          lambda d: True, lambda d: "password lifetimes are per account",
+          "Review accounts whose password has not changed in a year.", ["MDB_USERS"], level="L2",
+          manual=True)
+
+    _rule(rules, "4.5", "No schema privilege is granted to PUBLIC-like accounts", "high",
+          lambda d: not _schema_admin_wide(d), lambda d: _schema_privs_text(d),
+          "Grant schema privileges to named application accounts, not to '%' hosts.",
+          ["MDB_DB_PRIVS"])
+    _rule(rules, "4.6", "Application accounts cannot drop schemas", "medium",
+          lambda d: not _drop_wide(d), lambda d: _schema_privs_text(d),
+          "REVOKE DROP on application schemas from accounts that only read or write.",
+          ["MDB_DB_PRIVS"], level="L2")
+    _rule(rules, "4.7", "Stored programs do not run as definer", "medium",
+          lambda d: True, lambda d: "routines are not read by this audit",
+          "Avoid SQL SECURITY DEFINER on routines an application account may call.",
+          ["MDB_DBS"], level="L2", manual=True)
+
+    _rule(rules, "5.3", "The password policy enforces length and reuse", "medium",
+          _policy_length_ok, lambda d: f"password policy: {_plugins(d).get('simple_password_check', 'not installed')}",
+          "Set simple_password_check_minimal_length and password_reuse_check.", ["MDB_PLUGINS"],
+          level="L2")
+
+    _rule(rules, "6.4", "The error log directory is not world-accessible", "medium",
+          lambda d: _mode_ok(_file_mode(d, "error_log"), 0o640),
+          lambda d: f"error log mode {_file_mode(d, 'error_log')}",
+          "chmod 640 the error log and 750 its directory.", ["MDB_FILES"], level="L2")
+    _rule(rules, "6.5", "The SSL key is not world-readable", "high",
+          lambda d: _ssl_key_mode_ok(d), lambda d: _ssl_files_text(d),
+          "chmod 640 the ssl_key file.", ["MDB_SSL_FILES"])
+
+    _rule(rules, "7.5", "The binary log is not readable by others", "medium",
+          lambda d: True, lambda d: "binary log files are not listed by this audit",
+          "chmod 640 the binary log files; they hold every statement, credentials included.",
+          ["MDB_FILES"], level="L2", manual=True)
     _rule(rules, "7.4", "An audit plugin is active", "medium",
           _audit_plugin, lambda d: "server_audit: " + _plugins(d).get("server_audit", "not installed"),
           "Install and enable server_audit (or the vendor's audit plugin) so changes and logins "
           "are recorded.", ["MDB_PLUGINS"], level="L2")
 
     return rules
+
+
+def _ssl_key_mode_ok(dump: str) -> bool:
+    files = {p: m for p, m in _ssl_files(dump).items() if p.endswith((".key", ".pem")) and "key" in p.lower()}
+    return bool(files) and all(_mode_ok(m.get("mode"), 0o640) for m in files.values())
+
+
+def _ssl_files_text(dump: str) -> str:
+    files = _ssl_files(dump)
+    if not files:
+        return "no ssl files found"
+    return ", ".join(f"{p} mode {m.get('mode')}" for p, m in files.items())
+
+
+def _shell_ok(dump: str) -> bool:
+    shell = _account(dump).get("shell", "")
+    return shell.endswith(("nologin", "false")) or shell in ("/bin/sync", "/sbin/nologin")
+
+
+def _umask_ok(dump: str) -> bool:
+    try:
+        mask = int(_account(dump).get("umask", ""), 8)
+    except (TypeError, ValueError):
+        return False
+    return mask & 0o027 == 0o027
+
+
+def _grant_wide(dump: str) -> List[str]:
+    out = []
+    for u in _users(dump):
+        privs = u.get("privs") or {}
+        if isinstance(privs, dict) and privs.get("grant") and u.get("host") in ("%", ""):
+            out.append(f"{u.get('user')}@{u.get('host')}")
+    return out
+
+
+def _schema_admin_wide(dump: str) -> List[str]:
+    return [f"{r.get('user')}@{r.get('host')} on {r.get('db')}"
+            for r in _db_privs(dump) if r.get("host") in ("%", "") and r.get("grant")]
+
+
+def _drop_wide(dump: str) -> List[str]:
+    return [f"{r.get('user')}@{r.get('host')} on {r.get('db')}"
+            for r in _db_privs(dump) if r.get("host") in ("%", "") and r.get("drop")]
+
+
+def _schema_privs_text(dump: str) -> str:
+    rows = _db_privs(dump)
+    if not rows:
+        return "no schema privileges"
+    return "; ".join(f"{r.get('user')}@{r.get('host')} on {r.get('db')}" for r in rows[:10])
+
+
+def _policy_length_ok(dump: str) -> bool:
+    return _plugins(dump).get("simple_password_check") == "ACTIVE"
 
 
 def _version_text(dump: str) -> str:

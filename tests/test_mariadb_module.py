@@ -42,6 +42,14 @@ def _good_dump(**overrides):
                   "cnf|/etc/mysql/my.cnf|root|root|640|regular file\n"
                   "error_log|/var/log/mysql/error.log|mysql|adm|640|regular file",
         MDB_PROC="mysql|/usr/sbin/mariadbd",
+        MDB_DB_PRIVS=json.dumps([{"user": "app", "host": "10.0.0.0/8", "db": "app",
+                                  "grant": False, "drop": False, "alter": True, "create": False}]),
+        MDB_ANON="0",
+        MDB_EMPTY_PW=json.dumps([]),
+        MDB_ACCOUNT="shell=/usr/sbin/nologin\numask=0027",
+        MDB_SSL_FILES="/etc/mysql/ssl/ca.pem|644|mysql|mysql\n"
+                      "/etc/mysql/ssl/server-cert.pem|644|mysql|mysql\n"
+                      "/etc/mysql/ssl/server-key.pem|640|mysql|mysql",
     )
     sections.update(overrides)
     return assemble(sections)
@@ -92,6 +100,22 @@ def test_a_unix_socket_account_needs_no_password():
 def test_file_privilege_on_a_wildcard_host_is_flagged():
     dump = _good_dump(MDB_USERS=json.dumps([_user(host="%", file_priv=True)]))
     assert _findings(dump)["MDB-4.2"]["compliant"] is False
+
+
+@pytest.mark.parametrize("section,value,rule", [
+    ("MDB_ANON", "2", "MDB-2.7"),
+    ("MDB_EMPTY_PW", json.dumps(["app@%"]), "MDB-2.8"),
+    ("MDB_ACCOUNT", "shell=/bin/bash\numask=0027", "MDB-2.9"),
+    ("MDB_ACCOUNT", "shell=/usr/sbin/nologin\numask=0000", "MDB-2.10"),
+    ("MDB_DB_PRIVS", json.dumps([{"user": "app", "host": "%", "db": "app", "grant": True,
+                                  "drop": False}]), "MDB-4.5"),
+    ("MDB_DB_PRIVS", json.dumps([{"user": "app", "host": "%", "db": "app", "grant": False,
+                                  "drop": True}]), "MDB-4.6"),
+    ("MDB_SSL_FILES", "/etc/mysql/ssl/server-key.pem|644|mysql|mysql", "MDB-6.5"),
+])
+def test_an_expanded_weak_setting_fails_its_check(section, value, rule):
+    findings = _findings(_good_dump(**{section: value}))
+    assert findings[rule]["compliant"] is False
 
 
 def test_the_test_schema_is_flagged():
