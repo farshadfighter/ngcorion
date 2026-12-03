@@ -75,7 +75,8 @@ def test_the_assets_overview_counts_only_the_scope(db):
     t = AssetType(type_name=f"SD type {_n()}", category="server")
     db.add(t)
     db.flush()
-    inside, _outside = _asset(db, t), _asset(db, t)
+    inside = _asset(db, t, manufacturer="Fortinet")
+    _outside = _asset(db, t, manufacturer="Cisco")
     user = _limited(db, inside)
 
     admin = A.overview(db, _user(db, UserRole.ADMIN), now=NOW)
@@ -85,7 +86,8 @@ def test_the_assets_overview_counts_only_the_scope(db):
     assert admin["totals"]["total"] == db.query(func.count(Asset.id)).scalar()
     # Every breakdown row is an in-scope asset; nothing of the other one leaks through.
     assert sum(r["count"] for r in limited["by_type"]) == 1
-    assert sum(r["count"] for r in limited["by_vendor"] if r["count"]) == 1
+    assert sum(r["count"] for r in limited["by_vendor"]) == 1
+    assert [r["name"] for r in limited["by_vendor"]] == ["Fortinet"]
 
 
 def test_licence_use_stays_organization_wide(db):
