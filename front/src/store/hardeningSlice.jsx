@@ -71,6 +71,9 @@ const DEVICE_API_PATH_MAP = {
     // MongoDB family
     "mongodb": "mongodb",
 
+    // MariaDB
+    "mariadb": "mariadb",
+
     // PostgreSQL
     "postgresql": "postgresql",
 
@@ -151,6 +154,7 @@ export const getDeviceName = (deviceType) => {
         "docker":           "Docker",
         "kubernetes":       "Kubernetes",
         "mysql":            "MySQL 8",
+        "mariadb":          "MariaDB",
         "postgresql":       "PostgreSQL",
         "redis":            "Redis",
         "esxi":             "VMware ESXi",
@@ -245,6 +249,17 @@ export const buildCredentialsPayload = (deviceType, credentials) => {
                 mysql_username: credentials.mysql_username || "root",
                 mysql_password: credentials.mysql_password,
                 mysql_port:     credentials.mysql_port || 3306,
+            };
+
+        case "mariadb":
+            return {
+                ssh_username: credentials.ssh_username,
+                ssh_password: credentials.ssh_password,
+                ssh_port:     credentials.ssh_port || 22,
+                ...(credentials.sudo_password && { sudo_password: credentials.sudo_password }),
+                mariadb_username: credentials.mariadb_username || "root",
+                mariadb_password: credentials.mariadb_password,
+                mariadb_port:     credentials.mariadb_port || 3306,
             };
 
         case "postgresql":

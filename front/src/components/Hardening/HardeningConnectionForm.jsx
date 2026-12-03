@@ -12,6 +12,7 @@ import {
     isFortinet,
     isMongo,
     isMySQL,
+    isMariaDB,
     isPostgres,
     isRedis,
     isESXi,
@@ -56,6 +57,9 @@ export const HardeningConnectionForm = ({ onSubmit, onCancel }) => {
         mysql_username:   "root",
         mysql_password:   "",
         mysql_port:       "3306",
+        mariadb_username: "root",
+        mariadb_password: "",
+        mariadb_port:     "3306",
         pg_username:      "postgres",
         pg_password:      "",
         pg_port:          "5432",
@@ -149,6 +153,7 @@ export const HardeningConnectionForm = ({ onSubmit, onCancel }) => {
             if (!formData.ssh_username?.trim()) errs.ssh_username = t("Username is required");
             if (!formData.ssh_password?.trim()) errs.ssh_password = t("Password is required");
             if (isMySQL(dt) && !formData.mysql_password?.trim()) errs.mysql_password = t("Password is required");
+            if (isMariaDB(dt) && !formData.mariadb_password?.trim()) errs.mariadb_password = t("Password is required");
             if (isPostgres(dt) && !formData.pg_password?.trim()) errs.pg_password = t("Password is required");
         }
 
@@ -203,6 +208,9 @@ export const HardeningConnectionForm = ({ onSubmit, onCancel }) => {
                 ...(isMySQL(dt)    && { mysql_username: formData.mysql_username || "root",
                                         mysql_password: formData.mysql_password,
                                         mysql_port: parseInt(formData.mysql_port) || 3306 }),
+                ...(isMariaDB(dt)  && { mariadb_username: formData.mariadb_username || "root",
+                                        mariadb_password: formData.mariadb_password,
+                                        mariadb_port: parseInt(formData.mariadb_port) || 3306 }),
                 ...(isPostgres(dt) && { pg_username: formData.pg_username || "postgres",
                                         pg_password: formData.pg_password,
                                         pg_port: parseInt(formData.pg_port) || 5432 }),

@@ -336,6 +336,41 @@ class MySQLConnector(SSHConnector):
             yield conn
 
 
+class MariaDBConnector(MySQLConnector):
+    """MariaDB over SSH: the same mysql client and the same password handling as
+    MySQL, with the MariaDB account fields so the two logins are never mixed up."""
+    key = "ssh_mariadb"
+    request_fields = {
+        **SSHConnector.request_fields,
+        "mariadb_username": (str, Field("root", min_length=1, description="MariaDB account, not stored")),
+        "mariadb_password": (str, Field(..., min_length=1, description="MariaDB password, not stored")),
+        "mariadb_port": (int, Field(3306, ge=1, le=65535)),
+    }
+    credential_fields = SSHConnector.credential_fields + [
+        CredentialField(name="mariadb_username", label="MariaDB Username", type="text", default="root"),
+        CredentialField(name="mariadb_password", label="MariaDB Password", type="password", required=True),
+        CredentialField(name="mariadb_port", label="MariaDB Port", type="number", default="3306"),
+    ]
+    required_for_schedule = frozenset({"ssh_username", "ssh_password", "mariadb_password"})
+
+    @contextmanager
+    def open(self, ip: str, creds: Dict[str, Any]):
+        """Connect over SSH, then prove the MariaDB login before yielding."""
+        if "\n" in (creds.get("mariadb_password") or ""):
+            raise PermissionError("The MariaDB password cannot contain a line break")
+        with SSHConnector.open(self, ip, creds) as shell:
+            conn = MySQLConnection(shell, creds.get("mariadb_username") or "root",
+                                   int(creds.get("mariadb_port") or 3306), creds["mariadb_password"])
+            probe = conn.run(SQL_PREFIX + "SELECT 1")
+            if probe.strip() != "1":
+                if "Access denied" in probe:
+                    raise PermissionError(f"MariaDB login rejected: {probe.split(':', 2)[-1].strip()}")
+                if "not found" in probe:
+                    raise ConnectionError("The mysql client is not installed on this host")
+                raise ConnectionError(f"Cannot reach MariaDB on 127.0.0.1:{conn._port}: {probe[:200]}")
+            yield conn
+
+
 # ── SSH to an ESXi host (busybox shell, no sudo) ─────────────────────────
 
 class ESXiConnector(SSHConnector):
@@ -662,6 +697,7 @@ class SophosConnector(Connector):
 
 CONNECTORS: Dict[str, Connector] = {"winrm": WinRMConnector(), "ssh": SSHConnector(), "ssh_mysql": MySQLConnector(),
                                     "ssh_postgres": PostgresConnector(), "ssh_redis": RedisConnector(),
+                                    "ssh_mariadb": MariaDBConnector(),
                                     "ssh_esxi": ESXiConnector(),
                                     "ssh_nginx": NginxConnector(), "sophos_api": SophosConnector()}
 

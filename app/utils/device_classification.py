@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 # Canonical device families. These line up with the audit/hardening DeviceType
 # enum (cisco/linux/windows/fortinet/apache/mongodb/mssql).
-FAMILIES = ("fortinet", "sophos", "cisco", "mongodb", "mssql", "mysql", "postgresql", "redis", "apache", "active_directory", "dns_server", "dhcp_server", "iis", "docker", "kubernetes", "esxi", "nginx", "windows", "linux")
+FAMILIES = ("fortinet", "sophos", "cisco", "mongodb", "mssql", "mysql", "mariadb", "postgresql", "redis", "apache", "active_directory", "dns_server", "dhcp_server", "iis", "docker", "kubernetes", "esxi", "nginx", "windows", "linux")
 
 # Windows Server roles audited as their own target. A host carrying one of
 # these roles is still a Windows Server: it stays in the Windows target's
@@ -44,7 +44,7 @@ _HOST_FAMILIES = {"linux", "windows"}
 # Service families that legitimately run on top of a host OS. When one of these
 # is requested we also keep host-OS assets (they may run that service), rather
 # than excluding them.
-_SERVICE_FAMILIES = {"apache", "mongodb", "mssql", "mysql", "postgresql", "redis", "nginx"}
+_SERVICE_FAMILIES = {"apache", "mongodb", "mssql", "mysql", "mariadb", "postgresql", "redis", "nginx"}
 
 # Keyword signals per family, checked in priority order (most specific first so
 # e.g. "MongoDB on Ubuntu" resolves to mongodb, not linux).
@@ -56,6 +56,7 @@ _FAMILY_KEYWORDS = [
     ("cisco", ("cisco", "catalyst", "nexus", "ios-xe", "ios xe", "nx-os")),
     ("mongodb", ("mongodb", "mongo")),
     # Before mssql: "MySQL Server" contains "sql server".
+    ("mariadb", ("mariadb",)),
     ("mysql", ("mysql",)),
     ("redis", ("redis", "valkey")),
     ("mssql", ("mssql", "sql server", "sqlserver", "microsoft sql")),
@@ -90,6 +91,8 @@ def normalize_device_type(device_type: Optional[str]) -> Optional[str]:
         return "windows"
     if dt.startswith("postgres"):
         return "postgresql"
+    if dt.startswith("mariadb"):
+        return "mariadb"
     if dt.startswith("mssql"):
         return "mssql"
     # cisco, fortinet, apache, mongodb (and any already-normalized value)

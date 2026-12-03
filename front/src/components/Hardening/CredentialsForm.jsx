@@ -10,6 +10,7 @@ import {
     isFortinet,
     isMongo,
     isMySQL,
+    isMariaDB,
     isPostgres,
     isRedis,
     needsSudo,
@@ -245,6 +246,24 @@ export default function CredentialsForm({
                     <div className="hardening-form-group">
                         <label>{t("MySQL Port")}</label>
                         <input type="number" name="mysql_port" value={value.mysql_port} onChange={onChange} placeholder="3306" autoComplete="off" style={inputStyle} />
+                    </div>
+                </>
+            )}
+
+            {/* MariaDB: database login */}
+            {isMariaDB(deviceType) && (
+                <>
+                    <div className="hardening-form-group">
+                        <label>{t("MariaDB Username")}</label>
+                        <input type="text" name="mariadb_username" value={value.mariadb_username} onChange={onChange} placeholder="root" autoComplete="off" style={inputStyle} />
+                    </div>
+                    <div className="hardening-form-group">
+                        <label>{t("MariaDB Password")} *</label>
+                        <input type="password" name="mariadb_password" value={value.mariadb_password} onChange={onChange} placeholder={t("MariaDB password")} autoComplete="off" style={inputStyle} />
+                    </div>
+                    <div className="hardening-form-group">
+                        <label>{t("MariaDB Port")}</label>
+                        <input type="number" name="mariadb_port" value={value.mariadb_port} onChange={onChange} placeholder="3306" autoComplete="off" style={inputStyle} />
                     </div>
                 </>
             )}

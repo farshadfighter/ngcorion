@@ -4,6 +4,17 @@
 
 ### New
 
+- **MariaDB is audited and hardened against the CIS MariaDB Benchmark.** A new
+  `mariadb` family reuses the MySQL protocol and client but its own MariaDB queries
+  (`information_schema.GLOBAL_VARIABLES`, `mysql.user` with MariaDB's columns), so a
+  MariaDB server is never asked for the MySQL 8 tables it does not have. It covers the
+  installation and process account, bind address, TLS and `tls_version`, LOCAL INFILE,
+  symbolic links, anonymous and passwordless accounts (a `unix_socket` account is not
+  an empty password), FILE and SUPER on wildcard hosts, the test schema, the password
+  policy plugin, data-directory and option-file modes, the general/slow query logs and
+  an audit plugin. Dynamic settings are fixed with `SET GLOBAL` plus a drop-in option
+  file and verified with PASS/FAIL; startup-only settings and account removals are
+  manual.
 - **Redis is audited and hardened against the CIS Redis Benchmark.** A new `redis`
   family (SSH + `redis-cli`) covers the installation (supported release, process
   account), the network surface (protected mode, bind addresses, unix socket and its

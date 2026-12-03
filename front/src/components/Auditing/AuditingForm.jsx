@@ -14,6 +14,7 @@ import {
     isFortinet,
     isMongo,
     isMySQL,
+    isMariaDB,
     isPostgres,
     isRedis,
     isESXi,
@@ -52,6 +53,9 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
         mysql_username:   "root",
         mysql_password:   "",
         mysql_port:       "3306",
+        mariadb_username: "root",
+        mariadb_password: "",
+        mariadb_port:     "3306",
         pg_username:      "postgres",
         pg_password:      "",
         pg_port:          "5432",
@@ -146,6 +150,7 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
             if (!formData.ssh_username?.trim()) newErrors.ssh_username = t("Username is required");
             if (!formData.ssh_password?.trim()) newErrors.ssh_password = t("Password is required");
             if (isMySQL(dt) && !formData.mysql_password?.trim()) newErrors.mysql_password = t("Password is required");
+            if (isMariaDB(dt) && !formData.mariadb_password?.trim()) newErrors.mariadb_password = t("Password is required");
             if (isPostgres(dt) && !formData.pg_password?.trim()) newErrors.pg_password = t("Password is required");
         }
 
@@ -178,6 +183,9 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
             mysql_username:   formData.mysql_username,
             mysql_password:   formData.mysql_password,
             mysql_port:       formData.mysql_port,
+            mariadb_username: formData.mariadb_username,
+            mariadb_password: formData.mariadb_password,
+            mariadb_port:     formData.mariadb_port,
             pg_username:      formData.pg_username,
             pg_password:      formData.pg_password,
             pg_port:          formData.pg_port,
@@ -484,6 +492,49 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
                                             type="number"
                                             name="mysql_port"
                                             value={formData.mysql_port}
+                                            onChange={handleChange}
+                                            placeholder="3306"
+                                            autoComplete="off"
+                                        />
+                                    </div>
+                                </>
+                            )}
+
+                            {isMariaDB(dt) && (
+                                <>
+                                    <div className="form-group">
+                                        <label>{t("MariaDB Username")}</label>
+                                        <input
+                                            type="text"
+                                            name="mariadb_username"
+                                            value={formData.mariadb_username}
+                                            onChange={handleChange}
+                                            placeholder="root"
+                                            autoComplete="off"
+                                        />
+                                    </div>
+                                    <div className="form-group">
+                                        <label>
+                                            {t("MariaDB Password")}
+                                            <span className="required" style={{ color: "#ef4444" }}>*</span>
+                                        </label>
+                                        <input
+                                            type="password"
+                                            name="mariadb_password"
+                                            value={formData.mariadb_password}
+                                            onChange={handleChange}
+                                            className={errors.mariadb_password ? "error" : ""}
+                                            placeholder={t("MariaDB password")}
+                                            autoComplete="off"
+                                        />
+                                        {errors.mariadb_password && <span className="error-message">{errors.mariadb_password}</span>}
+                                    </div>
+                                    <div className="form-group">
+                                        <label>{t("MariaDB Port")}</label>
+                                        <input
+                                            type="number"
+                                            name="mariadb_port"
+                                            value={formData.mariadb_port}
                                             onChange={handleChange}
                                             placeholder="3306"
                                             autoComplete="off"
