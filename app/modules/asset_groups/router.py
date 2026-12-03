@@ -29,6 +29,8 @@ from app.models.asset_groups import (AssetGroup, AssetGroupMember, AssetTag, Cre
 from app.models.enums import StatusEnum
 from app.models.scheduling import ScheduledJob
 from app.models.security_audit_log import log_action
+from app.modules.asset_scope.enforcement import (require_assets_in_scope,
+                                                 scoped_asset_ids)
 
 from . import groups as G
 from . import profiles as P
@@ -107,6 +109,15 @@ def _assets_out(db: Session, ids: List[int], limit: Optional[int] = None) -> Lis
              "tags": tags.get(i, [])} for i, n, ip, s, t in rows]
 
 
+def _scoped_ids(db: Session, user: User, ids: List[int]) -> List[int]:
+    """The ids the caller may see: a limited operator gets only their own assets."""
+    scope = scoped_asset_ids(db, user)
+    if scope is None:
+        return ids
+    allowed = set(scope)
+    return [i for i in ids if i in allowed]
+
+
 def _name_taken(db: Session, model, name: str, own_id: Optional[int] = None) -> bool:
     q = db.query(model.id).filter(func.lower(model.name) == name.strip().lower())
     if own_id is not None:
@@ -124,15 +135,17 @@ def _get_group(db: Session, group_id: int) -> AssetGroup:
 @groups_router.get("")
 def list_groups(current_user: User = Depends(require_permission("ASSET_LIST", "read")),
                 db: Session = Depends(get_db)):
-    """Groups with their current asset count (a dynamic group's rules are evaluated now)."""
-    return [_group_out(db, g) for g in db.query(AssetGroup).order_by(AssetGroup.name)]
+    """Groups with their current asset count (a dynamic group's rules are evaluated now); a
+    limited operator counts only their own assets."""
+    return [_group_out(db, g, len(_scoped_ids(db, current_user, G.member_ids(db, g))))
+            for g in db.query(AssetGroup).order_by(AssetGroup.name)]
 
 
 @groups_router.post("/preview")
 def preview(body: PreviewBody, current_user: User = Depends(require_permission("ASSET_LIST", "read")),
             db: Session = Depends(get_db)):
     """The assets these rules select right now (the first 50) and how many there are."""
-    ids = G.rule_member_ids(db, _rules(body.rules))
+    ids = _scoped_ids(db, current_user, G.rule_member_ids(db, _rules(body.rules)))
     return {"count": len(ids), "assets": _assets_out(db, ids, 50)}
 
 
@@ -146,9 +159,12 @@ def list_tags(current_user: User = Depends(require_permission("ASSET_LIST", "rea
 def tags_by_asset(current_user: User = Depends(require_permission("ASSET_LIST", "read")),
                   db: Session = Depends(get_db)):
     """Every tagged asset's tags: {asset_id: [tag, ...]}."""
+    scope = scoped_asset_ids(db, current_user)
+    allowed = None if scope is None else set(scope)
     out: Dict[int, List[str]] = {}
     for aid, tag in db.query(AssetTag.asset_id, AssetTag.tag).order_by(AssetTag.tag):
-        out.setdefault(aid, []).append(tag)
+        if allowed is None or aid in allowed:
+            out.setdefault(aid, []).append(tag)
     return out
 
 
@@ -167,19 +183,20 @@ def create_group(body: GroupBody, request: Request,
         db.rollback()
         raise HTTPException(status_code=409, detail="A group with this name exists")
     if body.kind == "static":
+        require_assets_in_scope(db, current_user, body.asset_ids)
         for aid in _existing_ids(db, body.asset_ids):
             db.add(AssetGroupMember(group_id=g.id, asset_id=aid))
     log_action(db, **_who(current_user, request, "asset_group.create", "asset_list", g.id),
                detail=f"Created asset group '{g.name}'")
     db.commit()
-    return _group_out(db, g)
+    return _group_out(db, g, len(_scoped_ids(db, current_user, G.member_ids(db, g))))
 
 
 @groups_router.get("/{group_id}")
 def get_group(group_id: int, current_user: User = Depends(require_permission("ASSET_LIST", "read")),
               db: Session = Depends(get_db)):
     g = _get_group(db, group_id)
-    ids = G.member_ids(db, g)
+    ids = _scoped_ids(db, current_user, G.member_ids(db, g))
     return {**_group_out(db, g, len(ids)), "assets": _assets_out(db, ids)}
 
 
@@ -190,6 +207,8 @@ def update_group(group_id: int, body: GroupBody, request: Request,
     g = _get_group(db, group_id)
     if _name_taken(db, AssetGroup, body.name, g.id):
         raise HTTPException(status_code=409, detail="A group with this name exists")
+    if body.kind == "static":
+        require_assets_in_scope(db, current_user, body.asset_ids)
     g.name, g.description = body.name.strip(), (body.description or "").strip() or None
     if body.kind != g.kind:
         g.kind = body.kind
@@ -206,7 +225,7 @@ def update_group(group_id: int, body: GroupBody, request: Request,
     log_action(db, **_who(current_user, request, "asset_group.update", "asset_list", g.id),
                detail=f"Changed asset group '{g.name}'")
     db.commit()
-    return _group_out(db, g)
+    return _group_out(db, g, len(_scoped_ids(db, current_user, G.member_ids(db, g))))
 
 
 @groups_router.post("/{group_id}/members")
@@ -216,6 +235,7 @@ def change_members(group_id: int, body: MembersBody, request: Request,
     g = _get_group(db, group_id)
     if g.kind != "static":
         raise HTTPException(status_code=400, detail="Assets join a dynamic group through its rules")
+    require_assets_in_scope(db, current_user, body.asset_ids)
     n = _change_members(db, g, body.asset_ids, body.action)
     if body.action == "add":
         log_action(db, **_who(current_user, request, "asset_group.members", "asset_list", g.id),

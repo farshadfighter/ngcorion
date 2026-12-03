@@ -142,11 +142,14 @@ def compute_overview(db: Session, now: Optional[datetime] = None, stale_days: in
 
 
 def restore_history(db: Session, *, group: Optional[str] = None, search: Optional[str] = None,
-                    days: Optional[int] = None, offset: int = 0, limit: int = 25):
+                    days: Optional[int] = None, offset: int = 0, limit: int = 25,
+                    asset_ids: Optional[List[int]] = None):
     """(jobs, total, counts per group) for the Restore History page. The counts
     follow the search and period, not the group, so the filter chips show what
     each one would list."""
     q = db.query(BackupRestore).outerjoin(User, User.id == BackupRestore.requested_by)
+    if asset_ids is not None:
+        q = q.filter(BackupRestore.asset_id.in_(asset_ids))
     if days:
         q = q.filter(BackupRestore.created_at >= datetime.utcnow() - timedelta(days=days))
     if search and search.strip():

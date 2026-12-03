@@ -620,12 +620,17 @@ def _items_of(db: Session, acc: RiskAcceptance) -> List[RemediationItem]:
 # Page figures
 # ──────────────────────────────────────────────────────────────────────────
 
-def summary(db: Session, now: Optional[datetime] = None) -> Dict:
+def summary(db: Session, now: Optional[datetime] = None,
+            asset_ids: Optional[List[int]] = None) -> Dict:
     """Counts for the remediation page: open, overdue, due within 7 days, accepted, fixes in the last
     90 days with on-time rate and mean time to remediate, acceptances, and counts by status and source.
+
+    asset_ids restricts every count to those assets (a delegated operator's scope).
     """
     now = now or datetime.utcnow()
     q = db.query(RemediationItem)
+    if asset_ids is not None:
+        q = q.filter(RemediationItem.asset_id.in_(asset_ids))
     active = q.filter(RemediationItem.status.in_(ITEM_ACTIVE))
     open_count = active.count()
     overdue = active.filter(RemediationItem.due_at < now).count()
@@ -639,17 +644,21 @@ def summary(db: Session, now: Optional[datetime] = None) -> Dict:
     mttr = (sum((i.resolved_at - i.first_seen_at).total_seconds() for i in fixed) / len(fixed) / 86400
             if fixed else None)
 
-    acc_active = db.query(RiskAcceptance).filter(RiskAcceptance.status == ACCEPT_APPROVED,
-                                                 RiskAcceptance.expires_at > now)
+    acc_q = db.query(RiskAcceptance)
+    if asset_ids is not None:
+        acc_q = acc_q.filter(RiskAcceptance.asset_id.in_(asset_ids))
+    acc_active = acc_q.filter(RiskAcceptance.status == ACCEPT_APPROVED,
+                              RiskAcceptance.expires_at > now)
     return {
         "open": open_count, "overdue": overdue, "due_soon": due_soon, "accepted": accepted,
         "fixed_90d": len(fixed), "on_time_pct": round(on_time * 100 / len(fixed)) if fixed else None,
         "mttr_days": round(mttr, 1) if mttr is not None else None,
         "acceptances_active": acc_active.count(),
         "acceptances_expiring": acc_active.filter(RiskAcceptance.expires_at < now + timedelta(days=7)).count(),
-        "acceptances_pending": db.query(RiskAcceptance).filter(RiskAcceptance.status == ACCEPT_PENDING).count(),
+        "acceptances_pending": acc_q.filter(RiskAcceptance.status == ACCEPT_PENDING).count(),
         "counts": {
-            "status": dict(db.query(RemediationItem.status, func.count()).group_by(RemediationItem.status).all()),
+            "status": dict(q.with_entities(RemediationItem.status, func.count())
+                           .group_by(RemediationItem.status).all()),
             "source": dict(active.with_entities(RemediationItem.source, func.count())
                            .group_by(RemediationItem.source).all()),
             "unassigned": active.filter(RemediationItem.owner_id.is_(None)).count(),

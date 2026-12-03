@@ -34,10 +34,12 @@ from app.modules.design.schemas import (
     RelationshipUpdate,
     MapAssetRequest,
 )
+from app.modules.asset_scope.org_only import require_unlimited
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/design", tags=["Design"])
+router = APIRouter(
+    dependencies=[Depends(require_unlimited)], prefix="/api/design", tags=["Design"])
 
 
 def _component_summary(component) -> ComponentSummary:

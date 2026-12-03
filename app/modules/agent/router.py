@@ -40,6 +40,7 @@ from app.modules.agent.schemas import (
     TokenOut,
 )
 from app.modules.agent.service import AgentRevoked, AgentService, EnrollmentError
+from app.modules.asset_scope.enforcement import require_asset_in_scope, scoped_asset_ids
 
 logger = logging.getLogger(__name__)
 
@@ -137,6 +138,11 @@ def _agent_or_404(db: Session, agent_id: int) -> Agent:
 def list_agents(db: Session = Depends(get_db),
                 current_user: User = Depends(require_permission("agent", "read"))):
     rows = AgentService.list_agents(db)
+    ids = scoped_asset_ids(db, current_user)
+    if ids is not None:
+        # An agent that is not linked to an asset cannot be attributed to a scope.
+        allowed = set(ids)
+        rows = [r for r in rows if r.asset_id in allowed]
     names = {a.id: a.asset_name for a in
              db.query(Asset).filter(Asset.id.in_([r.asset_id for r in rows if r.asset_id])).all()} \
         if any(r.asset_id for r in rows) else {}
@@ -158,6 +164,7 @@ def list_agents(db: Session = Depends(get_db),
 def revoke_agent(agent_id: int, data: RevokeIn, db: Session = Depends(get_db),
                  current_user: User = Depends(require_permission("agent", "write"))):
     agent = _agent_or_404(db, agent_id)
+    require_asset_in_scope(db, current_user, agent.asset_id)
     AgentService.revoke(db, agent, current_user.id, data.reason)
     db.refresh(agent)
     return AgentOut.model_validate(agent)
@@ -167,6 +174,7 @@ def revoke_agent(agent_id: int, data: RevokeIn, db: Session = Depends(get_db),
 def delete_agent(agent_id: int, db: Session = Depends(get_db),
                  current_user: User = Depends(require_permission("agent", "delete"))):
     agent = _agent_or_404(db, agent_id)
+    require_asset_in_scope(db, current_user, agent.asset_id)
     AgentService.delete(db, agent)
 
 
@@ -175,6 +183,8 @@ def link_agent(agent_id: int, data: LinkIn, db: Session = Depends(get_db),
                current_user: User = Depends(require_permission("agent", "write"))):
     """Point an agent at an asset by hand, for a machine the matching missed."""
     agent = _agent_or_404(db, agent_id)
+    require_asset_in_scope(db, current_user, agent.asset_id)
+    require_asset_in_scope(db, current_user, data.asset_id)
     try:
         AgentService.link(db, agent, data.asset_id)
     except ValueError as exc:

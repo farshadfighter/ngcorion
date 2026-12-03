@@ -21,6 +21,7 @@ from app.models import User, log_action
 from app.models.remediation import (ACCEPT_APPROVED, ACCEPT_EXPIRED, ACCEPT_PENDING, ACCEPT_REJECTED,
                                     ACCEPT_REVOKED, ITEM_ACTIVE, ITEM_RESOLVED, SCOPE_REF, SEVERITIES,
                                     RemediationEvent, RemediationItem, RiskAcceptance)
+from app.modules.asset_scope.enforcement import require_asset_in_scope, scoped_asset_ids
 from app.modules.remediation import service
 from app.modules.remediation.service import RemediationError
 
@@ -85,8 +86,9 @@ def _acceptance_out(a: RiskAcceptance, names: Dict[int, str], user: User, now: d
 # ── summary and items ─────────────────────────────────────────────────────
 
 @router.get("/summary")
-def get_summary(_user: User = Depends(_read), db: Session = Depends(get_db)):
-    return service.summary(db)
+def get_summary(user: User = Depends(_read), db: Session = Depends(get_db)):
+    """Counts for the page; a limited operator sees only their own assets."""
+    return service.summary(db, asset_ids=scoped_asset_ids(db, user))
 
 
 @router.get("/items")
@@ -106,7 +108,10 @@ def list_items(
     and text, with paging.
     """
     now = datetime.utcnow()
+    ids = scoped_asset_ids(db, user)
     query = db.query(RemediationItem)
+    if ids is not None:
+        query = query.filter(RemediationItem.asset_id.in_(ids))
     active = RemediationItem.status.in_(ITEM_ACTIVE)
     if view == "open":
         query = query.filter(active)
@@ -123,6 +128,7 @@ def list_items(
     if severity:
         query = query.filter(RemediationItem.severity == severity)
     if asset_id:
+        require_asset_in_scope(db, user, asset_id)
         query = query.filter(RemediationItem.asset_id == asset_id)
     if q and q.strip():
         like = f"%{q.strip()}%"
@@ -153,6 +159,7 @@ def get_item(item_id: int, user: User = Depends(_read), db: Session = Depends(ge
     item = db.get(RemediationItem, item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Finding not found")
+    require_asset_in_scope(db, user, item.asset_id)
     events = (db.query(RemediationEvent).filter(RemediationEvent.item_id == item.id)
               .order_by(RemediationEvent.at, RemediationEvent.id).all())
     accs = (db.query(RiskAcceptance)
@@ -191,6 +198,7 @@ def update_item(item_id: int, data: ItemUpdate, user: User = Depends(_write), db
     item = db.get(RemediationItem, item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Finding not found")
+    require_asset_in_scope(db, user, item.asset_id)
     sent = data.model_fields_set
     kwargs = {}
     if "owner_id" in sent:
@@ -237,6 +245,7 @@ def request_acceptance(item_id: int, data: AcceptanceRequest, user: User = Depen
     item = db.get(RemediationItem, item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Finding not found")
+    require_asset_in_scope(db, user, item.asset_id)
     try:
         acc = service.request_acceptance(
             db, item, user, scope=data.scope, justification=data.justification,
@@ -260,6 +269,9 @@ def list_acceptances(
     """The risk-acceptance register (pending, active, expiring, ended, rejected)."""
     now = datetime.utcnow()
     q = db.query(RiskAcceptance)
+    ids = scoped_asset_ids(db, user)
+    if ids is not None:
+        q = q.filter(RiskAcceptance.asset_id.in_(ids))
     approved_live = (RiskAcceptance.status == ACCEPT_APPROVED) & (RiskAcceptance.expires_at > now)
     if view == "pending":
         q = q.filter(RiskAcceptance.status == ACCEPT_PENDING)
@@ -283,6 +295,8 @@ def list_acceptances(
     assets = dict(db.query(RemediationItem.id, RemediationItem.asset_name).filter(
         RemediationItem.id.in_([a.item_id for a in rows if a.item_id])).all()) if rows else {}
     all_q = db.query(RiskAcceptance)
+    if ids is not None:
+        all_q = all_q.filter(RiskAcceptance.asset_id.in_(ids))
     return {
         "counts": {
             "pending": all_q.filter(RiskAcceptance.status == ACCEPT_PENDING).count(),
@@ -316,6 +330,7 @@ def approve(acceptance_id: int, data: Optional[Decision] = None, user: User = De
     critical or exploited findings) and refuses the requester's own request.
     """
     acc = _get_acceptance(db, acceptance_id)
+    require_asset_in_scope(db, user, acc.asset_id)
     try:
         service.decide_acceptance(db, acc, user, True, data.note if data else None)
     except RemediationError as e:
@@ -329,6 +344,7 @@ def approve(acceptance_id: int, data: Optional[Decision] = None, user: User = De
 def reject(acceptance_id: int, data: Decision, user: User = Depends(_read), db: Session = Depends(get_db)):
     """Reject a pending risk acceptance (same rules as approving)."""
     acc = _get_acceptance(db, acceptance_id)
+    require_asset_in_scope(db, user, acc.asset_id)
     try:
         service.decide_acceptance(db, acc, user, False, data.note)
     except RemediationError as e:
@@ -342,6 +358,7 @@ def reject(acceptance_id: int, data: Decision, user: User = Depends(_read), db: 
 def withdraw(acceptance_id: int, user: User = Depends(_read), db: Session = Depends(get_db)):
     """Cancel a pending request or end an active acceptance; the finding is open again."""
     acc = _get_acceptance(db, acceptance_id)
+    require_asset_in_scope(db, user, acc.asset_id)
     try:
         service.end_acceptance(db, acc, user)
     except RemediationError as e:

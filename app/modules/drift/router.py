@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import require_permission
 from app.models import User, Asset
+from app.modules.asset_scope.enforcement import require_asset_in_scope, scoped_asset_ids
 from app.modules.drift.service import DriftService
 from app.modules.drift.schemas import (
     DriftRunSummary,
@@ -41,6 +42,7 @@ def analyze(
     asset = db.query(Asset).filter(Asset.id == request.asset_id).first()
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
+    require_asset_in_scope(db, current_user, asset.id)
     return DriftService.analyze_asset(
         db, asset,
         username=request.ssh_username, password=request.ssh_password,
@@ -54,8 +56,8 @@ def list_runs(
     current_user: User = Depends(require_permission("drift", "read")),
     db: Session = Depends(get_db),
 ):
-    """Drift analyses, newest first."""
-    return DriftService.list_runs(db)
+    """Drift analyses, newest first (a limited operator: only their own assets)."""
+    return DriftService.list_runs(db, scoped_asset_ids(db, current_user))
 
 
 @router.get("/results", response_model=list[DriftResultSummary])
@@ -66,7 +68,8 @@ def list_results(
     db: Session = Depends(get_db),
 ):
     """Drift findings, optionally by status and severity."""
-    return DriftService.list_results(db, status=status, severity=severity)
+    return DriftService.list_results(db, status=status, severity=severity,
+                                     asset_ids=scoped_asset_ids(db, current_user))
 
 
 @router.get("/results/{result_id}", response_model=DriftResultDetail)
@@ -79,6 +82,7 @@ def get_result(
     result = DriftService.get_result(db, result_id)
     if not result:
         raise HTTPException(status_code=404, detail="Drift result not found")
+    require_asset_in_scope(db, current_user, result.asset_id)
     return result
 
 
@@ -92,6 +96,7 @@ def accept_result(
     result = DriftService.get_result(db, result_id)
     if not result:
         raise HTTPException(status_code=404, detail="Drift result not found")
+    require_asset_in_scope(db, current_user, result.asset_id)
     return DriftService.resolve_result(db, result, "accepted", current_user.id)
 
 
@@ -106,4 +111,5 @@ def ignore_result(
     result = DriftService.get_result(db, result_id)
     if not result:
         raise HTTPException(status_code=404, detail="Drift result not found")
+    require_asset_in_scope(db, current_user, result.asset_id)
     return DriftService.resolve_result(db, result, "ignored", current_user.id, request.reason)

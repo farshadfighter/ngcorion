@@ -21,6 +21,7 @@ from app.models.audit import DeviceType
 from app.models.compliance import (ASSESSMENT_STATUSES, ComplianceAssessment, ComplianceCheckDomains,
                                    ComplianceRequirement, ComplianceSection, ComplianceStandard)
 from app.modules.compliance import domains as D
+from app.modules.asset_scope.enforcement import scoped_asset_ids
 from app.modules.compliance import service
 
 router = APIRouter(prefix="/api/compliance", tags=["Compliance"])
@@ -201,7 +202,8 @@ def list_failing_assets(benchmark: str = Query(..., max_length=40), check_number
     if benchmark not in _BENCHMARKS:
         raise HTTPException(status_code=400, detail="Unknown benchmark")
     _group(db, group_id)
-    return {"assets": service.failing_assets(db, benchmark, check_number, group_id)}
+    return {"assets": service.failing_assets(db, benchmark, check_number, group_id,
+                                             asset_ids=scoped_asset_ids(db, current_user))}
 
 
 @router.get("/standards/{standard_id}/export")

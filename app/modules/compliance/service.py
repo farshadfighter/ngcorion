@@ -296,11 +296,12 @@ def gaps(std_reqs: List[ComplianceRequirement], stats: List[CheckStat]) -> List[
     return out
 
 
-def failing_assets(db: Session, benchmark: str, check_number: str, group_id: Optional[int]) -> List[dict]:
+def failing_assets(db: Session, benchmark: str, check_number: str, group_id: Optional[int],
+                   asset_ids: Optional[Iterable[int]] = None) -> List[dict]:
     """The assets whose latest audit of the benchmark fails the check."""
     from app.models.asset import Asset
     from app.models.audit import DeviceType
-    assets = group_assets(db, group_id)
+    assets = scope_assets(db, group_id, asset_ids)
     if assets is not None and not assets:
         return []
     rows = (db.query(Asset.id, Asset.asset_name, Asset.ip_address, AuditSession.id, AuditSession.completed_at)

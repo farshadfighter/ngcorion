@@ -27,7 +27,14 @@
   attributed to an asset - unknown network devices, system-wide alerts, scheduled jobs, approval
   queues - is left out for them rather than shown as an estate-wide number. Licence use is the
   exception and keeps counting the whole estate: a scoped count could hide that the licence is
-  full. An alert
+  full.
+- **The remaining asset-facing modules follow the scope too.** Device backups and restores (list,
+  compare, history, manual backup, delete), remediation items and risk acceptances, configuration
+  drift, compliance failing assets, syslog messages and their export, hardening runs, asset groups
+  (members, counts and the rule preview), architecture findings and inventory agents now read and
+  write only through the operator's assets; a restore or a backup of an asset outside it answers
+  404. VMware inventory, IPAM, capacity design and re-running the architecture analysis are
+  organization-wide by nature and answer 403 for a limited operator. An alert
   is visible only when it is about an asset in scope, and acknowledging or resolving one outside
   it answers 404.
 - **A report covers only the assets its builder may see.** The asset filter of a report is

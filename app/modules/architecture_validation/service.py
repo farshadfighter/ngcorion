@@ -11,9 +11,12 @@ class ArchitectureValidationService:
     """Architecture Validation Service."""
 
     @staticmethod
-    def get_findings(db: Session, status: Optional[str] = None, severity: Optional[str] = None):
+    def get_findings(db: Session, status: Optional[str] = None, severity: Optional[str] = None,
+                     asset_ids=None):
         """Findings, newest first, optionally by status and severity."""
         query = db.query(ArchitectureFinding)
+        if asset_ids is not None:
+            query = query.filter(ArchitectureFinding.asset_id.in_(asset_ids))
         if status:
             query = query.filter(ArchitectureFinding.status == status)
         if severity:

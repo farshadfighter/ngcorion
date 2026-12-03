@@ -13,6 +13,7 @@ from app.models import HardeningRun, User
 from app.models.hardening_run import GUARD_ARMED
 from app.modules.backup.restore.drivers import Credentials
 from app.modules.hardening_runs import make_guard
+from app.modules.asset_scope.enforcement import require_asset_in_scope, scoped_asset_ids
 
 logger = logging.getLogger(__name__)
 
@@ -70,8 +71,12 @@ def list_runs(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("HARDENING", "read")),
 ):
-    """Hardening runs, newest first: what was changed, and whether it was kept."""
+    """Hardening runs, newest first: what was changed, and whether it was kept. A limited
+    operator sees only runs on their own assets."""
+    ids = scoped_asset_ids(db, current_user)
     query = db.query(HardeningRun)
+    if ids is not None:
+        query = query.filter(HardeningRun.asset_id.in_(ids))
     if asset_id is not None:
         query = query.filter(HardeningRun.asset_id == asset_id)
     if status_filter:
@@ -90,6 +95,8 @@ def get_run(
     row = db.query(HardeningRun).filter(HardeningRun.id == run_id).first()
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+    require_asset_in_scope(db, current_user, row.asset_id)
+    require_asset_in_scope(db, current_user, row.asset_id)
     return _out(row)
 
 

@@ -26,10 +26,12 @@ from app.modules.ipam.schemas import (
     SummaryOut,
 )
 from app.modules.ipam.service import IpamError, IpamService, summary
+from app.modules.asset_scope.org_only import require_unlimited
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/ipam", tags=["IPAM"])
+router = APIRouter(
+    dependencies=[Depends(require_unlimited)], prefix="/api/ipam", tags=["IPAM"])
 
 
 def _subnet_or_404(db: Session, subnet_id: int) -> IpSubnet:

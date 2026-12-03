@@ -20,6 +20,7 @@ from app.core.database import get_db
 from app.core.dependencies import require_admin, require_permission
 from app.models import Asset, User
 from app.models.syslog import SEVERITIES, SyslogMessage, SyslogSource, SyslogStatus
+from app.modules.asset_scope.enforcement import require_asset_in_scope, scoped_asset_ids
 from app.modules.syslog import settings as syslog_settings
 from app.utils.excel_utils import neutralize_formula
 
@@ -121,8 +122,10 @@ def listener_status(db: Session, now: Optional[datetime] = None) -> ListenerStat
                           queue_dropped=int(row.queue_dropped or 0) if row else 0)
 
 
-def _filtered(db: Session, asset_id, severity, q, since, until):
+def _filtered(db: Session, asset_id, severity, q, since, until, asset_ids=None):
     query = db.query(SyslogMessage, Asset.asset_name).join(Asset, Asset.id == SyslogMessage.asset_id)
+    if asset_ids is not None:
+        query = query.filter(SyslogMessage.asset_id.in_(asset_ids))
     if asset_id is not None:
         query = query.filter(SyslogMessage.asset_id == asset_id)
     if severity is not None:
@@ -153,8 +156,11 @@ def list_messages(asset_id: Optional[int] = None,
                   before_id: Optional[int] = None, limit: int = Query(100, ge=1, le=500),
                   current_user: User = Depends(require_permission("noc", "read")),
                   db: Session = Depends(get_db)):
-    """Newest first; pass the returned next_before_id to get the next page."""
-    query = _filtered(db, asset_id, severity, q, since, until)
+    """Newest first; pass the returned next_before_id to get the next page. A limited operator
+    sees only messages of their own assets."""
+    if asset_id is not None:
+        require_asset_in_scope(db, current_user, asset_id)
+    query = _filtered(db, asset_id, severity, q, since, until, scoped_asset_ids(db, current_user))
     if before_id is not None:
         query = query.filter(SyslogMessage.id < before_id)
     rows = query.order_by(SyslogMessage.id.desc()).limit(limit + 1).all()
@@ -172,7 +178,10 @@ def export_messages(request: Request, asset_id: Optional[int] = None,
                     db: Session = Depends(get_db)):
     """The filtered messages as CSV (newest first, at most 50,000)."""
     from app.models.security_audit_log import log_action
-    rows = _filtered(db, asset_id, severity, q, since, until).order_by(SyslogMessage.id.desc()).limit(EXPORT_MAX).all()
+    if asset_id is not None:
+        require_asset_in_scope(db, current_user, asset_id)
+    rows = (_filtered(db, asset_id, severity, q, since, until, scoped_asset_ids(db, current_user))
+            .order_by(SyslogMessage.id.desc()).limit(EXPORT_MAX).all())
     out = io.StringIO()
     out.write("﻿")
     writer = csv.writer(out)
@@ -194,27 +203,38 @@ def export_messages(request: Request, asset_id: Optional[int] = None,
 def overview(current_user: User = Depends(require_permission("noc", "read")), db: Session = Depends(get_db)):
     now = datetime.utcnow()
     day = now - timedelta(hours=24)
+    ids = scoped_asset_ids(db, current_user)
+
+    def scoped(q):
+        return q if ids is None else q.filter(SyslogMessage.asset_id.in_(ids))
+
     by_sev = [0] * 8
-    for sev, n in (db.query(SyslogMessage.severity, func.count(SyslogMessage.id))
+    for sev, n in (scoped(db.query(SyslogMessage.severity, func.count(SyslogMessage.id)))
                    .filter(SyslogMessage.received_at >= day).group_by(SyslogMessage.severity)):
         if 0 <= sev <= 7:
             by_sev[sev] = n
-    recent = dict(db.query(SyslogMessage.asset_id, func.count(SyslogMessage.id))
+    recent = dict(scoped(db.query(SyslogMessage.asset_id, func.count(SyslogMessage.id)))
                   .filter(SyslogMessage.received_at >= day).group_by(SyslogMessage.asset_id).all())
+    sources_q = db.query(SyslogSource, Asset).join(Asset, Asset.id == SyslogSource.asset_id)
+    if ids is not None:
+        sources_q = sources_q.filter(SyslogSource.asset_id.in_(ids))
     assets = [AssetSource(asset_id=a.id, asset_name=a.asset_name, ip_address=a.ip_address, source_ip=s.source_ip,
                           first_seen=s.first_seen, last_seen=s.last_seen, received=int(s.received or 0),
                           dropped=int(s.dropped or 0), last_24h=recent.get(a.id, 0), last_hostname=s.last_hostname)
-              for s, a in (db.query(SyslogSource, Asset).join(Asset, Asset.id == SyslogSource.asset_id)
-                           .order_by(SyslogSource.last_seen.desc()).limit(1000))]
-    unknown = [UnknownSource(source_ip=s.source_ip, first_seen=s.first_seen, last_seen=s.last_seen,
-                             dropped=int(s.dropped or 0), last_hostname=s.last_hostname)
-               for s in (db.query(SyslogSource).filter(SyslogSource.asset_id.is_(None))
-                         .order_by(SyslogSource.last_seen.desc()).limit(200))]
+              for s, a in sources_q.order_by(SyslogSource.last_seen.desc()).limit(1000)]
+    # An unknown sender is not an asset, so it cannot be attributed to a scope.
+    unknown = [] if ids is not None else [
+        UnknownSource(source_ip=s.source_ip, first_seen=s.first_seen, last_seen=s.last_seen,
+                      dropped=int(s.dropped or 0), last_hostname=s.last_hostname)
+        for s in (db.query(SyslogSource).filter(SyslogSource.asset_id.is_(None))
+                  .order_by(SyslogSource.last_seen.desc()).limit(200))]
     # the planner's estimate (an exact count of a large table is slow); exact while the table is small
     # or not analysed yet
     stored = int(db.execute(text(
         "SELECT GREATEST(reltuples, 0)::bigint FROM pg_class WHERE relname = 'syslog_messages'")).scalar() or 0)
-    if stored < 100000:
+    if ids is not None:
+        stored = scoped(db.query(func.count(SyslogMessage.id))).scalar() or 0
+    elif stored < 100000:
         stored = db.query(func.count(SyslogMessage.id)).scalar() or 0
     return Overview(status=listener_status(db, now), settings=SyslogSettings(**syslog_settings.get_settings(db)),
                     last_24h=sum(by_sev), by_severity_24h=by_sev, stored=stored, assets=assets, unknown=unknown)
@@ -270,6 +290,7 @@ def assign_source(source_ip: str, body: AssignSource, request: Request,
     asset = db.get(Asset, body.asset_id)
     if asset is None:
         raise HTTPException(status_code=404, detail="Asset not found")
+    require_asset_in_scope(db, current_user, asset.id)
     try:
         row = addresses.add(db, asset, source_ip, "Syslog sender", current_user.id)
     except addresses.AddressError as exc:

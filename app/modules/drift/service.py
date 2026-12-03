@@ -40,17 +40,23 @@ class DriftService:
     """Configuration Drift Service."""
 
     @staticmethod
-    def list_runs(db: Session):
-        return db.query(DriftRun).order_by(DriftRun.started_at.desc()).all()
+    def list_runs(db: Session, asset_ids=None):
+        q = db.query(DriftRun)
+        if asset_ids is not None:
+            q = q.filter(DriftRun.asset_id.in_(asset_ids))
+        return q.order_by(DriftRun.started_at.desc()).all()
 
     @staticmethod
     def get_run(db: Session, run_id: int) -> Optional[DriftRun]:
         return db.query(DriftRun).filter(DriftRun.id == run_id).first()
 
     @staticmethod
-    def list_results(db: Session, status: Optional[str] = None, severity: Optional[str] = None):
+    def list_results(db: Session, status: Optional[str] = None, severity: Optional[str] = None,
+                     asset_ids=None):
         """Drift findings, newest first, optionally by status and severity."""
         query = db.query(DriftResult)
+        if asset_ids is not None:
+            query = query.filter(DriftResult.asset_id.in_(asset_ids))
         if status:
             query = query.filter(DriftResult.status == status)
         if severity:

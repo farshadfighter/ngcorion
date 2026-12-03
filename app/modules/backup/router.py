@@ -23,6 +23,7 @@ from app.modules.backup.restore.drivers import SUPPORTED_FAMILIES, Credentials, 
 from app.modules.backup.overview import (RESTORE_GROUPS, backup_family, compute_overview,
                                          last_backup_types, restore_history)
 from app.modules.backup import changes  # noqa: F401 - registers the change summary of every new backup
+from app.modules.asset_scope.enforcement import require_asset_in_scope, scoped_asset_ids
 from app.modules.backup import retention
 
 logger = logging.getLogger(__name__)
@@ -107,8 +108,12 @@ def list_backups(
     current_user: User = Depends(require_permission("backup", "read")),
     db: Session = Depends(get_db),
 ):
-    """List all device backups (config content excluded for performance)."""
+    """List device backups (config content excluded for performance); a limited operator
+    sees only those of their own assets."""
+    ids = scoped_asset_ids(db, current_user)
     query = db.query(DeviceBackup)
+    if ids is not None:
+        query = query.filter(DeviceBackup.asset_id.in_(ids))
 
     if asset_id:
         query = query.filter(DeviceBackup.asset_id == asset_id)
@@ -154,6 +159,7 @@ def list_backups_by_asset(
     client-side: that list caps at 500 rows, so on a large estate assets would
     silently drop off the list.
     """
+    ids = scoped_asset_ids(db, current_user)
     query = db.query(
         DeviceBackup.asset_id,
         func.max(DeviceBackup.asset_name).label("asset_name"),
@@ -178,6 +184,8 @@ def list_backups_by_asset(
         func.max(DeviceBackup.confirmed_at).label("last_confirmed_at"),
     )
 
+    if ids is not None:
+        query = query.filter(DeviceBackup.asset_id.in_(ids))
     if device_type:
         query = query.filter(DeviceBackup.device_type == device_type)
     if search:
@@ -289,6 +297,7 @@ def _restorable(backup_id: int, current_user: User, db: Session):
     backup = db.query(DeviceBackup).filter(DeviceBackup.id == backup_id).first()
     if not backup:
         raise HTTPException(status_code=404, detail="Backup not found")
+    require_asset_in_scope(db, current_user, backup.asset_id)
     if (backup.device_type or "").lower() not in SUPPORTED_FAMILIES:
         raise HTTPException(status_code=400, detail=f"Restore is not supported for '{backup.device_type}' backups")
     asset = db.query(Asset).filter(Asset.id == backup.asset_id).first()
@@ -366,7 +375,10 @@ def list_restores(
     db: Session = Depends(get_db),
 ):
     """Recent restore jobs, optionally for one asset."""
+    ids = scoped_asset_ids(db, current_user)
     query = db.query(BackupRestore)
+    if ids is not None:
+        query = query.filter(BackupRestore.asset_id.in_(ids))
     if asset_id:
         query = query.filter(BackupRestore.asset_id == asset_id)
     return [_restore_job_response(j) for j in query.order_by(BackupRestore.created_at.desc()).limit(limit)]
@@ -417,9 +429,14 @@ def backup_overview(
     current_user: User = Depends(require_permission("backup", "read")),
     db: Session = Depends(get_db),
 ):
-    """Coverage of the supported devices, what needs a backup, recent activity."""
-    data = compute_overview(db)
-    recent = db.query(BackupRestore).order_by(BackupRestore.created_at.desc(), BackupRestore.id.desc()).limit(5)
+    """Coverage of the supported devices, what needs a backup, recent activity; a limited
+    operator sees only their own assets."""
+    ids = scoped_asset_ids(db, current_user)
+    data = compute_overview(db, asset_ids=ids)
+    recent = db.query(BackupRestore)
+    if ids is not None:
+        recent = recent.filter(BackupRestore.asset_id.in_(ids))
+    recent = recent.order_by(BackupRestore.created_at.desc(), BackupRestore.id.desc()).limit(5)
     data["recent_restores"] = [_restore_job_response(j) for j in recent]
     return data
 
@@ -442,7 +459,8 @@ def list_restore_history(
     db: Session = Depends(get_db),
 ):
     """Restore History page: filtered, paged, with a count per result."""
-    jobs, total, counts = restore_history(db, group=status, search=search, days=days, offset=offset, limit=limit)
+    jobs, total, counts = restore_history(db, group=status, search=search, days=days, offset=offset, limit=limit,
+                                          asset_ids=scoped_asset_ids(db, current_user))
     return RestoreHistoryPage(items=[_restore_job_response(j) for j in jobs], total=total, counts=counts)
 
 
@@ -456,6 +474,7 @@ def get_restore(
     job = db.get(BackupRestore, job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Restore not found")
+    require_asset_in_scope(db, current_user, job.asset_id)
     return _restore_job_response(job)
 
 
@@ -496,6 +515,7 @@ def compare_backups(
     a, b = db.get(DeviceBackup, old), db.get(DeviceBackup, new)
     if a is None or b is None:
         raise HTTPException(status_code=404, detail="Backup not found")
+    require_asset_in_scope(db, current_user, a.asset_id)
     if a.asset_id != b.asset_id:
         raise HTTPException(status_code=400, detail="Compare two backups of the same asset")
     if (a.created_at or datetime.min) > (b.created_at or datetime.min):
@@ -550,9 +570,13 @@ def list_backup_devices(
     """Every asset, by name, with the device family a backup of it is taken as (the New Backup
     dialog's list; the asset list API pages by at most 100)."""
     last = last_backup_types(db)
+    ids = scoped_asset_ids(db, current_user)
+    q = db.query(Asset).options(joinedload(Asset.asset_type))
+    if ids is not None:
+        q = q.filter(Asset.id.in_(ids))
     return [BackupDevice(asset_id=a.id, asset_name=a.asset_name, ip_address=a.ip_address,
                          family=backup_family(a, last.get(a.id)))
-            for a in db.query(Asset).options(joinedload(Asset.asset_type)).order_by(Asset.asset_name)]
+            for a in q.order_by(Asset.asset_name)]
 
 
 @router.get("/{backup_id}", response_model=BackupDetail)
@@ -565,6 +589,7 @@ def get_backup(
     backup = db.query(DeviceBackup).filter(DeviceBackup.id == backup_id).first()
     if not backup:
         raise HTTPException(status_code=404, detail="Backup not found")
+    require_asset_in_scope(db, current_user, backup.asset_id)
 
     return BackupDetail(**_summaries(db, [backup])[0].model_dump(), config_content=backup.config_content)
 
@@ -579,6 +604,7 @@ def create_manual_backup(
     asset = db.query(Asset).filter(Asset.id == request.asset_id).first()
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
+    require_asset_in_scope(db, current_user, asset.id)
 
     if not asset.ip_address:
         raise HTTPException(status_code=400, detail=f"Asset '{asset.asset_name}' has no IP address configured")
@@ -631,6 +657,7 @@ def delete_backup(
     backup = db.query(DeviceBackup).filter(DeviceBackup.id == backup_id).first()
     if not backup:
         raise HTTPException(status_code=404, detail="Backup not found")
+    require_asset_in_scope(db, current_user, backup.asset_id)
 
     db.delete(backup)
     db.commit()

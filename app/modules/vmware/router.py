@@ -42,10 +42,12 @@ from app.modules.vmware.schemas import (
     SyncResult,
 )
 from app.modules.vmware.service import SyncBlocked, VmwareService
+from app.modules.asset_scope.org_only import require_unlimited
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/vmware", tags=["VMware"])
+router = APIRouter(
+    dependencies=[Depends(require_unlimited)], prefix="/api/vmware", tags=["VMware"])
 
 
 def _pending_counts(db: Session) -> dict:
