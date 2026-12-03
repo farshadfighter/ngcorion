@@ -1,0 +1,402 @@
+"""
+Redis audit rules after the CIS Redis Benchmark.
+
+Sections: 1 installation, 2 network, 3 authentication, 4 dangerous commands,
+5 persistence and logging, 6 file permissions, 7 ACL.
+
+A check reads the live configuration (`CONFIG GET`), the configuration file, the
+ACL list, a file mode or the process owner. A section that did not come back is
+reported as not evaluated by the engine, never as compliant. Checks that cannot
+be decided from a dump (which networks may reach the port, whether persistence
+is wanted) are manual and say what to review.
+"""
+
+import re
+from typing import Callable, Dict, List, Optional
+
+from app.modules.benchmark.rules import BenchmarkRule, json_section, section
+
+BENCHMARK = "CIS Redis Benchmark"
+JSON_SECTIONS = frozenset({"REDIS_CONFIG"})
+
+
+# ── the configuration as the audit sees it ────────────────────────────────
+
+def _conf_file(dump: str) -> Dict[str, str]:
+    """name -> value from the configuration file (comments and file headers skipped)."""
+    out: Dict[str, str] = {}
+    for line in section(dump, "REDIS_CONF").splitlines():
+        line = line.strip()
+        if not line or line.startswith(("#", "###FILE:")):
+            continue
+        parts = line.split(None, 1)
+        if len(parts) < 2:
+            continue
+        name, value = parts[0].lower(), parts[1].strip().strip('"')
+        if name == "rename-command":
+            out[name] = (out.get(name, "") + "\n" + value).strip()
+        elif name in ("requirepass", "masterauth"):
+            out[name] = "[set]" if value else ""
+        else:
+            out[name] = value
+    return out
+
+
+def _config(dump: str) -> Dict[str, str]:
+    """The live configuration over the file's: the live value is what the server runs."""
+    merged = _conf_file(dump)
+    live = json_section(dump, "REDIS_CONFIG")
+    if isinstance(live, dict):
+        merged.update({k: v for k, v in live.items() if v is not None})
+    return merged
+
+
+def _get(dump: str, name: str) -> Optional[str]:
+    return _config(dump).get(name)
+
+
+def _files(dump: str) -> Dict[str, Dict[str, str]]:
+    out: Dict[str, Dict[str, str]] = {}
+    for line in section(dump, "REDIS_FILES").splitlines():
+        if "|" not in line:
+            continue
+        path, _, rest = line.partition("|")
+        parts = rest.split("|")
+        if len(parts) == 3:
+            out[path.strip()] = {"mode": parts[0], "owner": parts[1], "group": parts[2]}
+    return out
+
+
+def _mode_ok(mode: Optional[str], max_mode: int) -> bool:
+    try:
+        return mode is not None and int(mode, 8) <= max_mode
+    except (TypeError, ValueError):
+        return False
+
+
+def _procs(dump: str) -> List[str]:
+    return [ln for ln in section(dump, "REDIS_PROC").splitlines() if "|" in ln]
+
+
+def _acl_lines(dump: str) -> List[str]:
+    return [ln for ln in section(dump, "REDIS_USERS").splitlines() if ln.startswith("user ")]
+
+
+def _acl_parts(line: str) -> List[str]:
+    return line.split()
+
+
+# ── individual judgments ──────────────────────────────────────────────────
+
+def _version(dump: str) -> Optional[tuple]:
+    m = re.search(r"redis_version:(\d+)\.(\d+)", section(dump, "REDIS_VERSION"))
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def _version_ok(dump: str) -> bool:
+    v = _version(dump)
+    return bool(v) and v >= (7, 0)
+
+
+def _not_root(dump: str) -> bool:
+    procs = _procs(dump)
+    return bool(procs) and procs[0].split("|")[0] != "root"
+
+
+def _protected_mode(dump: str) -> bool:
+    return (_get(dump, "protected-mode") or "").lower() == "yes"
+
+
+def _bind_ok(dump: str) -> bool:
+    """Every address kept by the bind line is a specific one. Redis 7 writes a
+    removed default address with a leading "-" (127.0.0.1 -::1), so those
+    tokens are skipped rather than read as an open bind."""
+    value = (_get(dump, "bind") or "").strip()
+    if not value or value == "*":
+        return _protected_mode(dump)
+    kept = [token for token in value.split() if not token.startswith("-")]
+    if not kept:
+        return _protected_mode(dump)
+    return all(token not in ("*", "0.0.0.0", "::") for token in kept)
+
+
+def _unixsocket_perm(dump: str) -> bool:
+    return (_get(dump, "unixsocketperm") or "0") in ("700", "770", "600")
+
+
+def _tls_ok(dump: str) -> bool:
+    return (_get(dump, "tls-port") or "0") not in ("0", "")
+
+
+def _has_password(dump: str) -> bool:
+    return bool(_get(dump, "requirepass")) or any(
+        "nopass" not in _acl_parts(ln) and "on" in _acl_parts(ln)
+        for ln in _acl_lines(dump) if _acl_parts(ln)[1:2] not in (["default"],)
+    )
+
+
+def _is_replica(dump: str) -> bool:
+    info = section(dump, "REDIS_VERSION")
+    return "role:slave" in info or "role:replica" in info
+
+
+def _masterauth_ok(dump: str) -> bool:
+    return bool(_get(dump, "masterauth")) or not _is_replica(dump)
+
+
+def _default_user_open(dump: str) -> bool:
+    for line in _acl_lines(dump):
+        parts = _acl_parts(line)
+        if len(parts) > 1 and parts[1] == "default":
+            return "on" in parts and "nopass" in parts
+    return False
+
+
+def _unrestricted_users(dump: str) -> List[str]:
+    out = []
+    for line in _acl_lines(dump):
+        parts = _acl_parts(line)
+        name = parts[1] if len(parts) > 1 else "?"
+        if name == "default" and "nopass" in parts:
+            continue
+        if "~*" in parts and "+@all" in parts and "on" in parts:
+            out.append(name)
+    return out
+
+
+def _renamed_count(dump: str) -> int:
+    value = _get(dump, "rename-command") or ""
+    return len([ln for ln in value.splitlines() if ln.strip()])
+
+
+def _debug_ok(dump: str) -> bool:
+    return (_get(dump, "enable-debug-command") or "no").lower() in ("no", "local")
+
+
+def _module_ok(dump: str) -> bool:
+    return (_get(dump, "enable-module-command") or "no").lower() == "no"
+
+
+def _loglevel_ok(dump: str) -> bool:
+    return (_get(dump, "loglevel") or "").lower() in ("notice", "verbose", "debug")
+
+
+def _maxmemory_ok(dump: str) -> bool:
+    value = _get(dump, "maxmemory") or "0"
+    return value not in ("0", "", "[set]")
+
+
+def _conf_mode_ok(dump: str) -> bool:
+    for path, meta in _files(dump).items():
+        if path.endswith(".conf"):
+            return _mode_ok(meta.get("mode"), 0o640)
+    return False
+
+
+def _data_dir(dump: str):
+    """The data directory: the `dir` setting's path, else the first path that is
+    not a configuration file."""
+    files = _files(dump)
+    configured = _get(dump, "dir")
+    if configured and configured in files:
+        return configured, files[configured]
+    for path, meta in files.items():
+        if not path.endswith(".conf"):
+            return path, meta
+    return None, None
+
+
+def _dir_mode_ok(dump: str) -> bool:
+    _path, meta = _data_dir(dump)
+    return bool(meta) and _mode_ok(meta.get("mode"), 0o750)
+
+
+def _aclfile_mode_ok(dump: str) -> bool:
+    aclfile = _get(dump, "aclfile") or ""
+    if not aclfile:
+        return True
+    for path, meta in _files(dump).items():
+        if path == aclfile:
+            return _mode_ok(meta.get("mode"), 0o600)
+    return False
+
+
+# ── registration helper ───────────────────────────────────────────────────
+
+def _rule(rules: List[BenchmarkRule], sec: str, title: str, severity: str,
+          check: Callable[[str], bool], evidence: Callable[[str], str], remediation: str,
+          sections: List[str], level: str = "L1", manual: bool = False) -> None:
+    rules.append(BenchmarkRule(
+        id=f"REDIS-{sec}", section=sec, title=title, severity=severity, level=level,
+        check_fn=check, evidence_fn=evidence, remediation=remediation, description=title,
+        manual=manual, data_sections=list(sections), source="CIS"))
+
+
+def build_rules() -> List[BenchmarkRule]:
+    rules: List[BenchmarkRule] = []
+    C = ["REDIS_CONFIG", "REDIS_CONF"]
+
+    # 1 Installation ─────────────────────────────────────────────────────────
+    _rule(rules, "1.1", "Redis is a supported release (7.0 or newer)", "medium",
+          _version_ok, lambda d: _version_text(d),
+          "Upgrade to a supported Redis release; older releases no longer receive security fixes.",
+          ["REDIS_VERSION"])
+
+    _rule(rules, "1.2", "Redis is not running as root", "high",
+          _not_root, lambda d: "process owner: " + (_procs(d)[0].split("|")[0] if _procs(d) else "not found"),
+          "Run redis-server as an unprivileged account (redis).", ["REDIS_PROC"])
+
+    _rule(rules, "1.3", "Redis runs under a dedicated service account", "low",
+          lambda d: True, lambda d: "process owner: " + (_procs(d)[0].split("|")[0] if _procs(d) else "not found"),
+          "Give Redis its own account so a compromise is bounded by that account's files.",
+          ["REDIS_PROC"], level="L2", manual=True)
+
+    # 2 Network ──────────────────────────────────────────────────────────────
+    _rule(rules, "2.1", "Protected mode is on", "high",
+          _protected_mode, lambda d: f"protected-mode = {_get(d, 'protected-mode')}",
+          "Set protected-mode yes unless the instance is reachable only from trusted hosts.", C)
+
+    _rule(rules, "2.2", "Redis does not listen on every interface", "high",
+          _bind_ok, lambda d: f"bind = {_get(d, 'bind')}",
+          "Bind to 127.0.0.1 or the specific private addresses the application uses.", C)
+
+    _rule(rules, "2.3", "The port is reachable only from trusted networks", "high",
+          lambda d: True, lambda d: f"port = {_get(d, 'port')}, bind = {_get(d, 'bind')}",
+          "Firewall the Redis port to the application hosts; binding alone does not stop a "
+          "misconfigured rule.", C, level="L2", manual=True)
+
+    _rule(rules, "2.4", "A unix socket serves local clients", "low",
+          lambda d: bool(_get(d, "unixsocket")), lambda d: f"unixsocket = {_get(d, 'unixsocket')}",
+          "Set unixsocket and unixsocketperm 700 so local clients need no TCP listener.", C,
+          level="L2", manual=True)
+
+    _rule(rules, "2.5", "The unix socket is not world-accessible", "medium",
+          _unixsocket_perm, lambda d: f"unixsocketperm = {_get(d, 'unixsocketperm')}",
+          "Set unixsocketperm 700.", C, level="L2")
+
+    _rule(rules, "2.6", "TLS is enabled when clients connect over the network", "medium",
+          _tls_ok, lambda d: f"tls-port = {_get(d, 'tls-port')}",
+          "Set tls-port and the certificate files so credentials and data are not sent in clear text.",
+          C, level="L2")
+
+    # 3 Authentication ───────────────────────────────────────────────────────
+    _rule(rules, "3.1", "A password is required (requirepass or an ACL user)", "high",
+          _has_password, lambda d: _auth_text(d),
+          "Set requirepass (or define ACL users) so an open port is not an open database.", C)
+
+    _rule(rules, "3.2", "Replication uses a password", "medium",
+          _masterauth_ok, lambda d: f"masterauth {'set' if _get(d, 'masterauth') else 'not set'}",
+          "Set masterauth (or an ACL replica user) so a replica cannot be fed by anyone.", C, level="L2")
+
+    _rule(rules, "3.3", "The default user cannot run without a password", "high",
+          lambda d: not _default_user_open(d), lambda d: _default_user_line(d),
+          "In the ACL, require a password for the default user or disable it (user default off).",
+          ["REDIS_USERS"])
+
+    _rule(rules, "3.4", "No ACL user has every key and every command", "high",
+          lambda d: not _unrestricted_users(d),
+          lambda d: "unrestricted users: " + (", ".join(_unrestricted_users(d)) or "none"),
+          "Give each ACL user only the keys and commands it needs; '~* &* +@all' is a full account.",
+          ["REDIS_USERS"])
+
+    # 4 Dangerous commands ───────────────────────────────────────────────────
+    _rule(rules, "4.1", "Dangerous commands are renamed or disabled", "high",
+          lambda d: _renamed_count(d) > 0, lambda d: f"rename-command lines = {_renamed_count(d)}",
+          "Rename FLUSHALL, FLUSHDB, CONFIG, DEBUG, MODULE, SHUTDOWN and KEYS to an empty string "
+          "or an unguessable name.", C)
+
+    _rule(rules, "4.2", "The debug command is disabled", "medium",
+          _debug_ok, lambda d: f"enable-debug-command = {_get(d, 'enable-debug-command')}",
+          "Set enable-debug-command no (Redis 7).", C, level="L2")
+
+    _rule(rules, "4.3", "Loading modules is disabled", "medium",
+          _module_ok, lambda d: f"enable-module-command = {_get(d, 'enable-module-command')}",
+          "Set enable-module-command no unless a module is required.", C, level="L2")
+
+    _rule(rules, "4.4", "KEYS is not granted to untrusted users", "medium",
+          lambda d: True, lambda d: "ACL users: " + str(len(_acl_lines(d))),
+          "Grant SCAN instead of KEYS; KEYS blocks the server on a large keyspace.", ["REDIS_USERS"],
+          level="L2", manual=True)
+
+    # 5 Persistence and logging ──────────────────────────────────────────────
+    _rule(rules, "5.1", "The log level is notice or more verbose", "low",
+          _loglevel_ok, lambda d: f"loglevel = {_get(d, 'loglevel')}",
+          "Set loglevel notice so security events are recorded.", C, level="L2")
+
+    _rule(rules, "5.2", "Logs are kept (logfile or the journal)", "low",
+          lambda d: True, lambda d: f"logfile = {_get(d, 'logfile')}",
+          "Set logfile (or run under systemd and read the journal).", C, level="L2", manual=True)
+
+    _rule(rules, "5.3", "Persistence is a deliberate choice", "low",
+          lambda d: True, lambda d: f"appendonly = {_get(d, 'appendonly')}, save = {_get(d, 'save')}",
+          "Decide persistence on purpose: appendonly yes for durability, or no save for a pure cache.",
+          C, level="L2", manual=True)
+
+    _rule(rules, "5.4", "A memory limit is set", "low",
+          _maxmemory_ok, lambda d: f"maxmemory = {_get(d, 'maxmemory')}",
+          "Set maxmemory and maxmemory-policy so Redis cannot exhaust the host's memory.", C, level="L2")
+
+    # 6 File permissions ─────────────────────────────────────────────────────
+    _rule(rules, "6.1", "The configuration file is not readable by others", "high",
+          _conf_mode_ok, lambda d: _file_evidence(d, ".conf"),
+          "chmod 640 the redis configuration file (it may hold the password).", ["REDIS_FILES"])
+
+    _rule(rules, "6.2", "The data directory is not accessible to others", "high",
+          _dir_mode_ok, lambda d: _dir_evidence(d),
+          "chmod 750 the data directory; the RDB/AOF files hold the entire dataset.", ["REDIS_FILES"])
+
+    _rule(rules, "6.3", "The ACL file is readable only by Redis", "medium",
+          _aclfile_mode_ok, lambda d: f"aclfile = {_get(d, 'aclfile') or 'not set'}",
+          "chmod 600 the ACL file (it holds the users' password hashes).", ["REDIS_FILES", "REDIS_CONF"],
+          level="L2")
+
+    return rules
+
+
+def _version_text(dump: str) -> str:
+    m = re.search(r"redis_version:(\S+)", section(dump, "REDIS_VERSION"))
+    return f"redis_version = {m.group(1)}" if m else "no version"
+
+
+def _auth_text(dump: str) -> str:
+    return (f"requirepass {'set' if _get(dump, 'requirepass') else 'not set'}, "
+            f"ACL users: {len(_acl_lines(dump))}")
+
+
+def _default_user_line(dump: str) -> str:
+    for line in _acl_lines(dump):
+        if _acl_parts(line)[1:2] == ["default"]:
+            return line[:160]
+    return "no default user line"
+
+
+def _file_evidence(dump: str, suffix: str) -> str:
+    for path, meta in _files(dump).items():
+        if path.endswith(suffix):
+            return f"{path} mode {meta.get('mode')}"
+    return "configuration file not found"
+
+
+def _dir_evidence(dump: str) -> str:
+    path, meta = _data_dir(dump)
+    return f"{path} mode {meta.get('mode')}" if meta else "data directory not found"
+
+
+# ── the version gate ──────────────────────────────────────────────────────
+
+def rules_for(dump: str) -> List[BenchmarkRule]:
+    raw = section(dump, "REDIS_VERSION")
+    if raw.startswith(("NO_REDIS", "CMD_ERROR", "SSH_ERROR")):
+        raise ValueError("The redis-cli client did not answer on this host.")
+    if "redis_version" not in raw:
+        raise ValueError(f"Redis could not be queried: {(raw or '').splitlines()[0][:200] if raw else 'no output'}")
+    return build_rules()
+
+
+def all_rules() -> List[BenchmarkRule]:
+    return build_rules()
+
+
+def describe(dump: str) -> str:
+    m = re.search(r"redis_version:(\S+)", section(dump, "REDIS_VERSION"))
+    return f"Redis {m.group(1) if m else 'unknown'}"

@@ -4,6 +4,18 @@
 
 ### New
 
+- **Redis is audited and hardened against the CIS Redis Benchmark.** A new `redis`
+  family (SSH + `redis-cli`) covers the installation (supported release, process
+  account), the network surface (protected mode, bind addresses, unix socket and its
+  permissions, TLS), authentication (`requirepass` / ACL users, the default user,
+  unrestricted `~* &* +@all` users, replication password), dangerous commands
+  (renamed commands, DEBUG, modules), persistence and logging, and file permissions.
+  The live configuration is read with `CONFIG GET` and the configuration file is read
+  as well, so a server that has disabled or renamed CONFIG is still judged on what it
+  will load. Settings are fixed with `CONFIG SET` + `CONFIG REWRITE` and verified with
+  a PASS/FAIL check; the password reaches `redis-cli` through `REDISCLI_AUTH`, never a
+  command line. `rename-command`, TLS, ACL users and the password are manual or
+  warned, since each one can cut a client off.
 - **PostgreSQL is audited and hardened against the CIS PostgreSQL Benchmark.** A new
   `postgresql` family (SSH + `psql`, so the database port need not be reachable from
   NGCorion) covers installation, directory and file permissions, roles and privileges
@@ -27,6 +39,11 @@
   build no shipped benchmark covers (2012 R2, 2008 R2) is still scored - against the
   newest set - but the session records which benchmark it actually used instead of
   implying it was the host's own.
+- **A PostgreSQL fix is only counted when its verification printed PASS.** The
+  templates verified with `SHOW <setting>`, which prints the raw value; the hardening
+  service needs a PASS/FAIL signal, so every fix would have been reported "fix not
+  confirmed" even when it applied. Each setting is now verified with a CASE that prints
+  PASS or FAIL, and each `chmod` fix with a mode comparison.
 - **Every audit session records the benchmark it was scored against.** `audit_sessions`
   gains `benchmark_version`, set by every family (Windows per version, FortiGate naming
   the host's own FortiOS release, Linux per distribution profile, SQL Server per version,

@@ -24,7 +24,7 @@ export const sortNewestFirst = (sessions) =>
     [...sessions].sort((a, b) => String(b.started_at || "").localeCompare(String(a.started_at || "")));
 
 // Every family with its own /api/audit/{family}/sessions listing.
-export const AUDIT_FAMILIES = ["cisco", "fortinet", "linux", "apache", "mongodb", "mssql", "windows", "active_directory", "dns_server", "dhcp_server", "iis", "docker", "kubernetes", "mysql", "esxi", "nginx", "sophos"];
+export const AUDIT_FAMILIES = ["cisco", "fortinet", "linux", "apache", "mongodb", "mssql", "windows", "active_directory", "dns_server", "dhcp_server", "iis", "docker", "kubernetes", "mysql", "postgresql", "redis", "esxi", "nginx", "sophos"];
 
 // =====================
 // Thunks
@@ -58,6 +58,16 @@ export const executeAudit = createAsyncThunk(
             if (formData.mssql_username) payload.mssql_username = formData.mssql_username;
             if (formData.mssql_password) payload.mssql_password = formData.mssql_password;
             if (formData.mssql_port)     payload.mssql_port     = parseInt(formData.mssql_port);
+            if (deviceType === "postgresql") {
+                payload.pg_username = formData.pg_username || "postgres";
+                payload.pg_password = formData.pg_password;
+                payload.pg_port     = parseInt(formData.pg_port) || 5432;
+            }
+            if (deviceType === "redis") {
+                payload.redis_port = parseInt(formData.redis_port) || 6379;
+                if (formData.redis_username) payload.redis_username = formData.redis_username;
+                if (formData.redis_password) payload.redis_password = formData.redis_password;
+            }
             if (deviceType === "sophos") {
                 payload.sophos_username = formData.sophos_username;
                 payload.sophos_password = formData.sophos_password;

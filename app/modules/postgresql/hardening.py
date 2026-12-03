@@ -15,17 +15,11 @@ from app.modules.benchmark.templates import HardeningTemplate, ParamMeta, Templa
 TEMPLATES = TemplateSet()
 
 
-def _set(name: str, value: str, description: str, restart: bool = False, warning: str = None) -> None:
-    """A postgresql.conf setting changed through ALTER SYSTEM and verified with SHOW."""
-    TEMPLATES.add(HardeningTemplate(
-        check_id=f"PG-{name}",
-        description=description,
-        statements=[f"SQL:ALTER SYSTEM SET {name} = '{value}'",
-                    "SQL:SELECT pg_reload_conf()"],
-        verify_statements=[f"SQL:SHOW {name}"],
-        requires_restart=restart,
-        warning=warning,
-    ))
+def _verify_setting(name: str, value: str) -> str:
+    """PASS/FAIL, not the bare value: the hardening service only counts a fix
+    that printed PASS."""
+    return ("SQL:SELECT CASE WHEN current_setting('" + name + "') = '" + value +
+            "' THEN 'PASS' ELSE 'FAIL' END")
 
 
 def _setting_fix(sec: str, name: str, value: str, description: str, restart: bool = False,
@@ -35,7 +29,7 @@ def _setting_fix(sec: str, name: str, value: str, description: str, restart: boo
         description=description,
         statements=[f"SQL:ALTER SYSTEM SET {name} = '{value}'",
                     "SQL:SELECT pg_reload_conf()"],
-        verify_statements=[f"SQL:SHOW {name}"],
+        verify_statements=[_verify_setting(name, value)],
         requires_restart=restart,
         warning=warning,
     ))
@@ -55,9 +49,9 @@ _setting_fix("7.6", "log_statement", "ddl", "Log every schema change.")
 TEMPLATES.add(HardeningTemplate(
     check_id="PG-6.6",
     description="Set a statement timeout (default 15 minutes).",
-    statements=["SQL:ALTER SYSTEM SET statement_timeout = '{PG_STATEMENT_TIMEOUT}ms'",
+    statements=["SQL:ALTER SYSTEM SET statement_timeout = '{PG_STATEMENT_TIMEOUT}min'",
                 "SQL:SELECT pg_reload_conf()"],
-    verify_statements=["SQL:SHOW statement_timeout"],
+    verify_statements=[_verify_setting("statement_timeout", "{PG_STATEMENT_TIMEOUT}min")],
     parameters=["PG_STATEMENT_TIMEOUT"],
 ))
 TEMPLATES.param(ParamMeta(
@@ -70,7 +64,7 @@ TEMPLATES.add(HardeningTemplate(
     description="End idle transactions after 15 minutes.",
     statements=["SQL:ALTER SYSTEM SET idle_in_transaction_session_timeout = '15min'",
                 "SQL:SELECT pg_reload_conf()"],
-    verify_statements=["SQL:SHOW idle_in_transaction_session_timeout"],
+    verify_statements=[_verify_setting("idle_in_transaction_session_timeout", "15min")],
 ))
 
 # ── permissions that need the file path ──────────────────────────────────
@@ -79,20 +73,23 @@ TEMPLATES.add(HardeningTemplate(
     check_id="PG-2.1",
     description="Set the data directory to 0700.",
     statements=["chmod 700 \"$(psql -tAc \"SHOW data_directory\")\""],
-    verify_statements=["stat -c %a \"$(psql -tAc \"SHOW data_directory\")\""],
+    verify_statements=["[ \"$(stat -c %a \"$(psql -tAc \"SHOW data_directory\")\")\" = 700 ] "
+                       "&& echo PASS || echo FAIL"],
     requires_restart=False,
 ))
 TEMPLATES.add(HardeningTemplate(
     check_id="PG-2.2",
     description="Set postgresql.conf to 0600.",
     statements=["chmod 600 \"$(psql -tAc \"SHOW config_file\")\""],
-    verify_statements=["stat -c %a \"$(psql -tAc \"SHOW config_file\")\""],
+    verify_statements=["[ \"$(stat -c %a \"$(psql -tAc \"SHOW config_file\")\")\" = 600 ] "
+                       "&& echo PASS || echo FAIL"],
 ))
 TEMPLATES.add(HardeningTemplate(
     check_id="PG-2.3",
     description="Set pg_hba.conf to 0600.",
     statements=["chmod 600 \"$(psql -tAc \"SHOW hba_file\")\""],
-    verify_statements=["stat -c %a \"$(psql -tAc \"SHOW hba_file\")\""],
+    verify_statements=["[ \"$(stat -c %a \"$(psql -tAc \"SHOW hba_file\")\")\" = 600 ] "
+                       "&& echo PASS || echo FAIL"],
 ))
 
 # ── deliberate manual entries ────────────────────────────────────────────
@@ -132,7 +129,7 @@ TEMPLATES.add(HardeningTemplate(
     check_id="PG-6.4",
     description="Listen on loopback only; widen it when the application needs another interface.",
     statements=["SQL:ALTER SYSTEM SET listen_addresses = 'localhost'", "SQL:SELECT pg_reload_conf()"],
-    verify_statements=["SQL:SHOW listen_addresses"],
+    verify_statements=[_verify_setting("listen_addresses", "localhost")],
     warning="A database reached by an application on another host needs that interface; check the "
             "application's connection string before applying this.",
 ))

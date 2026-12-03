@@ -12,6 +12,8 @@ import {
     isFortinet,
     isMongo,
     isMySQL,
+    isPostgres,
+    isRedis,
     isESXi,
     isMssql,
     isSophos,
@@ -54,6 +56,12 @@ export const HardeningConnectionForm = ({ onSubmit, onCancel }) => {
         mysql_username:   "root",
         mysql_password:   "",
         mysql_port:       "3306",
+        pg_username:      "postgres",
+        pg_password:      "",
+        pg_port:          "5432",
+        redis_username:   "",
+        redis_password:   "",
+        redis_port:       "6379",
         mssql_username:   "",
         mssql_password:   "",
         mssql_port:       "1433",
@@ -141,6 +149,7 @@ export const HardeningConnectionForm = ({ onSubmit, onCancel }) => {
             if (!formData.ssh_username?.trim()) errs.ssh_username = t("Username is required");
             if (!formData.ssh_password?.trim()) errs.ssh_password = t("Password is required");
             if (isMySQL(dt) && !formData.mysql_password?.trim()) errs.mysql_password = t("Password is required");
+            if (isPostgres(dt) && !formData.pg_password?.trim()) errs.pg_password = t("Password is required");
         }
 
         setErrors(errs);
@@ -194,6 +203,12 @@ export const HardeningConnectionForm = ({ onSubmit, onCancel }) => {
                 ...(isMySQL(dt)    && { mysql_username: formData.mysql_username || "root",
                                         mysql_password: formData.mysql_password,
                                         mysql_port: parseInt(formData.mysql_port) || 3306 }),
+                ...(isPostgres(dt) && { pg_username: formData.pg_username || "postgres",
+                                        pg_password: formData.pg_password,
+                                        pg_port: parseInt(formData.pg_port) || 5432 }),
+                ...(isRedis(dt)    && { redis_port: parseInt(formData.redis_port) || 6379,
+                                        ...(formData.redis_username && { redis_username: formData.redis_username }),
+                                        ...(formData.redis_password && { redis_password: formData.redis_password }) }),
             };
         }
 

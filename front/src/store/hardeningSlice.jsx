@@ -74,6 +74,9 @@ const DEVICE_API_PATH_MAP = {
     // PostgreSQL
     "postgresql": "postgresql",
 
+    // Redis
+    "redis": "redis",
+
     // MSSQL family
     "mssql-2016": "mssql",
     "mssql-2019": "mssql",
@@ -149,6 +152,7 @@ export const getDeviceName = (deviceType) => {
         "kubernetes":       "Kubernetes",
         "mysql":            "MySQL 8",
         "postgresql":       "PostgreSQL",
+        "redis":            "Redis",
         "esxi":             "VMware ESXi",
         "nginx":            "NGINX",
         "sophos":           "Sophos Firewall",
@@ -241,6 +245,28 @@ export const buildCredentialsPayload = (deviceType, credentials) => {
                 mysql_username: credentials.mysql_username || "root",
                 mysql_password: credentials.mysql_password,
                 mysql_port:     credentials.mysql_port || 3306,
+            };
+
+        case "postgresql":
+            return {
+                ssh_username: credentials.ssh_username,
+                ssh_password: credentials.ssh_password,
+                ssh_port:     credentials.ssh_port || 22,
+                ...(credentials.sudo_password && { sudo_password: credentials.sudo_password }),
+                pg_username:  credentials.pg_username || "postgres",
+                pg_password:  credentials.pg_password,
+                pg_port:      credentials.pg_port || 5432,
+            };
+
+        case "redis":
+            return {
+                ssh_username: credentials.ssh_username,
+                ssh_password: credentials.ssh_password,
+                ssh_port:     credentials.ssh_port || 22,
+                ...(credentials.sudo_password && { sudo_password: credentials.sudo_password }),
+                redis_port:   credentials.redis_port || 6379,
+                ...(credentials.redis_username && { redis_username: credentials.redis_username }),
+                ...(credentials.redis_password && { redis_password: credentials.redis_password }),
             };
 
         case "sophos":

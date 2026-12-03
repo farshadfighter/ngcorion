@@ -18,11 +18,12 @@ def specs() -> List[ModuleSpec]:
     from app.modules.kubernetes.spec import SPEC as kubernetes
     from app.modules.mysql.spec import SPEC as mysql
     from app.modules.postgresql.spec import SPEC as postgresql
+    from app.modules.redis.spec import SPEC as redis
     from app.modules.esxi.spec import SPEC as esxi
     from app.modules.nginx.spec import SPEC as nginx
     from app.modules.sophos.spec import SPEC as sophos
     return [active_directory, dns_server, dhcp_server, iis, docker, kubernetes, mysql, postgresql,
-            esxi, nginx, sophos]
+            redis, esxi, nginx, sophos]
 
 
 def spec_map() -> Dict[str, ModuleSpec]:

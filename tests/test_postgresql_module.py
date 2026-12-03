@@ -187,3 +187,15 @@ def test_pg_hba_is_never_fixed_automatically():
 
     for sec in ("5.1", "5.2", "5.3", "5.4", "5.5"):
         assert TEMPLATES.get(f"PG-{sec}").manual_only is True
+
+
+def test_every_automatic_fix_verifies_with_a_pass_or_fail_signal():
+    """The hardening service only counts a fix whose verification printed PASS;
+    printing the raw value leaves the fix unconfirmed."""
+    from app.modules.postgresql.hardening import TEMPLATES
+
+    for template in TEMPLATES.templates.values():
+        if template.manual_only:
+            continue
+        joined = "\n".join(template.verify_statements)
+        assert "PASS" in joined and "FAIL" in joined, template.check_id

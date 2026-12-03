@@ -10,6 +10,8 @@ import {
     isFortinet,
     isMongo,
     isMySQL,
+    isPostgres,
+    isRedis,
     needsSudo,
 } from "./hardeningCredentials";
 import { DEFAULT_WINRM_PORT } from "./winrmDefaults";
@@ -243,6 +245,24 @@ export default function CredentialsForm({
                     <div className="hardening-form-group">
                         <label>{t("MySQL Port")}</label>
                         <input type="number" name="mysql_port" value={value.mysql_port} onChange={onChange} placeholder="3306" autoComplete="off" style={inputStyle} />
+                    </div>
+                </>
+            )}
+
+            {/* PostgreSQL / Redis: database login */}
+            {(isPostgres(deviceType) || isRedis(deviceType)) && (
+                <>
+                    <div className="hardening-form-group">
+                        <label>{isPostgres(deviceType) ? t("PostgreSQL Role") : t("ACL User")}</label>
+                        <input type="text" name={isPostgres(deviceType) ? "pg_username" : "redis_username"} value={isPostgres(deviceType) ? value.pg_username : value.redis_username} onChange={onChange} placeholder={isPostgres(deviceType) ? "postgres" : t("default user (optional)")} autoComplete="off" style={inputStyle} />
+                    </div>
+                    <div className="hardening-form-group">
+                        <label>{isPostgres(deviceType) ? t("PostgreSQL Password") : t("Redis Password")}{isPostgres(deviceType) ? " *" : ""}</label>
+                        <input type="password" name={isPostgres(deviceType) ? "pg_password" : "redis_password"} value={isPostgres(deviceType) ? value.pg_password : value.redis_password} onChange={onChange} placeholder={isPostgres(deviceType) ? t("PostgreSQL password") : t("Redis password (empty when none is set)")} autoComplete="off" style={inputStyle} />
+                    </div>
+                    <div className="hardening-form-group">
+                        <label>{isPostgres(deviceType) ? t("PostgreSQL Port") : t("Redis Port")}</label>
+                        <input type="number" name={isPostgres(deviceType) ? "pg_port" : "redis_port"} value={isPostgres(deviceType) ? value.pg_port : value.redis_port} onChange={onChange} placeholder={isPostgres(deviceType) ? "5432" : "6379"} autoComplete="off" style={inputStyle} />
                     </div>
                 </>
             )}

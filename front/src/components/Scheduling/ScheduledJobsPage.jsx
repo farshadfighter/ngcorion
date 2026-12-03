@@ -105,9 +105,21 @@ const TECH_FIELDS = {
         { key: "mysql_password", label: tr("MySQL Password"), type: "password", required: true },
         { key: "mysql_port", label: tr("MySQL Port"), type: "number", default: 3306 },
     ],
+    postgresql: [
+        ...SSH_SUDO_FIELDS,
+        { key: "pg_username", label: tr("PostgreSQL Role"), type: "text", default: "postgres" },
+        { key: "pg_password", label: tr("PostgreSQL Password"), type: "password", required: true },
+        { key: "pg_port", label: tr("PostgreSQL Port"), type: "number", default: 5432 },
+    ],
+    redis: [
+        ...SSH_SUDO_FIELDS,
+        { key: "redis_username", label: tr("ACL User"), type: "text", required: false },
+        { key: "redis_password", label: tr("Redis Password"), type: "password", required: false },
+        { key: "redis_port", label: tr("Redis Port"), type: "number", default: 6379 },
+    ],
 };
 
-const TECH_LABELS = { active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", docker: "Docker", kubernetes: "Kubernetes", mysql: "MySQL 8", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
+const TECH_LABELS = { active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", docker: "Docker", kubernetes: "Kubernetes", mysql: "MySQL 8", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
 
 const RECURRENCE_LABELS = { once: tr("Once"), hourly: tr("Hourly"), daily: tr("Daily"), weekly: tr("Weekly") };
 

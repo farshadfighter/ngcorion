@@ -416,6 +416,118 @@ class NginxConnector(SSHConnector):
             yield NginxConnection(shell, write)
 
 
+# ── SSH + redis-cli (Redis servers) ─────────────────────────────────────
+
+REDIS_PREFIX = "REDIS:"
+# "REDIS_CHECK:name=value" - a verification that prints PASS or FAIL, so a fix
+# is only counted when the setting really holds the new value.
+REDIS_CHECK_PREFIX = "REDIS_CHECK:"
+_REDIS_NAME = re.compile(r"^[a-z0-9\-]+$")
+
+
+def redis_client_script(command: str, user: str, port: int, password: str) -> Tuple[str, str]:
+    """(shell script, stdin) running `command` with redis-cli on the host.
+
+    The password reaches redis-cli through REDISCLI_AUTH, read from stdin by the
+    script, so it never appears in a command line or the process list. An empty
+    password is sent when the request has none: the server then answers with its
+    own NOAUTH error, which the audit reports per section.
+    """
+    client = f"redis-cli --no-auth-warning -h 127.0.0.1 -p {int(port)}"
+    if user:
+        client += f" --user {shlex.quote(user)}"
+    script = ("IFS= read -r pw; REDISCLI_AUTH=\"$pw\" " + client + " " + shlex.quote(command))
+    return script, (password or "") + "\n"
+
+
+class RedisConnection:
+    """Shell scripts run as root through SSH; scripts starting with "REDIS:" run
+    through redis-cli with the login given in the request."""
+
+    def __init__(self, shell: "SSHConnection", user: str, port: int, password: str):
+        self._shell = shell
+        self._user, self._port, self._password = user, port, password
+        self.ip = shell.ip
+
+    def _redis(self, command: str) -> Tuple[str, int]:
+        script, data = redis_client_script(command, self._user, self._port, self._password)
+        return self._shell._runner.run_with_input(f"sh -c {shlex.quote(script)}", data, timeout=120)
+
+    def _check(self, spec: str) -> str:
+        """PASS when CONFIG GET name returns exactly the expected value."""
+        name, _, expected = spec.partition("=")
+        if not _REDIS_NAME.match(name):
+            raise ValueError("invalid Redis setting name in a verification")
+        out, status = self._redis(f"CONFIG GET {name}")
+        if status != 0:
+            raise RuntimeError(_first_line(out) or f"redis-cli exited with status {status}")
+        values = [ln.strip() for ln in out.splitlines() if ln.strip()]
+        return "PASS" if values and values[-1] == expected else "FAIL"
+
+    def run(self, script: str) -> str:
+        if script.startswith(REDIS_CHECK_PREFIX):
+            try:
+                return self._check(script[len(REDIS_CHECK_PREFIX):])
+            except Exception as exc:  # noqa: BLE001 - reported per section
+                return f"SSH_ERROR: {str(exc)[:300]}"
+        if not script.startswith(REDIS_PREFIX):
+            return self._shell.run(script)
+        try:
+            out, status = self._redis(script[len(REDIS_PREFIX):])
+        except Exception as exc:  # noqa: BLE001 - reported per section
+            return f"SSH_ERROR: {str(exc)[:300]}"
+        if status != 0:
+            return f"CMD_ERROR: exit {status}: {_first_line(out)}"
+        return out if out.strip() else "(no output)"
+
+    def execute(self, script: str) -> str:
+        """Run one hardening statement; a non-zero exit raises."""
+        if script.startswith(REDIS_CHECK_PREFIX):
+            return self._check(script[len(REDIS_CHECK_PREFIX):])
+        if not script.startswith(REDIS_PREFIX):
+            return self._shell.execute(script)
+        out, status = self._redis(script[len(REDIS_PREFIX):])
+        if status != 0:
+            raise RuntimeError(_first_line(out) or f"redis-cli exited with status {status}")
+        return out if out.strip() else "(ok)"
+
+
+class RedisConnector(SSHConnector):
+    """Redis over SSH: redis-cli runs on the Redis host, so the port need not be
+    reachable from NGCorion. The password is a request field only."""
+    key = "ssh_redis"
+    request_fields = {
+        **SSHConnector.request_fields,
+        "redis_username": (Optional[str], Field(None, description="ACL user (Redis 6+), not stored")),
+        "redis_password": (Optional[str], Field(None, description="Redis password, not stored")),
+        "redis_port": (int, Field(6379, ge=1, le=65535)),
+    }
+    credential_fields = SSHConnector.credential_fields + [
+        CredentialField(name="redis_username", label="ACL User", type="text", required=False,
+                        help="Leave empty for the default user (requirepass)."),
+        CredentialField(name="redis_password", label="Redis Password", type="password", required=False),
+        CredentialField(name="redis_port", label="Redis Port", type="number", default="6379"),
+    ]
+    required_for_schedule = frozenset({"ssh_username", "ssh_password"})
+
+    @contextmanager
+    def open(self, ip: str, creds: Dict[str, Any]):
+        """Connect over SSH, then prove redis-cli answers before yielding."""
+        if "\n" in (creds.get("redis_password") or ""):
+            raise PermissionError("The Redis password cannot contain a line break")
+        with SSHConnector.open(self, ip, creds) as shell:
+            conn = RedisConnection(shell, creds.get("redis_username") or "",
+                                   int(creds.get("redis_port") or 6379), creds.get("redis_password") or "")
+            probe = conn.run(REDIS_PREFIX + "PING")
+            if probe.strip().upper() != "PONG":
+                if "NOAUTH" in probe or "WRONGPASS" in probe:
+                    raise PermissionError(f"Redis login rejected: {probe.split(':', 2)[-1].strip()[:200]}")
+                if "not found" in probe:
+                    raise ConnectionError("The redis-cli client is not installed on this host")
+                raise ConnectionError(f"Cannot reach Redis on 127.0.0.1:{conn._port}: {probe[:200]}")
+            yield conn
+
+
 # ── Sophos Firewall XML API (HTTPS) ──────────────────────────────────────
 
 # ── SSH + PostgreSQL login (PostgreSQL servers) ──────────────────────────
@@ -549,7 +661,8 @@ class SophosConnector(Connector):
 
 
 CONNECTORS: Dict[str, Connector] = {"winrm": WinRMConnector(), "ssh": SSHConnector(), "ssh_mysql": MySQLConnector(),
-                                    "ssh_postgres": PostgresConnector(), "ssh_esxi": ESXiConnector(),
+                                    "ssh_postgres": PostgresConnector(), "ssh_redis": RedisConnector(),
+                                    "ssh_esxi": ESXiConnector(),
                                     "ssh_nginx": NginxConnector(), "sophos_api": SophosConnector()}
 
 

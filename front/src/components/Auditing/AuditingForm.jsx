@@ -14,6 +14,8 @@ import {
     isFortinet,
     isMongo,
     isMySQL,
+    isPostgres,
+    isRedis,
     isESXi,
     isMssql,
     isSophos,
@@ -50,6 +52,12 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
         mysql_username:   "root",
         mysql_password:   "",
         mysql_port:       "3306",
+        pg_username:      "postgres",
+        pg_password:      "",
+        pg_port:          "5432",
+        redis_username:   "",
+        redis_password:   "",
+        redis_port:       "6379",
         mssql_username:   "",
         mssql_password:   "",
         mssql_port:       "1433",
@@ -138,6 +146,7 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
             if (!formData.ssh_username?.trim()) newErrors.ssh_username = t("Username is required");
             if (!formData.ssh_password?.trim()) newErrors.ssh_password = t("Password is required");
             if (isMySQL(dt) && !formData.mysql_password?.trim()) newErrors.mysql_password = t("Password is required");
+            if (isPostgres(dt) && !formData.pg_password?.trim()) newErrors.pg_password = t("Password is required");
         }
 
         setErrors(newErrors);
@@ -169,6 +178,12 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
             mysql_username:   formData.mysql_username,
             mysql_password:   formData.mysql_password,
             mysql_port:       formData.mysql_port,
+            pg_username:      formData.pg_username,
+            pg_password:      formData.pg_password,
+            pg_port:          formData.pg_port,
+            redis_username:   formData.redis_username,
+            redis_password:   formData.redis_password,
+            redis_port:       formData.redis_port,
             mssql_username:   formData.mssql_username,
             mssql_password:   formData.mssql_password,
             mssql_port:       formData.mssql_port,
@@ -471,6 +486,49 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
                                             value={formData.mysql_port}
                                             onChange={handleChange}
                                             placeholder="3306"
+                                            autoComplete="off"
+                                        />
+                                    </div>
+                                </>
+                            )}
+
+                            {(isPostgres(dt) || isRedis(dt)) && (
+                                <>
+                                    <div className="form-group">
+                                        <label>{isPostgres(dt) ? t("PostgreSQL Role") : t("ACL User")}</label>
+                                        <input
+                                            type="text"
+                                            name={isPostgres(dt) ? "pg_username" : "redis_username"}
+                                            value={isPostgres(dt) ? formData.pg_username : formData.redis_username}
+                                            onChange={handleChange}
+                                            placeholder={isPostgres(dt) ? "postgres" : t("default user (optional)")}
+                                            autoComplete="off"
+                                        />
+                                    </div>
+                                    <div className="form-group">
+                                        <label>
+                                            {isPostgres(dt) ? t("PostgreSQL Password") : t("Redis Password")}
+                                            {isPostgres(dt) && <span className="required" style={{ color: "#ef4444" }}>*</span>}
+                                        </label>
+                                        <input
+                                            type="password"
+                                            name={isPostgres(dt) ? "pg_password" : "redis_password"}
+                                            value={isPostgres(dt) ? formData.pg_password : formData.redis_password}
+                                            onChange={handleChange}
+                                            className={errors.pg_password ? "error" : ""}
+                                            placeholder={isPostgres(dt) ? t("PostgreSQL password") : t("Redis password (empty when none is set)")}
+                                            autoComplete="off"
+                                        />
+                                        {errors.pg_password && <span className="error-message">{errors.pg_password}</span>}
+                                    </div>
+                                    <div className="form-group">
+                                        <label>{isPostgres(dt) ? t("PostgreSQL Port") : t("Redis Port")}</label>
+                                        <input
+                                            type="number"
+                                            name={isPostgres(dt) ? "pg_port" : "redis_port"}
+                                            value={isPostgres(dt) ? formData.pg_port : formData.redis_port}
+                                            onChange={handleChange}
+                                            placeholder={isPostgres(dt) ? "5432" : "6379"}
                                             autoComplete="off"
                                         />
                                     </div>

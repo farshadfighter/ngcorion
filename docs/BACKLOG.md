@@ -48,9 +48,9 @@ incomplete. The gaps below were measured from the code on 2.8.0, not estimated.
 | C3 | FortiGate: the benchmark carried no version number, and the rules are written against FortiOS 7.0.x; 7.2/7.4/7.6 were audited with no indication | done (label names the 7.0.x rules and the host's own version). Remaining: a 7.4/7.6-specific control delta |
 | C4 | Kubernetes rules follow the CIS Kubernetes Benchmark v1.9 layout (kubeadm); later editions (1.10+) and their changed checks are not applied, and the edition is not recorded on the session | open |
 | C5 | Windows hardening: measured on 2.9, 203 of 273 checks are auto-fixable and every remaining check has an explicit manual entry (no check is left undefined). User Rights Assignment (2.2.x) is deliberately manual - rewriting the local security policy's privilege lists from code can lock an administrator out; a guarded secedit fix is the future option | done (auto-fixable + explicit manual; URA automation deferred on purpose) |
-| C6 | Debian, SUSE, AlmaLinux, Kylin and UOS fall back to the generic Linux rules | open |
+| C6 | Debian, SUSE, AlmaLinux, Kylin and UOS fall back to the generic Linux rules | done — `detect_distro` resolves Debian, AlmaLinux, SUSE/openSUSE, Kylin and UOS to their own profile and the hardening service maps them; an unknown family still reports the shared rules and names the profile |
 | C7 | Docker, nginx, IIS, ESXi, MySQL, MongoDB and Kubernetes carried no benchmark version number | done (each spec names its edition; Sophos and DNS/DHCP follow vendor guidance, not a numbered CIS benchmark) |
-| C8 | Platforms with no audit at all: Oracle Database, PostgreSQL, Redis, MariaDB, NX-OS, IOS-XR, Juniper, Palo Alto, F5, Check Point, Huawei, H3C, MikroTik, vCenter, Exchange Server, Windows Server 2012/2012 R2 | open |
+| C8 | Platforms with no audit at all: Oracle Database, PostgreSQL, Redis, MariaDB, NX-OS, IOS-XR, Juniper, Palo Alto, F5, Check Point, Huawei, H3C, MikroTik, vCenter, Exchange Server, Windows Server 2012/2012 R2 | in progress — PostgreSQL and Redis done; the rest open |
 | C9 | Organisations cannot add their own benchmark (national requirements) | open |
 
 Bugs reported from testing on the customer test server go before everything else here.
