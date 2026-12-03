@@ -319,6 +319,33 @@ for _sec, _subcat, _flag in _AUDIT_FIXES:
     ))
 
 # ===================================================================
+# DC settings that also apply to a member server
+# ===================================================================
+
+# These two are in the AD module's automated set; the Windows set had them only as
+# manual gaps, so a domain controller and a member server disagreed about a setting
+# that is the same registry value on both.
+
+_LSA = r"HKLM:\SYSTEM\CurrentControlSet\Control\Lsa"
+_SRV = r"HKLM:\SYSTEM\CurrentControlSet\Services\LanManServer\Parameters"
+
+_register(WindowsHardeningTemplate(
+    check_id="WIN-2025-2.3.5.1",
+    description="Disable 'Allow server operators to schedule tasks'",
+    statements=[_reg_set_statement(_LSA, "SubmitControl", 0, "DWord")],
+    verify_statements=[_reg_verify_statement(_LSA, "SubmitControl", 0, "DWord")],
+))
+_register(WindowsHardeningTemplate(
+    check_id="WIN-2025-2.3.10.6",
+    description="Limit anonymous named pipes to LSARPC, NETLOGON, SAMR",
+    statements=[f"Set-ItemProperty -LiteralPath '{_SRV}' -Name 'NullSessionPipes' "
+                "-Value @('LSARPC','NETLOGON','SAMR') -Type MultiString -Force"],
+    verify_statements=[f"$p = @((Get-ItemProperty -LiteralPath '{_SRV}' -Name NullSessionPipes).NullSessionPipes | "
+                       "Where-Object { $_ }); if (-not ($p | Where-Object { $_ -notin 'LSARPC','NETLOGON','SAMR','BROWSER' })) "
+                       "{ 'PASS' } else { 'FAIL' }"],
+))
+
+# ===================================================================
 # MANUAL ONLY — GPO / secedit-template / patch / HKU controls
 # ===================================================================
 

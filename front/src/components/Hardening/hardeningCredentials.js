@@ -48,11 +48,18 @@ export const needsSudo  = (dt) => isLinux(dt) || isApache(dt) || isMongo(dt) || 
 // They connect the way Windows Server does: WinRM with a Windows account.
 export const WINDOWS_ROLES = ["active_directory", "dns_server", "dhcp_server", "iis"];
 // Names and benchmarks of the benchmark-engine targets (Windows roles and Linux platforms).
-export const ROLE_NAMES = { nxos: "Cisco NX-OS", iosxr: "Cisco IOS XR", active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", docker: "Docker", kubernetes: "Kubernetes", mysql: "MySQL 8", mariadb: "MariaDB", oracle: "Oracle Database", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
+export const ROLE_NAMES = { nxos: "Cisco NX-OS", iosxr: "Cisco IOS XR", junos: "Juniper Junos", panos: "Palo Alto PAN-OS", bigip: "F5 BIG-IP", gaia: "Check Point Gaia", huawei: "Huawei VRP", h3c: "H3C Comware", mikrotik: "MikroTik RouterOS", active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", docker: "Docker", kubernetes: "Kubernetes", mysql: "MySQL 8", mariadb: "MariaDB", oracle: "Oracle Database", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
 // What each target is audited against (shown as "Benchmark" on result pages).
 export const roleBenchmark = (dt) => ({
     nxos: t("CIS Cisco NX-OS"),
     iosxr: t("CIS Cisco IOS XR"),
+    junos: t("CIS Juniper Junos"),
+    panos: t("CIS Palo Alto Networks PAN-OS"),
+    bigip: t("CIS F5 BIG-IP"),
+    gaia: t("CIS Check Point Firewall"),
+    huawei: t("CIS Huawei VRP"),
+    h3c: t("CIS H3C Comware"),
+    mikrotik: t("CIS MikroTik RouterOS"),
     active_directory: t("CIS domain controller + domain checks"),
     dns_server: t("DISA STIG - Windows DNS Server"),
     dhcp_server: t("Microsoft guidance - Windows DHCP Server"),

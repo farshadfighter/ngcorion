@@ -4,6 +4,18 @@
 
 ### New
 
+- **Juniper Junos, Palo Alto PAN-OS, F5 BIG-IP, Check Point Gaia, Huawei VRP, H3C
+  Comware and MikroTik RouterOS are audited.** Each runs over SSH through the shared
+  network-CLI connector (host key pinned first, a CLI error recorded as a failed
+  section) and reads its own configuration form: `set` lines for Junos and PAN-OS,
+  `tmsh list` for BIG-IP, clish `set` lines for Gaia, `include`d configuration for VRP
+  and Comware, `print` menus for RouterOS. The checks cover the supported release, the
+  management services (SSH versus telnet/HTTP/API), accounts and their passwords, AAA
+  and password policy, syslog and NTP, SNMPv1/v2c communities versus SNMPv3, the login
+  banner and session timeout, discovery protocols, unused ports and management access
+  control. Password hashes and SNMP community strings are never stored. Remediation is
+  manual with the exact vendor commands, because no guard can roll a network change
+  back yet.
 - **Cisco NX-OS and IOS XR are audited.** Two network families over SSH with netmiko
   (no shell): the host key is pinned before the credentials are sent, and a CLI error is
   recorded as a failed section rather than an empty one. NX-OS covers the release, SSH
@@ -77,6 +89,10 @@
   build no shipped benchmark covers (2012 R2, 2008 R2) is still scored - against the
   newest set - but the session records which benchmark it actually used instead of
   implying it was the host's own.
+- **The Windows set now automates the two DC settings it had left as manual gaps.**
+  `SubmitControl` and `NullSessionPipes` were automated in the Active Directory module
+  and manual in the Windows module, so the same registry value had two different
+  states; both now carry the AD module's fix in the Windows set too.
 - **A PostgreSQL fix is only counted when its verification printed PASS.** The
   templates verified with `SHOW <setting>`, which prints the raw value; the hardening
   service needs a PASS/FAIL signal, so every fix would have been reported "fix not

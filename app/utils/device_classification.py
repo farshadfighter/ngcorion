@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 # Canonical device families. These line up with the audit/hardening DeviceType
 # enum (cisco/linux/windows/fortinet/apache/mongodb/mssql).
-FAMILIES = ("fortinet", "sophos", "cisco", "nxos", "iosxr", "mongodb", "mssql", "mysql", "mariadb", "oracle", "postgresql", "redis", "apache", "active_directory", "dns_server", "dhcp_server", "iis", "docker", "kubernetes", "esxi", "nginx", "windows", "linux")
+FAMILIES = ("fortinet", "sophos", "cisco", "nxos", "iosxr", "junos", "panos", "bigip", "gaia", "huawei", "h3c", "mikrotik", "mongodb", "mssql", "mysql", "mariadb", "oracle", "postgresql", "redis", "apache", "active_directory", "dns_server", "dhcp_server", "iis", "docker", "kubernetes", "esxi", "nginx", "windows", "linux")
 
 # Windows Server roles audited as their own target. A host carrying one of
 # these roles is still a Windows Server: it stays in the Windows target's
@@ -54,6 +54,13 @@ _FAMILY_KEYWORDS = [
     # Not plain "vmware": a VM's model is "VMware Virtual Platform".
     ("esxi", ("esxi", "vmware esx", "vsphere host", "vmkernel")),
     ("nxos", ("nexus", "nx-os", "nxos")),
+    ("junos", ("juniper", "junos", "srx", "qfx")),
+    ("panos", ("palo alto", "pan-os", "panos")),
+    ("bigip", ("big-ip", "bigip", "f5 networks", "f5 big")),
+    ("gaia", ("check point", "checkpoint", "gaia")),
+    ("huawei", ("huawei", "vrp")),
+    ("h3c", ("h3c", "comware")),
+    ("mikrotik", ("mikrotik", "routeros", "routerboard")),
     ("iosxr", ("ios xr", "iosxr")),
     ("cisco", ("cisco", "catalyst", "ios-xe", "ios xe")),
     ("mongodb", ("mongodb", "mongo")),

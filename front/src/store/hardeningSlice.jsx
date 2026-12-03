@@ -63,6 +63,13 @@ const DEVICE_API_PATH_MAP = {
     "cisco": "cisco",
     "nxos": "nxos",
     "iosxr": "iosxr",
+    "junos": "junos",
+    "panos": "panos",
+    "bigip": "bigip",
+    "gaia": "gaia",
+    "huawei": "huawei",
+    "h3c": "h3c",
+    "mikrotik": "mikrotik",
 
     // Fortinet family
     "fortinet": "fortinet",
@@ -134,6 +141,13 @@ export const getDeviceName = (deviceType) => {
         "cisco":            t("Cisco Router/Switch"),
         "nxos":             "Cisco NX-OS",
         "iosxr":            "Cisco IOS XR",
+        "junos":            "Juniper Junos",
+        "panos":            "Palo Alto PAN-OS",
+        "bigip":            "F5 BIG-IP",
+        "gaia":             "Check Point Gaia",
+        "huawei":           "Huawei VRP",
+        "h3c":              "H3C Comware",
+        "mikrotik":         "MikroTik RouterOS",
 
         // Fortinet
         "fortinet":         t("FortiGate Firewall"),
@@ -217,6 +231,13 @@ export const buildCredentialsPayload = (deviceType, credentials) => {
         case "cisco":
         case "nxos":
         case "iosxr":
+        case "junos":
+        case "panos":
+        case "bigip":
+        case "gaia":
+        case "huawei":
+        case "h3c":
+        case "mikrotik":
             return {
                 ssh_username: credentials.ssh_username,
                 ssh_password: credentials.ssh_password,

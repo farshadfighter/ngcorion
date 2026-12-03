@@ -1,0 +1,227 @@
+"""The firewall and router modules: Junos, PAN-OS, BIG-IP, Gaia, VRP, Comware, RouterOS.
+
+Each vendor's dump is built by hand from the commands its module runs, so the
+checks are exercised without the device. Every module is also held to the same
+two invariants: a compliant dump passes every automatic check, and every rule has
+a hardening state.
+"""
+import sys
+from importlib import import_module
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+import pytest
+
+from app.modules.benchmark.rules import assemble, evaluate
+
+MODULES = {
+    "junos": "app.modules.junos",
+    "panos": "app.modules.panos",
+    "bigip": "app.modules.bigip",
+    "gaia": "app.modules.gaia",
+    "huawei": "app.modules.huawei",
+    "h3c": "app.modules.h3c",
+    "mikrotik": "app.modules.mikrotik",
+}
+
+GOOD = {
+    "junos": dict(
+        JUNOS_VERSION="Junos: 21.4R3.15",
+        JUNOS_SERVICES="set system services ssh\nset system services ssh root-login deny\n"
+                       "set system login idle-timeout 10",
+        JUNOS_LOGIN="set system login user ops authentication encrypted-password <configured>\n"
+                    "set system login password minimum-length 12\n"
+                    "set system login message Authorized access only",
+        JUNOS_AUTH="set system authentication-order tacplus\nset system authentication-order password",
+        JUNOS_SNMP="set snmp v3 usm local-engine user monitor authentication-sha authentication-password x",
+        JUNOS_SYSLOG="set system syslog host 10.0.0.5 any notice",
+        JUNOS_NTP="set system ntp server 10.0.0.5\nset system ntp authentication-key 1 type md5 value x",
+        JUNOS_ROOT="set system root-authentication encrypted-password <configured>",
+        JUNOS_FIREWALL="set interfaces lo0 unit 0 family inet filter input mgmt-filter",
+        JUNOS_LLDP="(no output)",
+        JUNOS_COMMIT="set system commit archive",
+        JUNOS_DISABLED="set interfaces ge-0/0/1 disable",
+        JUNOS_SESSIONS="ops pts/0 10.0.0.9",
+    ),
+    "panos": dict(
+        PANOS_VERSION="sw-version: 10.2.4\nmodel: PA-3220",
+        PANOS_SSH="set deviceconfig system ssh version 2\nset deviceconfig system ssh root-login no",
+        PANOS_MGMT="set deviceconfig system permitted-ip 10.0.0.0/8",
+        PANOS_USERS="set mgt-config users admin phash <configured>",
+        PANOS_POLICY="set mgt-config password-complexity minimum-length 12\n"
+                     "set deviceconfig system idle-timeout 10",
+        PANOS_BANNER='set deviceconfig system login-banner "Authorized access only"',
+        PANOS_SYSLOG="set shared server-profiles syslog server 10.0.0.5 address 10.0.0.5",
+        PANOS_SNMP="set deviceconfig system snmp-setting access-setting version v3-users name monitor",
+        PANOS_NTP="set deviceconfig system ntp-servers primary-ntp-server ntp-server-address 10.0.0.5",
+        PANOS_DNS="set deviceconfig system dns-setting servers primary 10.0.0.53",
+        PANOS_RULES="set rulebase security rules allow-web source 10.0.0.0/8\n"
+                    "set rulebase security rules allow-web destination 192.168.1.10\n"
+                    "set rulebase security rules allow-web application ssl\n"
+                    "set rulebase security rules allow-web action allow",
+        PANOS_ZONES="set zone trust network layer3 ethernet1/1",
+    ),
+    "bigip": dict(
+        BIGIP_VERSION="Version 17.1.0",
+        BIGIP_SSHD="sys sshd {\n    inactivity-timeout 600\n}",
+        BIGIP_HTTPD="sys httpd {\n    redirect-http-to-https enabled\n    inactivity-timeout 600\n}",
+        BIGIP_USERS="auth user admin {\n    encrypted-password <configured>\n}",
+        BIGIP_POLICY="auth password-policy {\n    minimum-length 12\n    policy-enforcement enabled\n}",
+        BIGIP_SYSLOG="sys syslog {\n    remote-servers {\n        mgmt { host 10.0.0.5 }\n    }\n}",
+        BIGIP_NTP="sys ntp {\n    servers { 10.0.0.5 }\n}",
+        BIGIP_SNMP="sys snmp {\n    users {\n        monitor { }\n    }\n}",
+        BIGIP_MGMT="sys management-ip 10.0.0.9/24 { }",
+        BIGIP_INTERFACES="net interface 1.1 {\n    disabled\n}",
+        BIGIP_ROOT='sys db systemauth.disablerootlogin {\n    value "true"\n}',
+    ),
+    "gaia": dict(
+        GAIA_VERSION="Product version Check Point Gaia R81.20",
+        GAIA_SSH="set ssh server enable",
+        GAIA_TELNET="(no output)",
+        GAIA_WEB="set web https enable",
+        GAIA_USERS="set user admin password <configured>",
+        GAIA_AUTH="set password-controls min-password-length 12",
+        GAIA_SESSION="set session timeout 10",
+        GAIA_SYSLOG="set syslog auditlogs add 10.0.0.5 logswitch on",
+        GAIA_NTP="set ntp server primary 10.0.0.5 version 4",
+        GAIA_SNMP="set snmp agent version 3",
+        GAIA_MESSAGE="set message Authorized access only",
+        GAIA_IFACES="set interface eth1 state on",
+    ),
+    "huawei": dict(
+        HUAWEI_VERSION="Huawei Versatile Routing Platform Software\n"
+                       "VRP (R) software, Version 8.180 (AR6000 V300R019C10SPC200)",
+        HUAWEI_SSH="stelnet server enable",
+        HUAWEI_TELNET="(no output)",
+        HUAWEI_HTTP="(no output)",
+        HUAWEI_AAA="local-aaa-user password policy administrator",
+        HUAWEI_USERS="local-user admin password irreversible-cipher ***",
+        HUAWEI_SNMP="snmp-agent sys-info version v3",
+        HUAWEI_LOG="info-center loghost 10.0.0.5",
+        HUAWEI_NTP="ntp-service unicast-server 10.0.0.5",
+        HUAWEI_HEADER='header login information "Authorized access only"',
+        HUAWEI_VTY="user-interface vty 0 4\n authentication-mode aaa\n idle-timeout 10 0\n acl 2000 inbound",
+        HUAWEI_ACL="acl 2000",
+        HUAWEI_LLDP="undo lldp enable",
+        HUAWEI_IFACES="interface GigabitEthernet0/0/1\n shutdown",
+    ),
+    "h3c": dict(
+        H3C_VERSION="H3C Comware Software, Version 7.1.070",
+        H3C_SSH="ssh server enable",
+        H3C_TELNET="(no output)",
+        H3C_HTTP="(no output)",
+        H3C_USERS="local-user admin password cipher ***",
+        H3C_VTY="user-interface vty 0 4\n authentication-mode scheme\n idle-timeout 10 0\n acl 2000 inbound",
+        H3C_POLICY="password-control enable",
+        H3C_SNMP="snmp-agent sys-info version v3",
+        H3C_LOG="info-center loghost 10.0.0.5",
+        H3C_NTP="ntp-service unicast-server 10.0.0.5",
+        H3C_HEADER='header login "Authorized access only"',
+        H3C_LLDP="undo lldp enable",
+        H3C_IFACES="interface GigabitEthernet1/0/1\n shutdown",
+    ),
+    "mikrotik": dict(
+        MIKROTIK_VERSION="uptime: 1d\nversion: 7.14.3\nboard-name: RB4011",
+        MIKROTIK_SERVICES="Flags: X - disabled\n #   NAME     PORT\n 0 X telnet   23\n 1 X ftp      21\n"
+                          " 2 X www      80\n 3   ssh      22\n 4 X api      8728\n 5 X api-ssl  8729",
+        MIKROTIK_USERS=" #   NAME    GROUP\n 0   admin   full",
+        MIKROTIK_GROUPS=" #   NAME  POLICY",
+        MIKROTIK_SNMP="enabled: no",
+        MIKROTIK_SNMP_COMMUNITIES="(no output)",
+        MIKROTIK_LOGGING="topics: info",
+        MIKROTIK_LOGGING_ACTIONS="name: remote\ntarget: remote\nremote-address: 10.0.0.5",
+        MIKROTIK_NTP="enabled: yes\nservers: 10.0.0.5",
+        MIKROTIK_NOTE="show-at-login: yes\nnote: Authorized access only",
+        MIKROTIK_FIREWALL="chain=input action=drop",
+        MIKROTIK_IFACES="0 X ether2",
+        MIKROTIK_NEIGHBOR="discover-interface-list: LAN",
+    ),
+}
+
+WEAK = {
+    "junos": [({"JUNOS_SERVICES": "set system services telnet"}, "JUNOS-2.2"),
+              ({"JUNOS_SNMP": "set snmp community public authorization read-only"}, "JUNOS-5.1"),
+              ({"JUNOS_LOGIN": "set system login user ops authentication encrypted-password x"}, "JUNOS-3.3")],
+    "panos": [({"PANOS_SSH": "set deviceconfig system ssh version 1"}, "PANOS-2.1"),
+              ({"PANOS_MGMT": "(no output)"}, "PANOS-2.3"),
+              ({"PANOS_RULES": "set rulebase security rules allow-all source any\n"
+                               "set rulebase security rules allow-all destination any\n"
+                               "set rulebase security rules allow-all application any\n"
+                               "set rulebase security rules allow-all action allow"}, "PANOS-8.1")],
+    "bigip": [({"BIGIP_HTTPD": "sys httpd {\n    redirect-http-to-https disabled\n}"}, "BIGIP-2.2"),
+              ({"BIGIP_SNMP": "sys snmp {\n    communities {\n        public { }\n    }\n}"}, "BIGIP-5.1"),
+              ({"BIGIP_ROOT": 'sys db systemauth.disablerootlogin {\n    value "false"\n}'}, "BIGIP-8.1")],
+    "gaia": [({"GAIA_TELNET": "set telnet server enable"}, "GAIA-2.2"),
+             ({"GAIA_WEB": "set web http enable"}, "GAIA-2.3"),
+             ({"GAIA_SNMP": "set snmp community public"}, "GAIA-5.1")],
+    "huawei": [({"HUAWEI_TELNET": "telnet server enable"}, "HUAWEI-2.3"),
+               ({"HUAWEI_SNMP": "snmp-agent community read cipher ***"}, "HUAWEI-5.1"),
+               ({"HUAWEI_VTY": "user-interface vty 0 4\n authentication-mode password"}, "HUAWEI-3.1")],
+    "h3c": [({"H3C_TELNET": "telnet server enable"}, "H3C-2.3"),
+            ({"H3C_HTTP": "ip http enable"}, "H3C-2.4"),
+            ({"H3C_SNMP": "snmp-agent community read cipher ***"}, "H3C-5.1")],
+    "mikrotik": [({"MIKROTIK_SERVICES": " #   NAME  PORT\n 0   telnet 23\n 3   ssh 22"}, "MIKROTIK-2.1"),
+                 ({"MIKROTIK_SNMP": "enabled: yes", "MIKROTIK_SNMP_COMMUNITIES": " 0   public"}, "MIKROTIK-5.1"),
+                 ({"MIKROTIK_FIREWALL": "chain=input action=accept"}, "MIKROTIK-8.1")],
+}
+
+
+def _module(key):
+    """The package with its rules, collect and hardening modules loaded."""
+    package = MODULES[key]
+    import_module(f"{package}.collect")
+    import_module(f"{package}.hardening")
+    return import_module(f"{package}.rules")
+
+
+def _dump(key, **overrides):
+    sections = dict(GOOD[key])
+    sections.update(overrides)
+    return assemble(sections)
+
+
+def _findings(key, dump):
+    rules = _module(key)
+    report = evaluate(dump, rules.build_rules(), rules.JSON_SECTIONS)
+    return {f["id"]: f for f in report["findings"]}
+
+
+@pytest.mark.parametrize("key", sorted(MODULES))
+def test_a_compliant_device_passes_every_automatic_check(key):
+    findings = _findings(key, _dump(key))
+    failed = [fid for fid, f in findings.items() if not f["manual"] and not f["error"] and not f["compliant"]]
+    assert not failed, (key, failed)
+
+
+@pytest.mark.parametrize("key", sorted(MODULES))
+def test_each_weak_setting_fails_its_check(key):
+    for overrides, rule_id in WEAK[key]:
+        findings = _findings(key, _dump(key, **overrides))
+        assert findings[rule_id]["compliant"] is False, (key, rule_id)
+
+
+@pytest.mark.parametrize("key", sorted(MODULES))
+def test_every_rule_has_a_hardening_state(key):
+    rules = _module(key)
+    templates = import_module(f"{MODULES[key]}.hardening").TEMPLATES
+    for rule in rules.build_rules():
+        assert rule.id in templates.templates, (key, rule.id)
+
+
+@pytest.mark.parametrize("key", sorted(MODULES))
+def test_a_rejected_command_is_not_scored(key):
+    """The version section is the gate; a rejected command there is a failure to
+    collect, not an empty device."""
+    rules = _module(key)
+    collect = import_module(f"{MODULES[key]}.collect")
+    version_section = next(iter(collect.COMMANDS))
+    with pytest.raises(ValueError):
+        rules.rules_for(assemble({version_section: "CMD_ERROR: % Invalid input"}))
+
+
+@pytest.mark.parametrize("key", sorted(MODULES))
+def test_the_description_names_the_release(key):
+    assert "unknown" not in _module(key).describe(_dump(key))

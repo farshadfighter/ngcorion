@@ -109,12 +109,14 @@ GUARDED_FAMILIES = frozenset({"nginx", "mssql"})
 #   iis             - changes appcmd settings and the registry; the security-policy
 #                     snapshot does not cover them, so a guard would restore nothing.
 #   esxi            - a change to the hypervisor can take the host and its VMs with it.
-#   active_directory, dhcp_server, dns_server, docker, iosxr, kubernetes,
-#   mariadb, mysql, nxos, oracle, postgresql, sophos
+#   active_directory, bigip, dhcp_server, dns_server, docker, gaia, h3c, huawei,
+#   iosxr, junos, kubernetes, mariadb, mikrotik, mysql, nxos, oracle, panos,
+#   postgresql, sophos
 #                   - no guard exists yet.
 BLOCKED_FAMILIES = frozenset({
     "iis", "esxi", "active_directory", "dhcp_server", "dns_server",
-    "docker", "iosxr", "kubernetes", "mariadb", "mysql", "nxos", "oracle", "postgresql", "sophos",
+    "bigip", "docker", "gaia", "h3c", "huawei", "iosxr", "junos", "kubernetes", "mariadb",
+    "mikrotik", "mysql", "nxos", "oracle", "panos", "postgresql", "sophos",
 })
 
 

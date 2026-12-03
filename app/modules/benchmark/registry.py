@@ -25,9 +25,17 @@ def specs() -> List[ModuleSpec]:
     from app.modules.nginx.spec import SPEC as nginx
     from app.modules.nxos.spec import SPEC as nxos
     from app.modules.iosxr.spec import SPEC as iosxr
+    from app.modules.junos.spec import SPEC as junos
+    from app.modules.panos.spec import SPEC as panos
+    from app.modules.bigip.spec import SPEC as bigip
+    from app.modules.gaia.spec import SPEC as gaia
+    from app.modules.huawei.spec import SPEC as huawei
+    from app.modules.h3c.spec import SPEC as h3c
+    from app.modules.mikrotik.spec import SPEC as mikrotik
     from app.modules.sophos.spec import SPEC as sophos
     return [active_directory, dns_server, dhcp_server, iis, docker, kubernetes, mysql, mariadb, postgresql,
-            redis, oracle, nxos, iosxr, esxi, nginx, sophos]
+            redis, oracle, nxos, iosxr, junos, panos, bigip, gaia, huawei, h3c, mikrotik,
+            esxi, nginx, sophos]
 
 
 def spec_map() -> Dict[str, ModuleSpec]:

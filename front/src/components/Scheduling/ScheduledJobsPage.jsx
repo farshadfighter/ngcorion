@@ -32,6 +32,12 @@ const WINRM_FIELDS = [
     { key: "winrm_port", label: tr("WinRM Port"), type: "number", default: 5985 },
 ];
 
+const SSH_ONLY_FIELDS = [
+    { key: "ssh_username", label: tr("SSH Username"), type: "text", required: true },
+    { key: "ssh_password", label: tr("SSH Password"), type: "password", required: true },
+    { key: "ssh_port", label: tr("SSH Port"), type: "number", default: 22 },
+];
+
 const SSH_SUDO_FIELDS = [
     { key: "ssh_username", label: tr("SSH Username"), type: "text", required: true },
     { key: "ssh_password", label: tr("SSH Password"), type: "password", required: true },
@@ -105,6 +111,13 @@ const TECH_FIELDS = {
         { key: "mysql_password", label: tr("MySQL Password"), type: "password", required: true },
         { key: "mysql_port", label: tr("MySQL Port"), type: "number", default: 3306 },
     ],
+    junos: SSH_ONLY_FIELDS,
+    panos: SSH_ONLY_FIELDS,
+    bigip: SSH_ONLY_FIELDS,
+    gaia: SSH_ONLY_FIELDS,
+    huawei: SSH_ONLY_FIELDS,
+    h3c: SSH_ONLY_FIELDS,
+    mikrotik: SSH_ONLY_FIELDS,
     nxos: [
         { key: "ssh_username", label: tr("SSH Username"), type: "text", required: true },
         { key: "ssh_password", label: tr("SSH Password"), type: "password", required: true },
@@ -144,7 +157,7 @@ const TECH_FIELDS = {
     ],
 };
 
-const TECH_LABELS = { active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", docker: "Docker", kubernetes: "Kubernetes", nxos: "Cisco NX-OS", iosxr: "Cisco IOS XR", mysql: "MySQL 8", mariadb: "MariaDB", oracle: "Oracle Database", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
+const TECH_LABELS = { active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", docker: "Docker", kubernetes: "Kubernetes", nxos: "Cisco NX-OS", iosxr: "Cisco IOS XR", junos: "Juniper Junos", panos: "Palo Alto PAN-OS", bigip: "F5 BIG-IP", gaia: "Check Point Gaia", huawei: "Huawei VRP", h3c: "H3C Comware", mikrotik: "MikroTik RouterOS", mysql: "MySQL 8", mariadb: "MariaDB", oracle: "Oracle Database", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
 
 const RECURRENCE_LABELS = { once: tr("Once"), hourly: tr("Hourly"), daily: tr("Daily"), weekly: tr("Weekly") };
 
