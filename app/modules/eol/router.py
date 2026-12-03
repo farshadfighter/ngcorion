@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import require_permission
+from app.modules.asset_scope.enforcement import require_asset_in_scope
 from app.models import User, UserRole
 from app.models.asset import Asset
 from app.models.eol import SOURCE_CUSTOM, SOURCE_IMPORT, SOURCE_ONLINE, EolAssetEntry, EolProduct
@@ -91,6 +92,7 @@ def overview(current_user: User = Depends(require_permission("asset_list", "read
 def asset_components(asset_id: int, current_user: User = Depends(require_permission("asset_list", "read")),
                      db: Session = Depends(get_db)):
     """Every component of one asset with its end-of-life status, the worst first."""
+    require_asset_in_scope(db, current_user, asset_id)
     if db.get(Asset, asset_id) is None:
         raise HTTPException(status_code=404, detail="Asset not found")
     comps = S.by_asset(S.components(db, [asset_id])).get(asset_id, [])

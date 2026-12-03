@@ -71,7 +71,11 @@ def _assets(db: Session, q: str, limit: int, user: User) -> List[Dict]:
     mac = _mac_digits(q)
     if mac:
         conds.append(_mac_column(Asset.mac_address).like(f"%{mac}%"))
-    rows = db.query(Asset).filter(or_(*conds)).limit(limit * 4).all()
+    query = db.query(Asset).filter(or_(*conds))
+    # A limited operator must not find an asset the asset list would not show.
+    from app.modules.asset_scope.enforcement import scoped_asset_ids, scope_query
+    query = scope_query(query, Asset.id, scoped_asset_ids(db, user))
+    rows = query.limit(limit * 4).all()
     rows.sort(key=lambda a: (min(_rank(a.asset_name, q), _rank(a.ip_address, q), _rank(a.hostname, q)),
                              (a.asset_name or "").lower()))
     out = []
@@ -95,8 +99,12 @@ def _groups(db: Session, q: str, limit: int, user: User) -> List[Dict]:
 
 def _software(db: Session, q: str, limit: int, user: User) -> List[Dict]:
     from app.models.software import SoftwareItem
+    from app.modules.asset_scope.enforcement import scoped_asset_ids
+    ids = scoped_asset_ids(db, user)
     rows = (db.query(SoftwareItem.name, func.count(func.distinct(SoftwareItem.asset_id)))
-            .filter(SoftwareItem.name.ilike(_like(q))).group_by(SoftwareItem.name)
+            .filter(SoftwareItem.name.ilike(_like(q)))
+            .filter(SoftwareItem.asset_id.in_(ids) if ids is not None else True)
+            .group_by(SoftwareItem.name)
             .order_by(func.count(func.distinct(SoftwareItem.asset_id)).desc()).limit(limit * 3).all())
     rows.sort(key=lambda r: (_rank(r[0], q), -r[1]))
     return [{"title": name, "count": n, "link": f"/assets/software?q={quote(name)}"} for name, n in rows[:limit]]

@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import require_permission
+from app.modules.asset_scope.enforcement import require_asset_in_scope
 from app.models import User, UserRole
 from app.models.asset import Asset
 from app.models.tls import SOURCE_MANUAL, TlsEndpoint, TlsTrustedCa
@@ -76,6 +77,7 @@ def overview(current_user: User = Depends(require_permission("cve", "read")), db
 @router.get("/assets/{asset_id}")
 def asset_services(asset_id: int, current_user: User = Depends(require_permission("cve", "read")),
                    db: Session = Depends(get_db)):
+    require_asset_in_scope(db, current_user, asset_id)
     if db.get(Asset, asset_id) is None:
         raise HTTPException(status_code=404, detail="Asset not found")
     return {"services": [S.out(r) for r in S.evaluate(db, [asset_id], include_disabled=True)]}
@@ -87,6 +89,7 @@ def get_service(service_id: int, current_user: User = Depends(require_permission
     ep = db.get(TlsEndpoint, service_id)
     if ep is None:
         raise HTTPException(status_code=404, detail="TLS service not found")
+    require_asset_in_scope(db, current_user, ep.asset_id)
     rows = [r for r in S.evaluate(db, [ep.asset_id], include_disabled=True) if r["endpoint"].id == ep.id]
     if not rows:        # its asset was deleted meanwhile
         raise HTTPException(status_code=404, detail="TLS service not found")

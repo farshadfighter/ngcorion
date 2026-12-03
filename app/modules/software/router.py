@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import require_admin_or_manager, require_permission
+from app.modules.asset_scope.enforcement import require_asset_in_scope
 from app.models import Asset, User
 from app.models.security_audit_log import log_action
 from app.models.software import SoftwareProductMap
@@ -92,8 +93,9 @@ def get_assets_overview(db: Session = Depends(get_db), _: User = Depends(_read))
 
 
 @router.get("/assets/{asset_id}")
-def get_asset_inventory(asset_id: int, db: Session = Depends(get_db), _: User = Depends(_read)):
+def get_asset_inventory(asset_id: int, db: Session = Depends(get_db), current_user: User = Depends(_read)):
     """The software installed on one asset, with identification and CVE counts."""
+    require_asset_in_scope(db, current_user, asset_id)
     try:
         return service.asset_inventory(db, asset_id)
     except SoftwareError as e:
@@ -101,8 +103,9 @@ def get_asset_inventory(asset_id: int, db: Session = Depends(get_db), _: User = 
 
 
 @router.get("/assets/{asset_id}/updates")
-def get_asset_updates(asset_id: int, db: Session = Depends(get_db), _: User = Depends(_read)):
+def get_asset_updates(asset_id: int, db: Session = Depends(get_db), current_user: User = Depends(_read)):
     """The distribution's security updates this asset is missing."""
+    require_asset_in_scope(db, current_user, asset_id)
     from app.models import Asset
     from app.modules.advisories.service import security_updates
     if db.get(Asset, asset_id) is None:
@@ -112,8 +115,9 @@ def get_asset_updates(asset_id: int, db: Session = Depends(get_db), _: User = De
 
 @router.get("/assets/{asset_id}/changes")
 def get_asset_changes(asset_id: int, collection_id: Optional[int] = None, db: Session = Depends(get_db),
-                      _: User = Depends(_read)):
+                      current_user: User = Depends(_read)):
     """What was installed, removed or updated on an asset, per collection."""
+    require_asset_in_scope(db, current_user, asset_id)
     if db.get(Asset, asset_id) is None:
         raise HTTPException(status_code=404, detail="Asset not found")
     return service.changes(db, asset_id, collection_id)
@@ -169,6 +173,7 @@ async def collect_now(asset_id: int, body: CollectIn, db: Session = Depends(get_
     """Collect an asset's installed software now over SSH or WinRM (runs in a worker thread so the
     server stays responsive).
     """
+    require_asset_in_scope(db, user, asset_id)
     asset = db.get(Asset, asset_id)
     if asset is None:
         raise HTTPException(status_code=404, detail="Asset not found")

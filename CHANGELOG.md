@@ -11,8 +11,13 @@
   zones, locations, owners, and a network range for discovery - is materialised into
   `asset_scope_assets`. A dynamic group is refused on purpose: it would widen the delegation by
   itself as new assets match its rules. The dialog shows the number of assets a rule covers before
-  it is saved. This release records and previews the scope; enforcement on the audit, hardening,
-  asset-list and report paths follows in the next one.
+  it is saved. The scope is enforced on every route that acts on or returns an asset - the asset
+  list, export, search, 360 view, audits of all families, single and batch hardening, Harden All,
+  group runs, scheduled jobs, risk, CVE, software, TLS, end-of-life, NOC, topology and
+  dependencies - with 404 for an asset outside it, so its existence is not revealed. Discovery
+  scans a network rather than an asset, so a limited operator needs a granted network range and
+  may scan only inside it. A test reads the application's routes and fails when a route that takes
+  an asset id is added without a recorded scope check.
 
 ## 2.7.1 — 2026-12-02
 

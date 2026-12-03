@@ -16,6 +16,7 @@ from app.core.asset_entitlement import capacity_message, check_asset_capacity, r
 from app.core import internal_networks
 from app.core.database import get_db
 from app.core.dependencies import get_current_user, owner_scope
+from app.modules.asset_scope.enforcement import require_asset_in_scope
 
 from app.models.user import User, UserRole
 from app.models.asset import Asset
@@ -109,6 +110,9 @@ def start_scan(
     **Permissions:** Requires write permission for asset_auto_discovery module
     """
     check_discovery_permission(current_user, "write", db)
+    # A limited operator may scan only inside the network ranges granted to them.
+    from app.modules.asset_scope.enforcement import require_target_in_scope
+    require_target_in_scope(db, current_user, request.target)
 
     # A target inside NGCorion's own Docker network is never reachable: refuse it with the reason
     # instead of a scan that finds nothing.
@@ -1283,6 +1287,7 @@ async def get_asset_ports(
     """
     # Check permission
     check_discovery_permission(current_user, "read", db)
+    require_asset_in_scope(db, current_user, asset_id)
 
     # Verify asset belongs to user (if not admin)
     if current_user.role != UserRole.ADMIN:

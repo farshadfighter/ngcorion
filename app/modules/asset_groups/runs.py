@@ -96,8 +96,17 @@ def start_run(db: Session, group: AssetGroup, technology: str, profile: Credenti
     if asset_ids is not None:
         wanted = set(asset_ids)
         ids = [i for i in ids if i in wanted]
+    # A limited operator's run covers only the assets in their scope; a group whose
+    # assets are all outside it starts nothing rather than everything.
+    if user is not None:
+        from app.modules.asset_scope.enforcement import scoped_asset_ids
+        allowed = scoped_asset_ids(db, user)
+        if allowed is not None:
+            allowed_set = set(allowed)
+            ids = [i for i in ids if i in allowed_set]
     if not ids:
-        raise RunError("The group has no assets")
+        raise RunError("The group has no assets" if user is None else
+                       "No asset of this group is in your scope")
     if len(ids) > MAX_ASSETS:
         raise RunError(f"A group run covers at most {MAX_ASSETS} assets")
     run = GroupRun(group_id=group.id, group_name=group.name, technology=technology, kind=kind,

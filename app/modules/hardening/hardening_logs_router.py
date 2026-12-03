@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from app.core.database import get_db
 from app.core.dependencies import require_permission
+from app.modules.asset_scope.enforcement import require_asset_in_scope
 from app.models import User, HardeningLog
 
 
@@ -64,6 +65,8 @@ def get_hardening_logs(
     - **status**: Filter by status (success, failed, partial)
     """
     query = db.query(HardeningLog)
+    from app.modules.asset_scope.enforcement import scoped_asset_ids, scope_query
+    query = scope_query(query, HardeningLog.asset_id, scoped_asset_ids(db, current_user))
 
     if action:
         query = query.filter(HardeningLog.action == action)
@@ -116,6 +119,7 @@ def get_logs_for_asset(
     - **asset_id**: The asset ID to get logs for
     - **limit**: Maximum number of logs to return (default: 50, max: 500)
     """
+    require_asset_in_scope(db, current_user, asset_id)
     logs = db.query(HardeningLog).filter(
         HardeningLog.asset_id == asset_id
     ).order_by(HardeningLog.timestamp.desc()).limit(limit).all()

@@ -233,7 +233,11 @@ def _history_to_dict(row: AssetRiskHistory) -> dict:
     }
 
 
-def _get_asset_or_404(db: Session, asset_id: int) -> Asset:
+def _get_asset_or_404(db: Session, asset_id: int, user: User) -> Asset:
+    """The asset, or 404 - including when it is outside a limited operator's scope
+    (app/modules/asset_scope), so existence is not leaked either."""
+    from app.modules.asset_scope.enforcement import require_asset_in_scope
+    require_asset_in_scope(db, user, asset_id)
     asset = db.query(Asset).filter(Asset.id == asset_id).first()
     if asset is None:
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -698,11 +702,11 @@ def list_asset_risks(
 @router.get("/assets/{asset_id}")
 def get_asset_risk_detail(
     asset_id: int,
-    _current_user: User = Depends(require_permission("RISK", "read")),
+    current_user: User = Depends(require_permission("RISK", "read")),
     db: Session = Depends(get_db),
 ):
     """Full risk breakdown for one asset."""
-    asset = _get_asset_or_404(db, asset_id)
+    asset = _get_asset_or_404(db, asset_id, current_user)
     score = (
         db.query(AssetRiskScore)
         .filter(AssetRiskScore.asset_id == asset_id)
@@ -806,7 +810,7 @@ def get_asset_findings(
     from app.modules.remediation.service import accepted_refs, audit_ref
     from app.modules.reports.service import can_read
 
-    _get_asset_or_404(db, asset_id)
+    _get_asset_or_404(db, asset_id, current_user)
     score = db.query(AssetRiskScore).filter(AssetRiskScore.asset_id == asset_id).first()
     session = (
         db.query(AuditSession).filter(AuditSession.id == score.audit_id).first()
@@ -945,11 +949,11 @@ def recalculate_all_assets(
 @router.get("/assets/{asset_id}/profile")
 def get_asset_profile(
     asset_id: int,
-    _current_user: User = Depends(require_permission("RISK", "read")),
+    current_user: User = Depends(require_permission("RISK", "read")),
     db: Session = Depends(get_db),
 ):
     """Asset risk profile; unsaved defaults when none exists yet."""
-    _get_asset_or_404(db, asset_id)
+    _get_asset_or_404(db, asset_id, current_user)
     profile = (
         db.query(AssetRiskProfile)
         .filter(AssetRiskProfile.asset_id == asset_id)
@@ -976,7 +980,7 @@ def update_asset_profile(
     db: Session = Depends(get_db),
 ):
     """Set criticality and/or zone, then recalculate the risk score."""
-    asset = _get_asset_or_404(db, asset_id)
+    asset = _get_asset_or_404(db, asset_id, current_user)
 
     if data.criticality_level is not None \
             and data.criticality_level not in CRITICALITY_LEVELS:
@@ -1173,11 +1177,11 @@ def delete_zone(
 @router.get("/assets/{asset_id}/ports")
 def list_asset_ports(
     asset_id: int,
-    _current_user: User = Depends(require_permission("RISK", "read")),
+    current_user: User = Depends(require_permission("RISK", "read")),
     db: Session = Depends(get_db),
 ):
     """An asset's open ports with their severity and whether they count towards risk."""
-    _get_asset_or_404(db, asset_id)
+    _get_asset_or_404(db, asset_id, current_user)
     ports = (
         db.query(AssetOpenPort)
         .filter(AssetOpenPort.asset_id == asset_id)
@@ -1386,11 +1390,11 @@ def update_settings(
 def get_asset_history(
     asset_id: int,
     limit: int = Query(30, ge=1, le=500),
-    _current_user: User = Depends(require_permission("RISK", "read")),
+    current_user: User = Depends(require_permission("RISK", "read")),
     db: Session = Depends(get_db),
 ):
     """An asset's risk scores over time, newest first."""
-    _get_asset_or_404(db, asset_id)
+    _get_asset_or_404(db, asset_id, current_user)
     history = (
         db.query(AssetRiskHistory)
         .filter(AssetRiskHistory.asset_id == asset_id)
@@ -1502,7 +1506,7 @@ def export_asset_json(
     db: Session = Depends(get_db),
 ):
     """Single-asset risk export (spec section 27 structure)."""
-    asset = _get_asset_or_404(db, asset_id)
+    asset = _get_asset_or_404(db, asset_id, current_user)
     score = (
         db.query(AssetRiskScore)
         .filter(AssetRiskScore.asset_id == asset_id)

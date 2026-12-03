@@ -286,6 +286,13 @@ class SchedulingService:
                                              kind="backup" if job.job_type == JOB_TYPE_BACKUP else "audit")
                 run.result_ref = f"group_run:{group_run.id}"
             else:
+                # Re-check the scope at run time: the creator's delegation may have been
+                # withdrawn or expired since the job was made.
+                from app.models import User
+                creator = db.get(User, job.created_by) if job.created_by else None
+                if creator is not None:
+                    from app.modules.asset_scope.enforcement import require_asset_in_scope
+                    require_asset_in_scope(db, creator, job.asset_id)
                 session = run_audit(job.technology, db, job.asset_id, job.created_by, params)
                 run.result_ref = f"audit_session:{session.id}"
             run.status = "success"

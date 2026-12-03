@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from app.core.database import get_db
 from app.core.dependencies import require_permission
+from app.modules.asset_scope.enforcement import require_asset_in_scope
 from app.models import User, AssetLog
 
 
@@ -98,6 +99,7 @@ def get_logs_for_asset(
     - **asset_id**: The asset ID to get logs for
     - **limit**: Maximum number of logs to return (default: 50, max: 500)
     """
+    require_asset_in_scope(db, current_user, asset_id)
     logs = db.query(AssetLog).filter(
         AssetLog.asset_id == asset_id
     ).order_by(AssetLog.timestamp.desc()).limit(limit).all()

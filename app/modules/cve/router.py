@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import require_admin, require_permission
+from app.modules.asset_scope.enforcement import require_asset_in_scope
 from app.models import Asset, User
 from app.models.cve import AssetSoftware, CveCpeMatch, CveEntry, CveTrustedKey, CveUpdateJob
 from app.models.security_audit_log import log_action
@@ -124,6 +125,7 @@ def suggest_products(q: str = Query(..., min_length=2, max_length=80), current_u
 def add_software(asset_id: int, body: SoftwareCreate, current_user: User = Depends(_write),
                  db: Session = Depends(get_db)):
     """Add a product an asset runs, for CVE matching (audit-logged)."""
+    require_asset_in_scope(db, current_user, asset_id)
     asset = db.get(Asset, asset_id)
     if asset is None:
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -146,6 +148,7 @@ def add_software(asset_id: int, body: SoftwareCreate, current_user: User = Depen
 def remove_software(asset_id: int, software_id: int, current_user: User = Depends(_write),
                     db: Session = Depends(get_db)):
     """Remove a manually added product of an asset (audit-logged)."""
+    require_asset_in_scope(db, current_user, asset_id)
     row = db.get(AssetSoftware, software_id)
     if row is None or row.asset_id != asset_id:
         raise HTTPException(status_code=404, detail="Not found")

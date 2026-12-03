@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import require_permission
+from app.modules.asset_scope.enforcement import require_asset_in_scope
 from app.models import User, Asset, TopologyLink
 from app.models.topology import TopologyCloud, TopologyCloudLink
 from app.models.topology_log import (
@@ -86,6 +87,7 @@ def save_node_position(
     db: Session = Depends(get_db),
 ):
     """Save where a node was dragged to on the canvas."""
+    require_asset_in_scope(db, current_user, asset_id)
     asset = db.query(Asset).filter(Asset.id == asset_id).first()
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")

@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.asset_entitlement import require_licensed_asset
+from app.modules.asset_scope.enforcement import require_asset_in_scope
 from app.core.dependencies import assert_session_access, owner_scope, require_permission
 from app.core.hardening_param_security import ParameterSecurityError
 from app.models import Asset, AuditSession, User, log_action
@@ -113,6 +114,7 @@ def build_audit_router(spec: ModuleSpec) -> APIRouter:
         Credential, connection and target errors are answered with their own status codes and logged.
         """
         require_licensed_asset(db, body.asset_id)
+        require_asset_in_scope(db, current_user, body.asset_id)
         user_id = current_user.id
         asset = db.query(Asset).filter(Asset.id == body.asset_id).first()
         where = f"Asset ID: {body.asset_id}, Name: {asset.asset_name if asset else None}, " \
@@ -285,6 +287,7 @@ def build_hardening_router(spec: ModuleSpec) -> APIRouter:
         check is marked passed when the fix verifies.
         """
         require_licensed_asset(db, body.asset_id)
+        require_asset_in_scope(db, current_user, body.asset_id)
         user_id = current_user.id
         if body.session_id is not None:
             session = db.query(AuditSession).filter(AuditSession.id == body.session_id).first()

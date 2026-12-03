@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from app.core.database import get_db
 from app.core.dependencies import require_permission
+from app.modules.asset_scope.enforcement import require_asset_in_scope
 from app.models import User, AuditLog
 
 
@@ -133,6 +134,7 @@ def get_logs_for_asset(
     """
     Get all audit logs for a specific asset.
     """
+    require_asset_in_scope(db, current_user, asset_id)
     logs = db.query(AuditLog).filter(
         AuditLog.target_id == asset_id,
         AuditLog.module.in_(["cisco_cis", "cisco_audit"]) # Restrict to audit modules

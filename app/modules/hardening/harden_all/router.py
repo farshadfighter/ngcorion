@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.asset_entitlement import require_licensed_asset
 from app.core.dependencies import require_permission, assert_session_access
+from app.modules.asset_scope.enforcement import require_asset_in_scope
 from app.core.ssh_exceptions import (
     SSHAlgorithmMismatchError,
     SSHAuthenticationError,
@@ -95,6 +96,7 @@ def execute_harden_all(
 
     device_family, asset_id = service.describe_session(db, request.session_id)
     require_licensed_asset(db, asset_id)
+    require_asset_in_scope(db, current_user, asset_id)
 
     def _log(*, success: int = 0, failed: int = 0, error: str = None):
         log_session_execute_outcome(

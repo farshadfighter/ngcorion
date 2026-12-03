@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import require_admin, require_permission
+from app.modules.asset_scope.enforcement import require_asset_in_scope
 from app.models import User, Asset
 from app.modules.noc import poll_all
 from app.modules.noc.service import NocService
@@ -111,6 +112,7 @@ def get_host_detail(
     db: Session = Depends(get_db),
 ):
     """One monitored host: credential (without secrets), last status and interfaces."""
+    require_asset_in_scope(db, current_user, asset_id)
     asset = db.query(Asset).filter(Asset.id == asset_id).first()
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -158,6 +160,7 @@ def set_host_credential(
     db: Session = Depends(get_db),
 ):
     """Set a host's SNMP v2c or v3 credential; secrets are stored encrypted and never returned."""
+    require_asset_in_scope(db, current_user, asset_id)
     asset = db.query(Asset).filter(Asset.id == asset_id).first()
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -175,6 +178,7 @@ def delete_host_credential(
     db: Session = Depends(get_db),
 ):
     """Remove a host's SNMP credential; it is no longer polled."""
+    require_asset_in_scope(db, current_user, asset_id)
     if not NocService.delete_credential(db, asset_id):
         raise HTTPException(status_code=404, detail="No SNMP credential configured for this asset")
 
@@ -186,6 +190,7 @@ async def poll_host_now(
     db: Session = Depends(get_db),
 ):
     """Poll one host now and return whether it answered."""
+    require_asset_in_scope(db, current_user, asset_id)
     try:
         status = await NocService.poll_one(db, asset_id)
     except ValueError as exc:
@@ -237,6 +242,7 @@ def get_host_metrics(
     custom): the caller just asks for a window, and NocService.get_metric_series
     picks raw vs. the right rollup tier by how wide that window is - the
     caller never needs to know those tiers exist."""
+    require_asset_in_scope(db, current_user, asset_id)
     if metric not in VALID_METRICS:
         raise HTTPException(status_code=400, detail=f"metric must be one of: {', '.join(sorted(VALID_METRICS))}")
 

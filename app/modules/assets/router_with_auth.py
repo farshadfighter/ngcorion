@@ -40,6 +40,7 @@ from .schemas import (
 from .service import AssetInUseError, AssetService
 from .addresses import shared_warning, shared_with
 from app.core.dependencies import get_current_user, require_admin, require_admin_or_manager, require_permission
+from app.modules.asset_scope.enforcement import require_asset_in_scope, scoped_asset_ids, scope_query
 from app.models import User
 from app.models import (
     log_requirement_create, log_requirement_update, log_requirement_delete, log_requirement_import,
@@ -155,10 +156,12 @@ def get_assets(
     from sqlalchemy.orm import joinedload
     from app.models import Asset
 
-    # Build base query - no user_id filtering, permission-based access
+    # Permission-based access, narrowed to the user's asset scope when they have one
+    # (app/modules/asset_scope): a limited operator sees only the granted assets.
     # Sort by asset_name instead of ID (makes ID gaps invisible). The type is
     # eager-loaded because every row's resolved_icon reads it.
     query = db.query(Asset).options(joinedload(Asset.asset_type)).order_by(Asset.asset_name)
+    query = scope_query(query, Asset.id, scoped_asset_ids(db, current_user))
 
     # Device-type filtering is a Python-side heuristic over free-text fields +
     # the asset_type relationship, so eager-load the type and filter in memory.
@@ -226,6 +229,7 @@ def get_asset_360(asset_id: int, current_user: User = Depends(require_permission
     may read its module (app/modules/assets/overview360.py)."""
     from app.models import Asset
     from app.modules.assets import overview360
+    require_asset_in_scope(db, current_user, asset_id)
     asset = db.get(Asset, asset_id)
     if asset is None:
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -238,7 +242,8 @@ def get_asset(
     current_user: User = Depends(require_permission("ASSET_LIST", "read")),
     db: Session = Depends(get_db)
 ):
-    """Get asset by id (requires read permission)"""
+    """Get asset by id (requires read permission; a limited operator only within their scope)"""
+    require_asset_in_scope(db, current_user, asset_id)
     asset = AssetService.get_asset(db, asset_id)
     if not asset:
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -253,7 +258,8 @@ def update_asset(
     current_user: User = Depends(require_permission("ASSET_LIST", "write")),
     db: Session = Depends(get_db)
 ):
-    """Update asset (requires write permission)"""
+    """Update asset (requires write permission and, for a limited operator, the asset in scope)"""
+    require_asset_in_scope(db, current_user, asset_id)
     try:
         changes = data.dict(exclude_unset=True)
         asset, field_changes = AssetService.update_asset(db, asset_id, changes)
@@ -273,7 +279,8 @@ def delete_asset(
     current_user: User = Depends(require_permission("ASSET_LIST", "delete")),
     db: Session = Depends(get_db)
 ):
-    """Delete asset (requires delete permission)"""
+    """Delete asset (requires delete permission and, for a limited operator, the asset in scope)"""
+    require_asset_in_scope(db, current_user, asset_id)
     # Read the identifying fields before deletion: the audit-log entry below
     # outlives the row, and the instance is expired once the delete commits.
     asset = AssetService.get_asset(db, asset_id)
@@ -306,9 +313,10 @@ def export_assets_excel(
     from app.utils.excel_utils import export_assets_to_excel
     from datetime import datetime
 
-    # Build query - permission-based access
-    # Sort by asset_name for consistent ordering in exports
+    # Permission-based access, narrowed to the caller's scope: an export must not carry
+    # assets the asset list would not show.
     query = db.query(Asset).order_by(Asset.asset_name)
+    query = scope_query(query, Asset.id, scoped_asset_ids(db, current_user))
     assets = query.all()
 
     # Generate Excel file
@@ -800,10 +808,11 @@ dependencies_router = APIRouter(prefix="/api/dependencies", tags=["Dependencies"
 @dependencies_router.get("/asset/{asset_id}", response_model=List[AssetDependencyResponse])
 def get_dependencies(
     asset_id: int,
-    _current_user: User = Depends(require_permission("ASSET_LIST", "read")),
+    current_user: User = Depends(require_permission("ASSET_LIST", "read")),
     db: Session = Depends(get_db)
 ):
     """Get asset dependencies"""
+    require_asset_in_scope(db, current_user, asset_id)
     return AssetService.get_asset_dependencies(db, asset_id)
 
 
@@ -836,10 +845,11 @@ security_router = APIRouter(prefix="/api/security", tags=["Security"])
 @security_router.get("/asset/{asset_id}", response_model=AssetSecurityStatusResponse)
 def get_security(
     asset_id: int,
-    _current_user: User = Depends(require_permission("ASSET_LIST", "read")),
+    current_user: User = Depends(require_permission("ASSET_LIST", "read")),
     db: Session = Depends(get_db)
 ):
     """Get security status"""
+    require_asset_in_scope(db, current_user, asset_id)
     status = AssetService.get_security_status(db, asset_id)
     if not status:
         raise HTTPException(status_code=404, detail="Security status not found")
