@@ -33,6 +33,10 @@ class ModuleSpec:
     all_rules: Callable[[], List[BenchmarkRule]]
     templates: TemplateSet
 
+    # dump -> the benchmark recorded on the session, when the host's own version has
+    # to be named (the rules follow one edition; the host may run a newer release)
+    benchmark_for: Optional[Callable[[str], str]] = None
+
     json_sections: FrozenSet[str] = frozenset()
     redact: Callable[[str], str] = _identity
     # dump -> short description of what was found ("Windows Server 2022, DC")

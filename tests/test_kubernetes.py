@@ -57,7 +57,7 @@ class TestNodeCapture:
 
     def test_rule_set(self):
         rules = R.all_rules()
-        assert len({r.id for r in rules}) == len(rules) == 130
+        assert len({r.id for r in rules}) == len(rules) == 131
         assert sum(r.manual for r in rules) == 15
         sections = [tuple(int(p) for p in r.section.split(".")) for r in rules]
         assert sections == sorted(sections)
@@ -339,3 +339,18 @@ class TestLive:
                 not section(dump, "K8S_RBAC").startswith("CMD_ERROR"))
         finally:
             conn.execute(f"chmod {mode} {cfg}")
+
+
+def test_the_benchmark_edition_is_named_and_a_newer_node_is_called_out():
+    """The rules follow one edition; a node that runs a newer Kubernetes release is
+    still scored against it, and the session says so instead of implying the cluster
+    was measured against its own version."""
+    from app.modules.kubernetes.spec import K8S_BENCHMARK, benchmark_for
+
+    same = "===SECTION:NODE===\nkubelet_version=v1.29.4\n"
+    assert benchmark_for(same) == K8S_BENCHMARK
+
+    newer = "===SECTION:NODE===\nkubelet_version=v1.31.2\n"
+    label = benchmark_for(newer)
+    assert label.startswith(K8S_BENCHMARK)
+    assert "newer" in label and "1.31" in label

@@ -494,6 +494,12 @@ def _control_plane_rules(r: List[BenchmarkRule]) -> None:
     _arg_rule(r, "1.2.29", A, "Ensure that the API Server only makes use of Strong Cryptographic Ciphers", "medium",
               lambda a: _strong_ciphers(a.get("tls-cipher-suites")),
               "Set --tls-cipher-suites to ECDHE suites with AES-GCM or ChaCha20.", shown=("tls-cipher-suites",))
+    # Added with the later benchmark editions (Kubernetes 1.20+); the default is true,
+    # so a cluster that never set it is non-compliant rather than merely unset.
+    _arg_rule(r, "1.2.30", A, "Ensure that the --service-account-extend-token-expiration argument is set to false",
+              "medium", _flag_is(A, "service-account-extend-token-expiration", "false"),
+              "Set --service-account-extend-token-expiration=false so a bound token keeps its own expiry.",
+              shown=("service-account-extend-token-expiration",))
 
     C = "kube-controller-manager"
     _arg_rule(r, "1.3.1", C, "Ensure that the --terminated-pod-gc-threshold argument is set as appropriate", "low",
