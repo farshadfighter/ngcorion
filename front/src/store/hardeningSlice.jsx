@@ -74,6 +74,9 @@ const DEVICE_API_PATH_MAP = {
     // MariaDB
     "mariadb": "mariadb",
 
+    // Oracle Database
+    "oracle": "oracle",
+
     // PostgreSQL
     "postgresql": "postgresql",
 
@@ -155,6 +158,7 @@ export const getDeviceName = (deviceType) => {
         "kubernetes":       "Kubernetes",
         "mysql":            "MySQL 8",
         "mariadb":          "MariaDB",
+        "oracle":           "Oracle Database",
         "postgresql":       "PostgreSQL",
         "redis":            "Redis",
         "esxi":             "VMware ESXi",
@@ -260,6 +264,18 @@ export const buildCredentialsPayload = (deviceType, credentials) => {
                 mariadb_username: credentials.mariadb_username || "root",
                 mariadb_password: credentials.mariadb_password,
                 mariadb_port:     credentials.mariadb_port || 3306,
+            };
+
+        case "oracle":
+            return {
+                ssh_username: credentials.ssh_username,
+                ssh_password: credentials.ssh_password,
+                ssh_port:     credentials.ssh_port || 22,
+                ...(credentials.sudo_password && { sudo_password: credentials.sudo_password }),
+                oracle_username: credentials.oracle_username,
+                oracle_password: credentials.oracle_password,
+                oracle_service:  credentials.oracle_service || "ORCL",
+                oracle_port:     credentials.oracle_port || 1521,
             };
 
         case "postgresql":

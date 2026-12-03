@@ -24,7 +24,7 @@ export const sortNewestFirst = (sessions) =>
     [...sessions].sort((a, b) => String(b.started_at || "").localeCompare(String(a.started_at || "")));
 
 // Every family with its own /api/audit/{family}/sessions listing.
-export const AUDIT_FAMILIES = ["cisco", "fortinet", "linux", "apache", "mongodb", "mssql", "windows", "active_directory", "dns_server", "dhcp_server", "iis", "docker", "kubernetes", "mysql", "mariadb", "postgresql", "redis", "esxi", "nginx", "sophos"];
+export const AUDIT_FAMILIES = ["cisco", "fortinet", "linux", "apache", "mongodb", "mssql", "windows", "active_directory", "dns_server", "dhcp_server", "iis", "docker", "kubernetes", "mysql", "mariadb", "oracle", "postgresql", "redis", "esxi", "nginx", "sophos"];
 
 // =====================
 // Thunks
@@ -62,6 +62,12 @@ export const executeAudit = createAsyncThunk(
                 payload.mariadb_username = formData.mariadb_username || "root";
                 payload.mariadb_password = formData.mariadb_password;
                 payload.mariadb_port     = parseInt(formData.mariadb_port) || 3306;
+            }
+            if (deviceType === "oracle") {
+                payload.oracle_username = formData.oracle_username;
+                payload.oracle_password = formData.oracle_password;
+                payload.oracle_service  = formData.oracle_service || "ORCL";
+                payload.oracle_port     = parseInt(formData.oracle_port) || 1521;
             }
             if (deviceType === "postgresql") {
                 payload.pg_username = formData.pg_username || "postgres";

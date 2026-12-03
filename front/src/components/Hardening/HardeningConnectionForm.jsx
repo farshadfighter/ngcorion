@@ -13,6 +13,7 @@ import {
     isMongo,
     isMySQL,
     isMariaDB,
+    isOracle,
     isPostgres,
     isRedis,
     isESXi,
@@ -60,6 +61,10 @@ export const HardeningConnectionForm = ({ onSubmit, onCancel }) => {
         mariadb_username: "root",
         mariadb_password: "",
         mariadb_port:     "3306",
+        oracle_username:  "",
+        oracle_password:  "",
+        oracle_service:   "ORCL",
+        oracle_port:      "1521",
         pg_username:      "postgres",
         pg_password:      "",
         pg_port:          "5432",
@@ -154,6 +159,7 @@ export const HardeningConnectionForm = ({ onSubmit, onCancel }) => {
             if (!formData.ssh_password?.trim()) errs.ssh_password = t("Password is required");
             if (isMySQL(dt) && !formData.mysql_password?.trim()) errs.mysql_password = t("Password is required");
             if (isMariaDB(dt) && !formData.mariadb_password?.trim()) errs.mariadb_password = t("Password is required");
+            if (isOracle(dt) && !formData.oracle_password?.trim()) errs.oracle_password = t("Password is required");
             if (isPostgres(dt) && !formData.pg_password?.trim()) errs.pg_password = t("Password is required");
         }
 
@@ -211,6 +217,10 @@ export const HardeningConnectionForm = ({ onSubmit, onCancel }) => {
                 ...(isMariaDB(dt)  && { mariadb_username: formData.mariadb_username || "root",
                                         mariadb_password: formData.mariadb_password,
                                         mariadb_port: parseInt(formData.mariadb_port) || 3306 }),
+                ...(isOracle(dt)   && { oracle_username: formData.oracle_username,
+                                        oracle_password: formData.oracle_password,
+                                        oracle_service: formData.oracle_service || "ORCL",
+                                        oracle_port: parseInt(formData.oracle_port) || 1521 }),
                 ...(isPostgres(dt) && { pg_username: formData.pg_username || "postgres",
                                         pg_password: formData.pg_password,
                                         pg_port: parseInt(formData.pg_port) || 5432 }),

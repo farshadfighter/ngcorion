@@ -29,6 +29,7 @@ export const isApache   = (dt) => dt === "apache";
 export const isMongo    = (dt) => dt === "mongodb";
 export const isMySQL    = (dt) => dt === "mysql";
 export const isMariaDB  = (dt) => dt === "mariadb";
+export const isOracle   = (dt) => dt === "oracle";
 export const isPostgres = (dt) => dt === "postgresql";
 export const isRedis    = (dt) => dt === "redis";
 // ESXi: SSH as root or an Administrator-role account; the host has no sudo.
@@ -38,13 +39,13 @@ export const isNginx    = (dt) => dt === "nginx";
 export const isSophos   = (dt) => dt === "sophos";
 export const isMssql    = (dt) => dt === "mssql" || dt?.startsWith("mssql-");
 export const isWindows  = (dt) => dt === "windows" || dt?.startsWith("windows-");
-export const needsSudo  = (dt) => isLinux(dt) || isApache(dt) || isMongo(dt) || isMySQL(dt) || isMariaDB(dt) || isPostgres(dt) || isRedis(dt) || isNginx(dt) || isLinuxRole(dt);
+export const needsSudo  = (dt) => isLinux(dt) || isApache(dt) || isMongo(dt) || isMySQL(dt) || isMariaDB(dt) || isOracle(dt) || isPostgres(dt) || isRedis(dt) || isNginx(dt) || isLinuxRole(dt);
 
 // Windows Server roles audited as their own target (app/core/target_catalog.py).
 // They connect the way Windows Server does: WinRM with a Windows account.
 export const WINDOWS_ROLES = ["active_directory", "dns_server", "dhcp_server", "iis"];
 // Names and benchmarks of the benchmark-engine targets (Windows roles and Linux platforms).
-export const ROLE_NAMES = { active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", docker: "Docker", kubernetes: "Kubernetes", mysql: "MySQL 8", mariadb: "MariaDB", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
+export const ROLE_NAMES = { active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", docker: "Docker", kubernetes: "Kubernetes", mysql: "MySQL 8", mariadb: "MariaDB", oracle: "Oracle Database", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
 // What each target is audited against (shown as "Benchmark" on result pages).
 export const roleBenchmark = (dt) => ({
     active_directory: t("CIS domain controller + domain checks"),
@@ -55,6 +56,7 @@ export const roleBenchmark = (dt) => ({
     kubernetes: t("CIS Kubernetes Benchmark"),
     mysql: t("CIS MySQL 8.0 Community Server"),
     mariadb: t("CIS MariaDB"),
+    oracle: t("CIS Oracle Database"),
     postgresql: t("CIS PostgreSQL"),
     redis: t("CIS Redis"),
     esxi: t("CIS VMware ESXi 7/8"),
@@ -83,6 +85,10 @@ export const defaultCredentialsState = {
     mariadb_username: "root",
     mariadb_password: "",
     mariadb_port:     "3306",
+    oracle_username:  "",
+    oracle_password:  "",
+    oracle_service:   "ORCL",
+    oracle_port:      "1521",
     // PostgreSQL / Redis
     pg_username:      "postgres",
     pg_password:      "",
@@ -123,6 +129,7 @@ export function validateCredentials(deviceType, creds) {
         if (!creds.ssh_password?.trim()) errors.ssh_password = "SSH Password is required";
         if (isMySQL(deviceType) && !creds.mysql_password?.trim()) errors.mysql_password = t("MySQL Password is required");
         if (isMariaDB(deviceType) && !creds.mariadb_password?.trim()) errors.mariadb_password = t("MariaDB Password is required");
+        if (isOracle(deviceType) && !creds.oracle_password?.trim()) errors.oracle_password = t("Oracle Password is required");
         if (isPostgres(deviceType) && !creds.pg_password?.trim()) errors.pg_password = t("PostgreSQL Password is required");
     }
     return errors;
@@ -169,6 +176,10 @@ export function buildCredentials(deviceType, creds, { vdomEnabled = false } = {}
         ...(isMariaDB(deviceType)  && { mariadb_username: creds.mariadb_username || "root",
                                         mariadb_password: creds.mariadb_password,
                                         mariadb_port: parseInt(creds.mariadb_port) || 3306 }),
+        ...(isOracle(deviceType)   && { oracle_username: creds.oracle_username,
+                                        oracle_password: creds.oracle_password,
+                                        oracle_service: creds.oracle_service || "ORCL",
+                                        oracle_port: parseInt(creds.oracle_port) || 1521 }),
         ...(isPostgres(deviceType) && { pg_username: creds.pg_username || "postgres",
                                         pg_password: creds.pg_password,
                                         pg_port: parseInt(creds.pg_port) || 5432 }),

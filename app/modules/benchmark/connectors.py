@@ -371,6 +371,120 @@ class MariaDBConnector(MySQLConnector):
             yield conn
 
 
+# ── SSH + sqlplus (Oracle Database) ─────────────────────────────────────
+
+def oracle_client_script(sql: str, user: str, port: int, service: str, password: str) -> Tuple[str, str]:
+    """(shell script, stdin) running `sql` with sqlplus on the host.
+
+    sqlplus is started with /nolog; the CONNECT line is the first command and the
+    password is the next line on standard input, where sqlplus reads it at its
+    prompt. The password therefore never reaches a command line, the process
+    list, an environment variable or a file, and needs no quoting inside the
+    connect string.
+    """
+    connect = f"CONNECT {user}@//127.0.0.1:{int(port)}/{service}"
+    rest = ("SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 32767 TRIMSPOOL ON\n"
+            "WHENEVER SQLERROR EXIT SQL.SQLCODE\n"
+            f"{sql}\n"
+            "EXIT\n")
+    script = ("IFS= read -r pw; "
+              "{ printf '%s\\n' " + shlex.quote(connect) + "; printf '%s\\n' \"$pw\"; "
+              "printf '%s\\n' " + shlex.quote(rest) + "; } | sqlplus -S -L /nolog")
+    return script, (password or "") + "\n"
+
+
+class OracleConnection:
+    """Shell scripts run as root through SSH; scripts starting with "SQL:" run
+    through sqlplus with the database login from the request."""
+
+    def __init__(self, shell: "SSHConnection", user: str, port: int, service: str, password: str):
+        self._shell = shell
+        self._user, self._port, self._service, self._password = user, port, service, password
+        self.ip = shell.ip
+
+    @staticmethod
+    def _clean(text: str) -> str:
+        lines = []
+        for line in (text or "").splitlines():
+            stripped = line.strip()
+            if stripped.startswith(("Enter password", "Connected.", "SQL>", "Disconnected.")):
+                continue
+            lines.append(line)
+        return "\n".join(lines).strip()
+
+    def _sql(self, sql: str):
+        script, data = oracle_client_script(sql, self._user, self._port, self._service, self._password)
+        return self._shell._runner.run_with_input(f"sh -c {shlex.quote(script)}", data, timeout=180)
+
+    def run(self, script: str) -> str:
+        text, _tolerated = split_sql(script)
+        if text is None:
+            return self._shell.run(script)
+        try:
+            out, status = self._sql(text)
+        except Exception as exc:  # noqa: BLE001 - reported per section
+            return f"SSH_ERROR: {str(exc)[:300]}"
+        clean = self._clean(out)
+        if status != 0:
+            return f"CMD_ERROR: exit {status}: {_first_line(clean)}"
+        return clean or "(no output)"
+
+    def execute(self, script: str) -> str:
+        """Run one hardening statement (SQL or shell); a non-zero exit raises."""
+        text, _tolerated = split_sql(script)
+        if text is None:
+            return self._shell.execute(script)
+        out, status = self._sql(text)
+        clean = self._clean(out)
+        if status != 0:
+            raise RuntimeError(_first_line(clean) or f"sqlplus exited with status {status}")
+        return clean or "(ok)"
+
+
+class OracleConnector(SSHConnector):
+    """Oracle Database over SSH: sqlplus runs on the database host, so the
+    listener port need not be reachable from NGCorion. The database password is a
+    request field only."""
+    key = "ssh_oracle"
+    request_fields = {
+        **SSHConnector.request_fields,
+        "oracle_username": (str, Field(..., min_length=1, description="Oracle account, not stored")),
+        "oracle_password": (str, Field(..., min_length=1, description="Oracle password, not stored")),
+        "oracle_service": (str, Field("ORCL", min_length=1, max_length=64,
+                                      description="Service name (or SID) to connect to")),
+        "oracle_port": (int, Field(1521, ge=1, le=65535)),
+    }
+    credential_fields = SSHConnector.credential_fields + [
+        CredentialField(name="oracle_username", label="Oracle Username", type="text", required=True),
+        CredentialField(name="oracle_password", label="Oracle Password", type="password", required=True),
+        CredentialField(name="oracle_service", label="Service Name", type="text", default="ORCL"),
+        CredentialField(name="oracle_port", label="Listener Port", type="number", default="1521"),
+    ]
+    required_for_schedule = frozenset({"ssh_username", "ssh_password", "oracle_password"})
+
+    @contextmanager
+    def open(self, ip: str, creds: Dict[str, Any]):
+        """Connect over SSH, then prove the database login before yielding."""
+        if "\n" in (creds.get("oracle_password") or ""):
+            raise PermissionError("The Oracle password cannot contain a line break")
+        service = (creds.get("oracle_service") or "ORCL").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_.$#-]+", service):
+            raise PermissionError("The Oracle service name contains characters that are not allowed")
+        with SSHConnector.open(self, ip, creds) as shell:
+            conn = OracleConnection(shell, creds["oracle_username"], int(creds.get("oracle_port") or 1521),
+                                    service, creds["oracle_password"])
+            probe = conn.run(SQL_PREFIX + "SELECT 'OK' FROM dual")
+            if probe.strip() != "OK":
+                if "ORA-01017" in probe or "invalid username/password" in probe:
+                    raise PermissionError(f"Oracle login rejected: {probe.split(':', 2)[-1].strip()[:200]}")
+                if "ORA-12541" in probe or "ORA-12514" in probe:
+                    raise ConnectionError(f"Cannot reach the Oracle listener on 127.0.0.1:{conn._port}: {probe[:200]}")
+                if "not found" in probe:
+                    raise ConnectionError("The sqlplus client is not installed on this host")
+                raise ConnectionError(f"Oracle did not answer: {probe[:200]}")
+            yield conn
+
+
 # ── SSH to an ESXi host (busybox shell, no sudo) ─────────────────────────
 
 class ESXiConnector(SSHConnector):
@@ -697,7 +811,7 @@ class SophosConnector(Connector):
 
 CONNECTORS: Dict[str, Connector] = {"winrm": WinRMConnector(), "ssh": SSHConnector(), "ssh_mysql": MySQLConnector(),
                                     "ssh_postgres": PostgresConnector(), "ssh_redis": RedisConnector(),
-                                    "ssh_mariadb": MariaDBConnector(),
+                                    "ssh_mariadb": MariaDBConnector(), "ssh_oracle": OracleConnector(),
                                     "ssh_esxi": ESXiConnector(),
                                     "ssh_nginx": NginxConnector(), "sophos_api": SophosConnector()}
 

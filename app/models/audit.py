@@ -42,6 +42,7 @@ class DeviceType(str, enum.Enum):
     KUBERNETES = "kubernetes"
     MYSQL = "mysql"
     MARIADB = "mariadb"
+    ORACLE = "oracle"
     POSTGRESQL = "postgresql"
     REDIS = "redis"
     ESXI = "esxi"

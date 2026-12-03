@@ -15,6 +15,7 @@ import {
     isMongo,
     isMySQL,
     isMariaDB,
+    isOracle,
     isPostgres,
     isRedis,
     isESXi,
@@ -56,6 +57,10 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
         mariadb_username: "root",
         mariadb_password: "",
         mariadb_port:     "3306",
+        oracle_username:  "",
+        oracle_password:  "",
+        oracle_service:   "ORCL",
+        oracle_port:      "1521",
         pg_username:      "postgres",
         pg_password:      "",
         pg_port:          "5432",
@@ -151,6 +156,7 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
             if (!formData.ssh_password?.trim()) newErrors.ssh_password = t("Password is required");
             if (isMySQL(dt) && !formData.mysql_password?.trim()) newErrors.mysql_password = t("Password is required");
             if (isMariaDB(dt) && !formData.mariadb_password?.trim()) newErrors.mariadb_password = t("Password is required");
+            if (isOracle(dt) && !formData.oracle_password?.trim()) newErrors.oracle_password = t("Password is required");
             if (isPostgres(dt) && !formData.pg_password?.trim()) newErrors.pg_password = t("Password is required");
         }
 
@@ -186,6 +192,10 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
             mariadb_username: formData.mariadb_username,
             mariadb_password: formData.mariadb_password,
             mariadb_port:     formData.mariadb_port,
+            oracle_username:  formData.oracle_username,
+            oracle_password:  formData.oracle_password,
+            oracle_service:   formData.oracle_service,
+            oracle_port:      formData.oracle_port,
             pg_username:      formData.pg_username,
             pg_password:      formData.pg_password,
             pg_port:          formData.pg_port,
@@ -496,6 +506,31 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
                                             placeholder="3306"
                                             autoComplete="off"
                                         />
+                                    </div>
+                                </>
+                            )}
+
+                            {isOracle(dt) && (
+                                <>
+                                    <div className="form-group">
+                                        <label>{t("Oracle Username")}</label>
+                                        <input type="text" name="oracle_username" value={formData.oracle_username} onChange={handleChange} placeholder="system" autoComplete="off" />
+                                    </div>
+                                    <div className="form-group">
+                                        <label>
+                                            {t("Oracle Password")}
+                                            <span className="required" style={{ color: "#ef4444" }}>*</span>
+                                        </label>
+                                        <input type="password" name="oracle_password" value={formData.oracle_password} onChange={handleChange} className={errors.oracle_password ? "error" : ""} placeholder={t("Oracle password")} autoComplete="off" />
+                                        {errors.oracle_password && <span className="error-message">{errors.oracle_password}</span>}
+                                    </div>
+                                    <div className="form-group">
+                                        <label>{t("Service Name")}</label>
+                                        <input type="text" name="oracle_service" value={formData.oracle_service} onChange={handleChange} placeholder="ORCL" autoComplete="off" />
+                                    </div>
+                                    <div className="form-group">
+                                        <label>{t("Listener Port")}</label>
+                                        <input type="number" name="oracle_port" value={formData.oracle_port} onChange={handleChange} placeholder="1521" autoComplete="off" />
                                     </div>
                                 </>
                             )}

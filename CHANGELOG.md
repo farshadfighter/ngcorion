@@ -4,6 +4,18 @@
 
 ### New
 
+- **Oracle Database is audited and hardened against the CIS Oracle Database Benchmark.** A
+  new `oracle` family reaches the database over SSH with `sqlplus`; the password is the
+  line sqlplus reads at its CONNECT prompt on standard input, so it never reaches a
+  command line, the process list, an environment variable or a file. The audit covers
+  the release, the process account, instance authentication (remote OS authentication,
+  the password file, O7 dictionary access, case-sensitive logon, failed-login limit),
+  the DEFAULT profile's password and session limits, auditing (`audit_trail`,
+  `audit_sys_operations`, DDL logging), DBA and ADMIN OPTION holders, EXTERNAL accounts,
+  the TDE wallet, SQL*Net encryption and checksumming, Oracle home and network-file
+  modes, and the listener's administration restrictions. Profile limits are fixed with
+  ALTER PROFILE and verified with PASS/FAIL; restart-only parameters, the verify
+  function, TDE and SQL*Net are manual.
 - **MariaDB is audited and hardened against the CIS MariaDB Benchmark.** A new
   `mariadb` family reuses the MySQL protocol and client but its own MariaDB queries
   (`information_schema.GLOBAL_VARIABLES`, `mysql.user` with MariaDB's columns), so a

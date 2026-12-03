@@ -111,6 +111,13 @@ const TECH_FIELDS = {
         { key: "mariadb_password", label: tr("MariaDB Password"), type: "password", required: true },
         { key: "mariadb_port", label: tr("MariaDB Port"), type: "number", default: 3306 },
     ],
+    oracle: [
+        ...SSH_SUDO_FIELDS,
+        { key: "oracle_username", label: tr("Oracle Username"), type: "text", required: true },
+        { key: "oracle_password", label: tr("Oracle Password"), type: "password", required: true },
+        { key: "oracle_service", label: tr("Service Name"), type: "text", default: "ORCL" },
+        { key: "oracle_port", label: tr("Listener Port"), type: "number", default: 1521 },
+    ],
     postgresql: [
         ...SSH_SUDO_FIELDS,
         { key: "pg_username", label: tr("PostgreSQL Role"), type: "text", default: "postgres" },
@@ -125,7 +132,7 @@ const TECH_FIELDS = {
     ],
 };
 
-const TECH_LABELS = { active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", docker: "Docker", kubernetes: "Kubernetes", mysql: "MySQL 8", mariadb: "MariaDB", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
+const TECH_LABELS = { active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", docker: "Docker", kubernetes: "Kubernetes", mysql: "MySQL 8", mariadb: "MariaDB", oracle: "Oracle Database", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
 
 const RECURRENCE_LABELS = { once: tr("Once"), hourly: tr("Hourly"), daily: tr("Daily"), weekly: tr("Weekly") };
 

@@ -11,6 +11,7 @@ import {
     isMongo,
     isMySQL,
     isMariaDB,
+    isOracle,
     isPostgres,
     isRedis,
     needsSudo,
@@ -246,6 +247,28 @@ export default function CredentialsForm({
                     <div className="hardening-form-group">
                         <label>{t("MySQL Port")}</label>
                         <input type="number" name="mysql_port" value={value.mysql_port} onChange={onChange} placeholder="3306" autoComplete="off" style={inputStyle} />
+                    </div>
+                </>
+            )}
+
+            {/* Oracle: database login */}
+            {isOracle(deviceType) && (
+                <>
+                    <div className="hardening-form-group">
+                        <label>{t("Oracle Username")}</label>
+                        <input type="text" name="oracle_username" value={value.oracle_username} onChange={onChange} placeholder="system" autoComplete="off" style={inputStyle} />
+                    </div>
+                    <div className="hardening-form-group">
+                        <label>{t("Oracle Password")} *</label>
+                        <input type="password" name="oracle_password" value={value.oracle_password} onChange={onChange} placeholder={t("Oracle password")} autoComplete="off" style={inputStyle} />
+                    </div>
+                    <div className="hardening-form-group">
+                        <label>{t("Service Name")}</label>
+                        <input type="text" name="oracle_service" value={value.oracle_service} onChange={onChange} placeholder="ORCL" autoComplete="off" style={inputStyle} />
+                    </div>
+                    <div className="hardening-form-group">
+                        <label>{t("Listener Port")}</label>
+                        <input type="number" name="oracle_port" value={value.oracle_port} onChange={onChange} placeholder="1521" autoComplete="off" style={inputStyle} />
                     </div>
                 </>
             )}
