@@ -182,3 +182,45 @@ def test_a_report_covers_only_the_scope_of_the_person_it_is_built_for(monkeypatc
     db = _DB()
     RS.assets(db, {"mode": "all"}, None)
     assert db.q.filters == 0
+
+
+# ----------------------------------------------------------------------
+# Organization-wide pages
+# ----------------------------------------------------------------------
+
+def test_an_organization_page_is_refused_to_a_limited_operator():
+    from app.modules.asset_scope.org_only import require_unlimited
+
+    class _Role:
+        value = "user"
+
+    class _User:
+        role = _Role()
+        asset_scope_mode = "limited"
+
+    with pytest.raises(HTTPException) as err:
+        require_unlimited(_User())
+    assert err.value.status_code == 403
+
+
+def test_an_organization_page_stays_open_to_everyone_else():
+    from app.modules.asset_scope.org_only import require_unlimited
+
+    class _Role:
+        value = "user"
+
+    class _User:
+        role = _Role()
+        asset_scope_mode = "all"
+
+    user = _User()
+    assert require_unlimited(user) is user
+
+
+def test_group_members_are_cut_to_the_scope(monkeypatch):
+    from app.modules.asset_groups import router as R
+    monkeypatch.setattr(R, "scoped_asset_ids", lambda db, user: [1, 3])
+    assert R._scoped_ids(None, object(), [1, 2, 3, 4]) == [1, 3]
+
+    monkeypatch.setattr(R, "scoped_asset_ids", lambda db, user: None)
+    assert R._scoped_ids(None, object(), [1, 2, 3, 4]) == [1, 2, 3, 4]
