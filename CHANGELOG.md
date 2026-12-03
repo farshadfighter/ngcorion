@@ -33,7 +33,8 @@
   drift, compliance failing assets, syslog messages and their export, hardening runs, asset groups
   (members, counts and the rule preview), architecture findings and inventory agents now read and
   write only through the operator's assets; a restore or a backup of an asset outside it answers
-  404. The NOC host list is scoped too. VMware inventory, IPAM, capacity design, topology
+  404. The NOC host list and the compliance pages (standards, requirements, gaps and the check
+  map) are scoped too. VMware inventory, IPAM, capacity design, topology
   neighbour discovery, re-running the architecture analysis and "poll every host" are
   organization-wide by nature and answer 403 for a limited operator. An alert
   is visible only when it is about an asset in scope, and acknowledging or resolving one outside

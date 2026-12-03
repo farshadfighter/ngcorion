@@ -113,21 +113,22 @@ def list_standards(group_id: Optional[int] = None, include_disabled: bool = Fals
     if not include_disabled:
         q = q.filter(ComplianceStandard.enabled.is_(True))
     stds = q.order_by(ComplianceStandard.builtin.desc(), ComplianceStandard.name).all()
-    stats = service.check_stats(db, group_id)
+    ids = scoped_asset_ids(db, current_user)
+    stats = service.check_stats(db, group_id, asset_ids=ids)
     now = datetime.utcnow()
     out = []
     for s in stds:
         _, summary = service.evaluate(db, s, stats, group_id, now) if s.enabled else (None, None)
         out.append({**_std_out(s), "summary": summary})
     return {"group": group, "standards": out, "audited_checks": len(stats),
-            "audited_assets": _audited_assets(db, group_id)}
+            "audited_assets": _audited_assets(db, group_id, ids)}
 
 
-def _audited_assets(db: Session, group_id: Optional[int]) -> int:
+def _audited_assets(db: Session, group_id: Optional[int], asset_ids=None) -> int:
     from sqlalchemy import distinct, func
 
     from app.models.audit import AuditSession
-    assets = service.group_assets(db, group_id)
+    assets = service.scope_assets(db, group_id, asset_ids)
     if assets is not None and not assets:
         return 0
     return db.query(func.count(distinct(AuditSession.asset_id))).filter(
@@ -142,7 +143,7 @@ def get_standard(standard_id: int, group_id: Optional[int] = None,
     service.sync_builtin(db)
     std = _standard(db, standard_id)
     group = _group(db, group_id)
-    stats = service.check_stats(db, group_id)
+    stats = service.check_stats(db, group_id, asset_ids=scoped_asset_ids(db, current_user))
     now = datetime.utcnow()
     scored, summary = service.evaluate(db, std, stats, group_id, now)
     assessed = service.assessments_for(db, std.id, group_id)
@@ -167,7 +168,7 @@ def get_requirement(requirement_id: int, group_id: Optional[int] = None,
         raise HTTPException(status_code=404, detail="Requirement not found")
     std = _standard(db, req.standard_id)
     group = _group(db, group_id)
-    stats = service.check_stats(db, group_id)
+    stats = service.check_stats(db, group_id, asset_ids=scoped_asset_ids(db, current_user))
     now = datetime.utcnow()
     assessment = service.assessments_for(db, std.id, group_id).get(req.id)
     res = service.score_requirement(req, stats, assessment, now)
@@ -189,7 +190,7 @@ def list_gaps(standard_id: int, group_id: Optional[int] = None, limit: int = Que
     _group(db, group_id)
     reqs = db.query(ComplianceRequirement).filter(ComplianceRequirement.standard_id == std.id) \
         .order_by(ComplianceRequirement.position).all()
-    rows = service.gaps(reqs, service.check_stats(db, group_id))
+    rows = service.gaps(reqs, service.check_stats(db, group_id, asset_ids=scoped_asset_ids(db, current_user)))
     return {"total": len(rows), "gaps": rows[:limit]}
 
 
@@ -546,7 +547,8 @@ def list_checks(benchmark: Optional[str] = Query(None, max_length=40), q: Option
                 current_user: User = Depends(require_permission("auditing", "read")),
                 db: Session = Depends(get_db)):
     """The checks of the latest audits with their domains (automatic or corrected), to review the mapping."""
-    rows = service.check_stats(db)
+    ids = scoped_asset_ids(db, current_user)
+    rows = service.check_stats(db, asset_ids=ids)
     if benchmark:
         rows = [s for s in rows if s.benchmark == benchmark]
     if q:
@@ -557,7 +559,7 @@ def list_checks(benchmark: Optional[str] = Query(None, max_length=40), q: Option
     if unclassified:
         rows = [s for s in rows if not s.domains]
     return {"total": len(rows), "checks": [_check_out(s) for s in rows[offset:offset + limit]],
-            "benchmarks": sorted({s.benchmark for s in service.check_stats(db)})}
+            "benchmarks": sorted({s.benchmark for s in rows})}
 
 
 class DomainsIn(BaseModel):
