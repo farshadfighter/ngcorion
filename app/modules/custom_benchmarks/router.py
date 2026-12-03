@@ -110,7 +110,7 @@ def create_benchmark(body: BenchmarkIn, request: Request,
     log_action(db=db, user_id=current_user.id, action="create_custom_benchmark",
                module="custom_benchmarks", target_id=benchmark.id,
                ip_address=request.client.host if request.client else None,
-               detail=f"{benchmark.name} for {benchmark.device_type}")
+               detail=f"Created custom benchmark '{benchmark.name}' for {benchmark.device_type}")
     return _out(benchmark)
 
 
@@ -134,7 +134,8 @@ def update_benchmark(benchmark_id: int, body: BenchmarkIn, request: Request,
     db.refresh(benchmark)
     log_action(db=db, user_id=current_user.id, action="update_custom_benchmark",
                module="custom_benchmarks", target_id=benchmark.id,
-               ip_address=request.client.host if request.client else None, detail=benchmark.name)
+               ip_address=request.client.host if request.client else None,
+               detail=f"Updated custom benchmark '{benchmark.name}'")
     return _out(benchmark)
 
 
@@ -148,7 +149,8 @@ def delete_benchmark(benchmark_id: int, request: Request,
     db.commit()
     log_action(db=db, user_id=current_user.id, action="delete_custom_benchmark",
                module="custom_benchmarks", target_id=benchmark_id,
-               ip_address=request.client.host if request.client else None, detail=name)
+               ip_address=request.client.host if request.client else None,
+               detail=f"Deleted custom benchmark '{name}'")
     return None
 
 
@@ -175,7 +177,7 @@ def add_check(benchmark_id: int, body: CheckIn, request: Request,
     db.refresh(benchmark)
     log_action(db=db, user_id=current_user.id, action="add_custom_check", module="custom_benchmarks",
                target_id=benchmark.id, ip_address=request.client.host if request.client else None,
-               detail=f"{benchmark.name} {body.check_id}")
+               detail=f"Added check '{body.check_id}' to custom benchmark '{benchmark.name}'")
     return _out(benchmark)
 
 
@@ -209,7 +211,7 @@ def update_check(benchmark_id: int, check_id: str, body: CheckIn, request: Reque
     db.refresh(benchmark)
     log_action(db=db, user_id=current_user.id, action="update_custom_check", module="custom_benchmarks",
                target_id=benchmark.id, ip_address=request.client.host if request.client else None,
-               detail=f"{benchmark.name} {body.check_id}")
+               detail=f"Updated check '{body.check_id}' in custom benchmark '{benchmark.name}'")
     return _out(benchmark)
 
 
@@ -226,5 +228,5 @@ def delete_check(benchmark_id: int, check_id: str, request: Request,
     db.commit()
     log_action(db=db, user_id=current_user.id, action="delete_custom_check", module="custom_benchmarks",
                target_id=benchmark.id, ip_address=request.client.host if request.client else None,
-               detail=f"{benchmark.name} {check_id}")
+               detail=f"Deleted check '{check_id}' from custom benchmark '{benchmark.name}'")
     return None

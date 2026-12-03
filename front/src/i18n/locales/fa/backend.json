@@ -1215,5 +1215,11 @@
   "Your password is not correct": "گذرواژهٔ شما درست نیست",
   "Your role must use two-step sign-in. To move it to a new phone, set it up again.": "نقش شما باید از ورود دومرحله‌ای استفاده کند. برای انتقال به گوشی جدید، آن را دوباره راه‌اندازی کنید.",
   "Zone name already exists": "ناحیه‌ای با این نام هست",
-  "Zone not found": "ناحیه پیدا نشد"
+  "Zone not found": "ناحیه پیدا نشد",
+  "Created custom benchmark '{{name}}' for {{device_type}}": "بنچمارک اختصاصی «{{name}}» برای {{device_type}} ساخته شد",
+  "Updated custom benchmark '{{name}}'": "بنچمارک اختصاصی «{{name}}» به‌روزرسانی شد",
+  "Deleted custom benchmark '{{name}}'": "بنچمارک اختصاصی «{{name}}» حذف شد",
+  "Added check '{{check_id}}' to custom benchmark '{{name}}'": "بررسی «{{check_id}}» به بنچمارک اختصاصی «{{name}}» افزوده شد",
+  "Updated check '{{check_id}}' in custom benchmark '{{name}}'": "بررسی «{{check_id}}» در بنچمارک اختصاصی «{{name}}» به‌روزرسانی شد",
+  "Deleted check '{{check_id}}' from custom benchmark '{{name}}'": "بررسی «{{check_id}}» از بنچمارک اختصاصی «{{name}}» حذف شد"
 }

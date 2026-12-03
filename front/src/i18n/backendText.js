@@ -16,6 +16,13 @@ const msg = (s) => s;
 
 // ── Sentences with values: "{name}" placeholders, matched as a whole ────────
 const TEMPLATES = [
+    // organisation benchmarks (app/modules/custom_benchmarks/router.py)
+    msg("Created custom benchmark '{{name}}' for {{device_type}}"),
+    msg("Updated custom benchmark '{{name}}'"),
+    msg("Deleted custom benchmark '{{name}}'"),
+    msg("Added check '{{check_id}}' to custom benchmark '{{name}}'"),
+    msg("Updated check '{{check_id}}' in custom benchmark '{{name}}'"),
+    msg("Deleted check '{{check_id}}' from custom benchmark '{{name}}'"),
     // software updates (app/modules/software_update, appliance/ngcorion_appliance/update.py)
     msg("Upload of {{original}} refused: {{e}}"),
     msg("Uploaded {{original}}: version {{value}}, verifying"),
