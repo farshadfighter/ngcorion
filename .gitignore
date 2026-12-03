@@ -102,3 +102,7 @@ appliance/output/
 
 # Inventory agent binaries (built by scripts/build_agent.sh, shipped in releases)
 agent-dist/
+
+# Generated output and user uploads (not part of the product)
+outputs/
+uploads/

@@ -5,6 +5,7 @@ import { useState, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { updateUser, fetchUser } from "../../store/userSlice";
 import { PERMISSION_MODULES as MODULES } from "./permissionModules";
+import { AssetScopePanel } from "./AssetScopePanel";
 import { t } from "../../i18n";
 import { tx } from "../../i18n/tx";
 
@@ -357,6 +358,7 @@ export const EditUserModal = ({ user, onClose }) => {
 
     const [loadingPermissions, setLoadingPermissions] = useState(true);
     const [passwordError, setPasswordError] = useState(null);
+    const [tab, setTab] = useState("details");   // details | scope
 
     useEffect(() => {
         const loadUserPermissions = async () => {
@@ -484,8 +486,31 @@ export const EditUserModal = ({ user, onClose }) => {
                     <button style={styles.closeBtn} onClick={onClose}>✕</button>
                 </div>
 
+                <div style={{ display: "flex", gap: "4px", padding: "10px 32px 0", borderBottom: "1px solid #eef1f6" }}>
+                    {[["details", t("Details")], ["scope", t("Asset scope")]].map(([key, label]) => (
+                        <button
+                            key={key}
+                            type="button"
+                            onClick={() => setTab(key)}
+                            style={{
+                                padding: "9px 14px", border: "none", background: "none", cursor: "pointer",
+                                fontSize: "13px", fontWeight: tab === key ? 600 : 400,
+                                color: tab === key ? "#1d4ed8" : "#64748b",
+                                borderBottom: tab === key ? "2px solid #1d4ed8" : "2px solid transparent",
+                            }}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+
                 <form onSubmit={handleSubmit}>
-                    <div style={styles.body}>
+                    {tab === "scope" && (
+                        <div style={styles.body}>
+                            <AssetScopePanel userId={user.id} />
+                        </div>
+                    )}
+                    <div style={{ ...styles.body, display: tab === "details" ? undefined : "none" }}>
 
                         {/* ── Account Info ── */}
                         <div style={styles.sectionLabel}>
@@ -758,7 +783,7 @@ export const EditUserModal = ({ user, onClose }) => {
                     </div>
 
                     {/* ── Footer ── */}
-                    <div style={styles.footer}>
+                    <div style={{ ...styles.footer, display: tab === "details" ? undefined : "none" }}>
                         <button
                             type="button"
                             style={styles.btnCancel}

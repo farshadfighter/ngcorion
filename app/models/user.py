@@ -35,6 +35,10 @@ class User(Base):
     # password-change and session endpoints (PASSWORD_CHANGE_ALLOWED).
     must_change_password = Column(Boolean, nullable=False, default=False, server_default="false")
     role = Column(Enum(UserRole), default=UserRole.USER, nullable=False)
+    # Which assets this user may work on (app/models/asset_scope.py): "all" (every account that
+    # existed before delegation, and the default) or "limited", where only the assets listed in
+    # asset_scope_assets are reachable.
+    asset_scope_mode = Column(String(10), nullable=False, default="all", server_default="all")
     created_at = Column(DateTime, default=datetime.utcnow)
     # Where the password is checked: "local" (hashed_password) or "ldap" (Active Directory / LDAP,
     # app/modules/directory). A directory account is made at its first sign-in; its role and

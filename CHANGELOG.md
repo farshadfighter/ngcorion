@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **An operator's reach can be limited to the assets an administrator hands over.** Permissions
+  said what a user may do, never on which assets: anyone with auditing or hardening write could act
+  on the whole inventory. A user can now be switched from "all assets" (the default, unchanged for
+  every existing account) to "limited", where a scope of rules - single assets, static groups,
+  zones, locations, owners, and a network range for discovery - is materialised into
+  `asset_scope_assets`. A dynamic group is refused on purpose: it would widen the delegation by
+  itself as new assets match its rules. The dialog shows the number of assets a rule covers before
+  it is saved. This release records and previews the scope; enforcement on the audit, hardening,
+  asset-list and report paths follows in the next one.
+
 ## 2.7.1 — 2026-12-02
 
 ### Changed

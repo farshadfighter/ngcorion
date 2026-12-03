@@ -401,3 +401,6 @@ from app.models.asset_address import AssetAddress  # noqa: E402,F401
 # One list of network zones; an asset's zone kept in step between the asset and its risk profile
 # (see app/models/asset_zone.py)
 from app.models import asset_zone  # noqa: E402,F401
+
+# Which assets a user may work on (delegated operators; see app/models/asset_scope.py)
+from app.models.asset_scope import AssetScopeAsset, AssetScopeGrant  # noqa: E402,F401

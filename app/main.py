@@ -121,6 +121,7 @@ from app.modules.eol.router import router as eol_router
 from app.modules.tls.router import router as tls_router
 from app.modules.search.router import router as search_router
 from app.modules.api_keys.router import router as api_keys_router
+from app.modules.asset_scope.router import router as asset_scope_router
 
 # Import architecture validation router
 from app.modules.architecture_validation.router import router as architecture_validation_router
@@ -487,6 +488,7 @@ app.include_router(asset_types_router)
 # before the assets router: POST /api/assets/bulk
 app.include_router(asset_bulk_router)
 app.include_router(asset_groups_router)
+app.include_router(asset_scope_router)
 app.include_router(credential_profiles_router)
 app.include_router(group_runs_router)
 app.include_router(assets_router)
