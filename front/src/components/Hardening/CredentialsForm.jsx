@@ -6,7 +6,7 @@ import {
     usesWinRM,
     isMssql,
     isSophos,
-    isCisco,
+    needsSecret,
     isFortinet,
     isMongo,
     isMySQL,
@@ -153,7 +153,7 @@ export default function CredentialsForm({
             </div>
 
             {/* Cisco: Enable Secret */}
-            {isCisco(deviceType) && (
+            {needsSecret(deviceType) && (
                 <div className="hardening-form-group">
                     <label>{t("Enable Password")}</label>
                     <input type="password" name="ssh_secret" value={value.ssh_secret} onChange={onChange} placeholder={t("Enter enable secret (optional)")} autoComplete="off" style={inputStyle} />

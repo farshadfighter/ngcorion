@@ -138,6 +138,8 @@ COVERED = {
     ('/api/audit/esxi/asset/{asset_id}/history', 'GET'): 'session owner filter (assert_session_access)',
     ('/api/audit/iis/asset/{asset_id}/history', 'GET'): 'session owner filter (assert_session_access)',
     ('/api/audit/kubernetes/asset/{asset_id}/history', 'GET'): 'session owner filter (assert_session_access)',
+    ('/api/audit/iosxr/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
+    ('/api/audit/nxos/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
     ('/api/audit/linux/asset/{asset_id}/history', 'GET'): 'session owner filter (assert_session_access)',
     ('/api/audit/mariadb/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
     ('/api/audit/mongodb/asset/{asset_id}/history', 'GET'): 'session owner filter (assert_session_access)',

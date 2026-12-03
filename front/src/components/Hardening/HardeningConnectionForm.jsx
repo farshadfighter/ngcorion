@@ -9,6 +9,8 @@ import { executeAuditWithDevice, discoverFortinetVdoms, clearVdomDiscovery } fro
 import { DEFAULT_WINRM_PORT } from "./winrmDefaults";
 import {
     isCisco,
+    isNXOS,
+    isIOSXR,
     isFortinet,
     isMongo,
     isMySQL,
@@ -31,7 +33,7 @@ import { t } from "../../i18n";
 // the bare enum too — the same drift that had the single-check modal asking a
 // Windows Server for SSH credentials. One definition, no drift.
 const needsVdom  = (dt) => isFortinet(dt);
-const needsSecret= (dt) => isCisco(dt);
+const needsSecret= (dt) => isCisco(dt) || isNXOS(dt) || isIOSXR(dt);
 
 // ─── Component ────────────────────────────────────────────────────────────────
 export const HardeningConnectionForm = ({ onSubmit, onCancel }) => {
@@ -205,7 +207,7 @@ export const HardeningConnectionForm = ({ onSubmit, onCancel }) => {
                 // Every SSH-based family accepts ssh_port — sending it only for
                 // Fortinet made non-22 Linux/Cisco/Apache/Mongo hosts unreachable.
                 ssh_port: parseInt(formData.ssh_port) || 22,
-                ...(isCisco(dt)    && formData.ssh_secret    && { ssh_secret:    formData.ssh_secret }),
+                ...(needsSecret(dt) && formData.ssh_secret   && { ssh_secret:    formData.ssh_secret }),
                 ...(isFortinet(dt) && formData.vdom          && { vdom:          formData.vdom }),
                 ...(needsSudo(dt)  && formData.sudo_password && { sudo_password: formData.sudo_password }),
                 ...(isMongo(dt)    && formData.mongo_username && { mongo_username: formData.mongo_username }),

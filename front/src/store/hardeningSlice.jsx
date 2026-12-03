@@ -61,6 +61,8 @@ const DEVICE_API_PATH_MAP = {
 
     // Cisco family
     "cisco": "cisco",
+    "nxos": "nxos",
+    "iosxr": "iosxr",
 
     // Fortinet family
     "fortinet": "fortinet",
@@ -130,6 +132,8 @@ export const getDeviceName = (deviceType) => {
 
         // Cisco
         "cisco":            t("Cisco Router/Switch"),
+        "nxos":             "Cisco NX-OS",
+        "iosxr":            "Cisco IOS XR",
 
         // Fortinet
         "fortinet":         t("FortiGate Firewall"),
@@ -211,6 +215,8 @@ export const buildCredentialsPayload = (deviceType, credentials) => {
             };
 
         case "cisco":
+        case "nxos":
+        case "iosxr":
             return {
                 ssh_username: credentials.ssh_username,
                 ssh_password: credentials.ssh_password,

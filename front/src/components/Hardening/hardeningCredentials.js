@@ -24,6 +24,8 @@ export const isLinuxRole = (dt) => LINUX_ROLES.includes(dt);
 // two-form shape; these now match it.
 export const isLinux    = (dt) => dt === "linux" || dt?.startsWith("linux-");
 export const isCisco    = (dt) => dt === "cisco";
+export const isNXOS     = (dt) => dt === "nxos";
+export const isIOSXR    = (dt) => dt === "iosxr";
 export const isFortinet = (dt) => dt === "fortinet";
 export const isApache   = (dt) => dt === "apache";
 export const isMongo    = (dt) => dt === "mongodb";
@@ -39,15 +41,18 @@ export const isNginx    = (dt) => dt === "nginx";
 export const isSophos   = (dt) => dt === "sophos";
 export const isMssql    = (dt) => dt === "mssql" || dt?.startsWith("mssql-");
 export const isWindows  = (dt) => dt === "windows" || dt?.startsWith("windows-");
+export const needsSecret = (dt) => isCisco(dt) || isNXOS(dt) || isIOSXR(dt);
 export const needsSudo  = (dt) => isLinux(dt) || isApache(dt) || isMongo(dt) || isMySQL(dt) || isMariaDB(dt) || isOracle(dt) || isPostgres(dt) || isRedis(dt) || isNginx(dt) || isLinuxRole(dt);
 
 // Windows Server roles audited as their own target (app/core/target_catalog.py).
 // They connect the way Windows Server does: WinRM with a Windows account.
 export const WINDOWS_ROLES = ["active_directory", "dns_server", "dhcp_server", "iis"];
 // Names and benchmarks of the benchmark-engine targets (Windows roles and Linux platforms).
-export const ROLE_NAMES = { active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", docker: "Docker", kubernetes: "Kubernetes", mysql: "MySQL 8", mariadb: "MariaDB", oracle: "Oracle Database", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
+export const ROLE_NAMES = { nxos: "Cisco NX-OS", iosxr: "Cisco IOS XR", active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", docker: "Docker", kubernetes: "Kubernetes", mysql: "MySQL 8", mariadb: "MariaDB", oracle: "Oracle Database", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
 // What each target is audited against (shown as "Benchmark" on result pages).
 export const roleBenchmark = (dt) => ({
+    nxos: t("CIS Cisco NX-OS"),
+    iosxr: t("CIS Cisco IOS XR"),
     active_directory: t("CIS domain controller + domain checks"),
     dns_server: t("DISA STIG - Windows DNS Server"),
     dhcp_server: t("Microsoft guidance - Windows DHCP Server"),
@@ -164,7 +169,7 @@ export function buildCredentials(deviceType, creds, { vdomEnabled = false } = {}
         ssh_username: creds.ssh_username,
         ssh_password: creds.ssh_password,
         ssh_port:     parseInt(creds.ssh_port) || 22,
-        ...(isCisco(deviceType)    && creds.ssh_secret    && { ssh_secret:     creds.ssh_secret }),
+        ...(needsSecret(deviceType) && creds.ssh_secret   && { ssh_secret:     creds.ssh_secret }),
         ...(isFortinet(deviceType) && vdomEnabled && creds.vdom && { vdom:      creds.vdom }),
         ...(needsSudo(deviceType)  && creds.sudo_password && { sudo_password:  creds.sudo_password }),
         ...(isMongo(deviceType)    && creds.mongo_username && { mongo_username: creds.mongo_username }),

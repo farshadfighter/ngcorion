@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 # Canonical device families. These line up with the audit/hardening DeviceType
 # enum (cisco/linux/windows/fortinet/apache/mongodb/mssql).
-FAMILIES = ("fortinet", "sophos", "cisco", "mongodb", "mssql", "mysql", "mariadb", "oracle", "postgresql", "redis", "apache", "active_directory", "dns_server", "dhcp_server", "iis", "docker", "kubernetes", "esxi", "nginx", "windows", "linux")
+FAMILIES = ("fortinet", "sophos", "cisco", "nxos", "iosxr", "mongodb", "mssql", "mysql", "mariadb", "oracle", "postgresql", "redis", "apache", "active_directory", "dns_server", "dhcp_server", "iis", "docker", "kubernetes", "esxi", "nginx", "windows", "linux")
 
 # Windows Server roles audited as their own target. A host carrying one of
 # these roles is still a Windows Server: it stays in the Windows target's
@@ -53,7 +53,9 @@ _FAMILY_KEYWORDS = [
     ("sophos", ("sophos", "sfos", "xg firewall", "xgs")),
     # Not plain "vmware": a VM's model is "VMware Virtual Platform".
     ("esxi", ("esxi", "vmware esx", "vsphere host", "vmkernel")),
-    ("cisco", ("cisco", "catalyst", "nexus", "ios-xe", "ios xe", "nx-os")),
+    ("nxos", ("nexus", "nx-os", "nxos")),
+    ("iosxr", ("ios xr", "iosxr")),
+    ("cisco", ("cisco", "catalyst", "ios-xe", "ios xe")),
     ("mongodb", ("mongodb", "mongo")),
     # Before mssql: "MySQL Server" contains "sql server".
     ("oracle", ("oracle database", "oracle db", "oracle rac", "oracle 19c", "oracle 21c", "oracle 23c")),

@@ -28,6 +28,8 @@ class DeviceType(str, enum.Enum):
     VALUE).
     """
     CISCO = "cisco"
+    CISCO_NXOS = "nxos"
+    CISCO_IOSXR = "iosxr"
     LINUX = "linux"
     WINDOWS = "windows"
     FORTINET = "fortinet"

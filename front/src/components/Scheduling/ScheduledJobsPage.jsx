@@ -105,6 +105,18 @@ const TECH_FIELDS = {
         { key: "mysql_password", label: tr("MySQL Password"), type: "password", required: true },
         { key: "mysql_port", label: tr("MySQL Port"), type: "number", default: 3306 },
     ],
+    nxos: [
+        { key: "ssh_username", label: tr("SSH Username"), type: "text", required: true },
+        { key: "ssh_password", label: tr("SSH Password"), type: "password", required: true },
+        { key: "ssh_secret", label: tr("Enable Secret (optional)"), type: "password" },
+        { key: "ssh_port", label: tr("SSH Port"), type: "number", default: 22 },
+    ],
+    iosxr: [
+        { key: "ssh_username", label: tr("SSH Username"), type: "text", required: true },
+        { key: "ssh_password", label: tr("SSH Password"), type: "password", required: true },
+        { key: "ssh_secret", label: tr("Enable Secret (optional)"), type: "password" },
+        { key: "ssh_port", label: tr("SSH Port"), type: "number", default: 22 },
+    ],
     mariadb: [
         ...SSH_SUDO_FIELDS,
         { key: "mariadb_username", label: tr("MariaDB Username"), type: "text", default: "root" },
@@ -132,7 +144,7 @@ const TECH_FIELDS = {
     ],
 };
 
-const TECH_LABELS = { active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", docker: "Docker", kubernetes: "Kubernetes", mysql: "MySQL 8", mariadb: "MariaDB", oracle: "Oracle Database", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
+const TECH_LABELS = { active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", docker: "Docker", kubernetes: "Kubernetes", nxos: "Cisco NX-OS", iosxr: "Cisco IOS XR", mysql: "MySQL 8", mariadb: "MariaDB", oracle: "Oracle Database", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
 
 const RECURRENCE_LABELS = { once: tr("Once"), hourly: tr("Hourly"), daily: tr("Daily"), weekly: tr("Weekly") };
 

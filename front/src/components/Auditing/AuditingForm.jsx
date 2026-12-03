@@ -11,6 +11,7 @@ import { FortinetBenchmarkModal } from "./FortinetBenchmarkModal";
 import { DEFAULT_WINRM_PORT } from "../Hardening/winrmDefaults";
 import {
     isCisco,
+    needsSecret,
     isFortinet,
     isMongo,
     isMySQL,
@@ -311,7 +312,7 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
                                 {errors.ssh_username && <span className="error-message">{errors.ssh_username}</span>}
                             </div>
 
-                            {isCisco(dt) && (
+                            {needsSecret(dt) && (
                                 <div className="form-group">
                                     <label>{t("Enable Password")}</label>
                                     <input

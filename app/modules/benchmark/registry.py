@@ -23,9 +23,11 @@ def specs() -> List[ModuleSpec]:
     from app.modules.redis.spec import SPEC as redis
     from app.modules.esxi.spec import SPEC as esxi
     from app.modules.nginx.spec import SPEC as nginx
+    from app.modules.nxos.spec import SPEC as nxos
+    from app.modules.iosxr.spec import SPEC as iosxr
     from app.modules.sophos.spec import SPEC as sophos
     return [active_directory, dns_server, dhcp_server, iis, docker, kubernetes, mysql, mariadb, postgresql,
-            redis, oracle, esxi, nginx, sophos]
+            redis, oracle, nxos, iosxr, esxi, nginx, sophos]
 
 
 def spec_map() -> Dict[str, ModuleSpec]:

@@ -4,6 +4,15 @@
 
 ### New
 
+- **Cisco NX-OS and IOS XR are audited.** Two network families over SSH with netmiko
+  (no shell): the host key is pinned before the credentials are sent, and a CLI error is
+  recorded as a failed section rather than an empty one. NX-OS covers the release, SSH
+  versus telnet, the HTTP servers, AAA, local accounts, NTP and its authentication,
+  syslog, SNMPv1/v2c communities versus SNMPv3, the login banner, exec timeouts, CDP,
+  CoPP, the boot image and management ACLs. IOS XR covers the same surface with IOS XR's
+  own configuration blocks, including the secret type (a type 7 secret is flagged) and
+  the management plane. Every remediation is manual with the exact commands: no guard
+  can roll a switch or router change back yet.
 - **Windows Server 2012 and 2012 R2 are audited again.** Builds 9200 and 9600 were
   scored as "unknown" and fell back to the 2025 rule set. Each now has its own gate
   (`win_2012`, `win_2012R2`) and its own rule ids, scored against the controls the 2012

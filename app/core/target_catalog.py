@@ -70,6 +70,10 @@ def _versions(group: Optional[str], *pairs) -> Tuple[TargetVersion, ...]:
 TARGETS: Tuple[Target, ...] = (
     Target("cisco", "Cisco IOS", "Routers & switches", "network", "cisco", "router", "CS", "SSH",
            device_type="cisco", keywords=("router", "switch", "ios", "ios-xe", "catalyst")),
+    Target("nxos", "Cisco NX-OS", "Nexus switches · CIS", "network", "nxos", "switch", "NX", "SSH",
+           device_type="nxos", keywords=("nexus", "nx-os", "nxos", "switch", "cisco", "vpc", "aci")),
+    Target("iosxr", "Cisco IOS XR", "Service provider routers · CIS", "network", "iosxr", "router", "XR", "SSH",
+           device_type="iosxr", keywords=("ios xr", "iosxr", "cisco", "router", "service provider", "asr", "ncs")),
     Target("fortinet", "FortiGate", "Firewall", "network", "fortinet", "firewall", "FG", "SSH",
            device_type="fortinet", keywords=("fortinet", "fortios", "firewall", "vdom")),
     Target("sophos", "Sophos Firewall", "Firewall · Sophos guidance", "network", "sophos", "firewall", "SO", "HTTPS API",

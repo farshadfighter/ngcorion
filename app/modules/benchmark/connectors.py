@@ -485,6 +485,157 @@ class OracleConnector(SSHConnector):
             yield conn
 
 
+# ── SSH + a network CLI (netmiko) ────────────────────────────────────────
+
+# Errors a network CLI prints instead of exiting non-zero. A command that
+# answers with one of these is a failed collection, not an empty section.
+_CLI_ERRORS = ("% Invalid input", "% Incomplete command", "% Ambiguous command",
+               "% Authorization failed", "syntax error", "unknown command",
+               "Invalid input detected", "Incomplete command")
+
+
+class NetCLIConnection:
+    """One network CLI session. A command is a CLI command, not a shell script:
+    run() reports a failure as text so one failing command does not stop the
+    audit, execute() raises so a hardening step is never reported as applied."""
+
+    def __init__(self, conn, platform: str):
+        self._conn = conn
+        self.platform = platform
+        self.ip = getattr(conn, "host", "")
+
+    def run(self, command: str) -> str:
+        try:
+            out = self._conn.send_command(command, read_timeout=90, cmd_verify=False)
+        except Exception as exc:  # noqa: BLE001 - reported per section
+            return f"SSH_ERROR: {str(exc)[:300]}"
+        text = (out or "").strip()
+        if any(marker.lower() in text.lower() for marker in _CLI_ERRORS):
+            return f"CMD_ERROR: {text.splitlines()[0][:200] if text else 'command rejected'}"
+        return text or "(no output)"
+
+    def execute(self, command: str) -> str:
+        out = self.run(command)
+        if out.startswith(("CMD_ERROR", "SSH_ERROR")):
+            raise RuntimeError(out[:200])
+        return out
+
+
+class NetmikoConnector(Connector):
+    """A network device reached with netmiko. Subclasses set `key` and
+    `netmiko_device`; the credentials are request fields only."""
+
+    key = ""
+    netmiko_device = ""
+    request_fields = {
+        "ssh_username": (str, Field(..., min_length=1, description="SSH account, not stored")),
+        "ssh_password": (str, Field(..., min_length=1, description="SSH password, not stored")),
+        "ssh_port": (int, Field(22, ge=1, le=65535)),
+        "ssh_secret": (Optional[str], Field(None, description="Enable secret (Cisco), not stored")),
+    }
+    credential_fields = [
+        CredentialField(name="ssh_username", label="SSH Username", type="text", required=True),
+        CredentialField(name="ssh_password", label="SSH Password", type="password", required=True),
+        CredentialField(name="ssh_port", label="SSH Port", type="number", default="22"),
+        CredentialField(name="ssh_secret", label="Enable Secret", type="password", required=False),
+    ]
+    required_for_schedule = frozenset({"ssh_username", "ssh_password"})
+
+    def port_of(self, creds):
+        return int(creds.get("ssh_port") or 22)
+
+    @contextmanager
+    def open(self, ip: str, creds: Dict[str, Any]):
+        """Pin the host key, then open the CLI session and prove it answers."""
+        from netmiko import ConnectHandler
+        from netmiko.exceptions import NetmikoAuthenticationException, NetmikoTimeoutException
+
+        from app.core.ssh_host_keys import classify_netmiko_auth_failure, ensure_host_key_trusted, \
+            netmiko_host_key_kwargs
+
+        port = self.port_of(creds)
+        try:
+            ensure_host_key_trusted(ip, port, timeout=20)
+        except Exception as exc:  # noqa: BLE001 - reported as a connection failure
+            raise ConnectionError(f"The host key could not be verified: {str(exc)[:200]}") from exc
+        try:
+            conn = ConnectHandler(
+                device_type=self.netmiko_device, ip=ip, port=port,
+                username=creds["ssh_username"], password=creds["ssh_password"],
+                secret=creds.get("ssh_secret") or None, fast_cli=True, timeout=30,
+                global_delay_factor=2, session_timeout=60, banner_timeout=30, auth_timeout=30,
+                **netmiko_host_key_kwargs(),
+            )
+        except NetmikoAuthenticationException as exc:
+            host_key_error = classify_netmiko_auth_failure(exc, ip)
+            if host_key_error:
+                raise ConnectionError(str(host_key_error)) from exc
+            raise PermissionError(f"SSH login rejected: {str(exc)[:200]}") from exc
+        except NetmikoTimeoutException as exc:
+            raise ConnectionError(f"Cannot reach {ip}:{port}: {str(exc)[:200]}") from exc
+        except Exception as exc:  # noqa: BLE001
+            raise ConnectionError(f"Cannot reach {ip}:{port}: {str(exc)[:200]}") from exc
+        try:
+            # Enter enable mode when a secret was given; a device already at the
+            # top privilege level answers the same commands either way.
+            if creds.get("ssh_secret"):
+                try:
+                    conn.enable()
+                except Exception:  # noqa: BLE001 - read-only commands still work
+                    pass
+            yield NetCLIConnection(conn, self.netmiko_device)
+        finally:
+            try:
+                conn.disconnect()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+class NXOSConnector(NetmikoConnector):
+    key = "ssh_nxos"
+    netmiko_device = "cisco_nxos"
+
+
+class IOSXRConnector(NetmikoConnector):
+    key = "ssh_iosxr"
+    netmiko_device = "cisco_xr"
+
+
+class JunosConnector(NetmikoConnector):
+    key = "ssh_junos"
+    netmiko_device = "juniper_junos"
+
+
+class PANOSConnector(NetmikoConnector):
+    key = "ssh_panos"
+    netmiko_device = "paloalto_panos"
+
+
+class BIGIPConnector(NetmikoConnector):
+    key = "ssh_bigip"
+    netmiko_device = "f5_linux"
+
+
+class GaiaConnector(NetmikoConnector):
+    key = "ssh_gaia"
+    netmiko_device = "checkpoint_gaia"
+
+
+class HuaweiConnector(NetmikoConnector):
+    key = "ssh_huawei"
+    netmiko_device = "huawei"
+
+
+class H3CConnector(NetmikoConnector):
+    key = "ssh_h3c"
+    netmiko_device = "hp_comware"
+
+
+class MikroTikConnector(NetmikoConnector):
+    key = "ssh_mikrotik"
+    netmiko_device = "mikrotik_routeros"
+
+
 # ── SSH to an ESXi host (busybox shell, no sudo) ─────────────────────────
 
 class ESXiConnector(SSHConnector):
@@ -812,6 +963,11 @@ class SophosConnector(Connector):
 CONNECTORS: Dict[str, Connector] = {"winrm": WinRMConnector(), "ssh": SSHConnector(), "ssh_mysql": MySQLConnector(),
                                     "ssh_postgres": PostgresConnector(), "ssh_redis": RedisConnector(),
                                     "ssh_mariadb": MariaDBConnector(), "ssh_oracle": OracleConnector(),
+                                    "ssh_nxos": NXOSConnector(), "ssh_iosxr": IOSXRConnector(),
+                                    "ssh_junos": JunosConnector(), "ssh_panos": PANOSConnector(),
+                                    "ssh_bigip": BIGIPConnector(), "ssh_gaia": GaiaConnector(),
+                                    "ssh_huawei": HuaweiConnector(), "ssh_h3c": H3CConnector(),
+                                    "ssh_mikrotik": MikroTikConnector(),
                                     "ssh_esxi": ESXiConnector(),
                                     "ssh_nginx": NginxConnector(), "sophos_api": SophosConnector()}
 
