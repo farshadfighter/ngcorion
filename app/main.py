@@ -309,6 +309,7 @@ async def lifespan(app: FastAPI):
     from app.modules.syslog.listener import start_syslog_intake, stop_syslog_intake
     from app.modules.tls.worker import start_tls_worker, stop_tls_worker
     from app.modules.risk.zone_rescore import start_zone_rescore, stop_zone_rescore
+    from app.modules.asset_scope.worker import start_rebuild_worker, stop_rebuild_worker
     singletons = [
         SingletonTask("job-scheduler", start_job_scheduler, stop_job_scheduler),
         SingletonTask("noc-poller", start_noc_poller, stop_noc_poller),
@@ -325,6 +326,7 @@ async def lifespan(app: FastAPI):
         SingletonTask("syslog-intake", start_syslog_intake, stop_syslog_intake),
         SingletonTask("tls-scan", start_tls_worker, stop_tls_worker),
         SingletonTask("risk-zone-rescore", start_zone_rescore, stop_zone_rescore),
+        SingletonTask("asset-scope-rebuild", start_rebuild_worker, stop_rebuild_worker),
     ]
     for task in singletons:
         task.start()
