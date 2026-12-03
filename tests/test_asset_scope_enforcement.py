@@ -159,6 +159,7 @@ COVERED = {
     ('/api/audit/postgresql/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
     ('/api/audit/redis/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
     ('/api/audit/windows/asset/{asset_id}/history', 'GET'): 'session owner filter (assert_session_access)',
+    ('/api/audit/vcenter/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
     ('/api/asset-logs/asset/{asset_id}', 'GET'): 'require_asset_in_scope',
     ('/api/assets/', 'GET'): 'scope_query on the list',
     ('/api/assets/', 'POST'): 'new asset (nothing to scope yet)',

@@ -74,6 +74,9 @@ const DEVICE_API_PATH_MAP = {
     // Microsoft Exchange Server
     "exchange": "exchange",
 
+    // VMware vCenter
+    "vcenter": "vcenter",
+
     // Fortinet family
     "fortinet": "fortinet",
 
@@ -152,6 +155,7 @@ export const getDeviceName = (deviceType) => {
         "h3c":              "H3C Comware",
         "mikrotik":         "MikroTik RouterOS",
         "exchange":         "Microsoft Exchange Server",
+        "vcenter":          "VMware vCenter",
 
         // Fortinet
         "fortinet":         t("FortiGate Firewall"),
@@ -271,6 +275,7 @@ export const buildCredentialsPayload = (deviceType, credentials) => {
         case "docker":
         case "kubernetes":
         case "esxi":
+        case "vcenter":
         case "nginx":
             return {
                 ssh_username: credentials.ssh_username,

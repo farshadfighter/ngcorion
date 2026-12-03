@@ -111,12 +111,12 @@ GUARDED_FAMILIES = frozenset({"nginx", "mssql"})
 #   esxi            - a change to the hypervisor can take the host and its VMs with it.
 #   active_directory, bigip, dhcp_server, dns_server, docker, exchange, gaia,
 #   h3c, huawei, iosxr, junos, kubernetes, mariadb, mikrotik, mysql, nxos,
-#   oracle, panos, postgresql, sophos
+#   oracle, panos, postgresql, sophos, vcenter
 #                   - no guard exists yet.
 BLOCKED_FAMILIES = frozenset({
     "iis", "esxi", "active_directory", "dhcp_server", "dns_server",
     "bigip", "docker", "exchange", "gaia", "h3c", "huawei", "iosxr", "junos", "kubernetes",
-    "mariadb", "mikrotik", "mysql", "nxos", "oracle", "panos", "postgresql", "sophos",
+    "mariadb", "mikrotik", "mysql", "nxos", "oracle", "panos", "postgresql", "sophos", "vcenter",
 })
 
 

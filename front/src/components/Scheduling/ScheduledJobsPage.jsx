@@ -101,6 +101,7 @@ const TECH_FIELDS = {
         { key: "sophos_password", label: tr("API Password"), type: "password", required: true },
         { key: "sophos_port", label: tr("API Port"), type: "number", default: 4444 },
     ],
+    vcenter: SSH_ONLY_FIELDS,
     esxi: [
         { key: "ssh_username", label: tr("SSH Username"), type: "text", required: true, default: "root" },
         { key: "ssh_password", label: tr("SSH Password"), type: "password", required: true },
@@ -158,7 +159,7 @@ const TECH_FIELDS = {
     ],
 };
 
-const TECH_LABELS = { active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", exchange: "Microsoft Exchange Server", docker: "Docker", kubernetes: "Kubernetes", nxos: "Cisco NX-OS", iosxr: "Cisco IOS XR", junos: "Juniper Junos", panos: "Palo Alto PAN-OS", bigip: "F5 BIG-IP", gaia: "Check Point Gaia", huawei: "Huawei VRP", h3c: "H3C Comware", mikrotik: "MikroTik RouterOS", mysql: "MySQL 8", mariadb: "MariaDB", oracle: "Oracle Database", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
+const TECH_LABELS = { active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", exchange: "Microsoft Exchange Server", docker: "Docker", kubernetes: "Kubernetes", nxos: "Cisco NX-OS", iosxr: "Cisco IOS XR", junos: "Juniper Junos", panos: "Palo Alto PAN-OS", bigip: "F5 BIG-IP", gaia: "Check Point Gaia", huawei: "Huawei VRP", h3c: "H3C Comware", mikrotik: "MikroTik RouterOS", mysql: "MySQL 8", mariadb: "MariaDB", oracle: "Oracle Database", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", vcenter: "VMware vCenter", nginx: "NGINX", sophos: "Sophos Firewall" };
 
 const RECURRENCE_LABELS = { once: tr("Once"), hourly: tr("Hourly"), daily: tr("Daily"), weekly: tr("Weekly") };
 

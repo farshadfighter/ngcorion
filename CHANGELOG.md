@@ -4,6 +4,14 @@
 
 ### New
 
+- **VMware vCenter Server Appliance is audited.** A new `vcenter` family reads the
+  appliance's own configuration over SSH (the root shell, after `shell.set --enabled
+  true`): the release, sshd (root login and password authentication), NTP and remote
+  syslog, vpxd.cfg and its mode, the STS session timeout, the machine SSL certificate
+  (expiry and whether it is still VMware's own issuer), the service-control status and
+  the file modes. SSO policy, firewall, backup and updates are manual with the exact
+  VAMI step. No key or secret is read. The existing `vmware` inventory sync is
+  unchanged.
 - **An organisation can add its own benchmark.** A national or sector requirement is
   written as a benchmark for one device family: each check is one regular expression
   over one collected section, and its compliant state is the pattern being present or

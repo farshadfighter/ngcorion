@@ -142,6 +142,8 @@ TARGETS: Tuple[Target, ...] = (
            device_type="docker", keywords=("docker", "container", "containers", "moby", "engine")),
     Target("kubernetes", "Kubernetes", "Cluster node · CIS", "platforms", "kubernetes", "cluster", "K8", "SSH",
            device_type="kubernetes", keywords=("kubernetes", "k8s", "kubeadm", "kubelet", "cluster", "control plane")),
+    Target("vcenter", "VMware vCenter", "Management appliance · CIS", "platforms", "vcenter", "hypervisor", "VC", "SSH",
+           device_type="vcenter", keywords=("vcenter", "vcsa", "vsphere", "vmware", "appliance")),
     Target("esxi", "VMware ESXi", "Hypervisor host · CIS", "platforms", "esxi", "hypervisor", "EX", "SSH",
            device_type="esxi", keywords=("esxi", "vmware", "vsphere", "hypervisor", "esxcli", "virtualization")),
     Target("active_directory", "Active Directory", "Domain controllers", "services", "active_directory",
