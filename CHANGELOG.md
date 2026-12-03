@@ -4,6 +4,12 @@
 
 ### New
 
+- **Windows Server 2012 and 2012 R2 are audited again.** Builds 9200 and 9600 were
+  scored as "unknown" and fell back to the 2025 rule set. Each now has its own gate
+  (`win_2012`, `win_2012R2`) and its own rule ids, scored against the controls the 2012
+  and 2012 R2 benchmarks share with 2016; the session's benchmark label says so and
+  names the 2012-specific checks as not included, rather than implying they ran. Both
+  are in the target picker.
 - **Oracle Database is audited and hardened against the CIS Oracle Database Benchmark.** A
   new `oracle` family reaches the database over SSH with `sqlplus`; the password is the
   line sqlplus reads at its CONNECT prompt on standard input, so it never reaches a

@@ -378,7 +378,7 @@ def get_windows_hardening_template(check_id: str) -> Optional[WindowsHardeningTe
     template = WINDOWS_HARDENING_TEMPLATES.get(check_id)
     if template is not None:
         return template
-    for year in ("2016", "2019", "2022"):
+    for year in ("2012", "2012R2", "2016", "2019", "2022"):
         prefix = f"WIN-{year}-"
         if check_id.startswith(prefix):
             return WINDOWS_HARDENING_TEMPLATES.get("WIN-2025-" + check_id[len(prefix):])

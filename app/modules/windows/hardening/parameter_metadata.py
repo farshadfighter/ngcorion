@@ -121,7 +121,7 @@ def _build_check_parameter_map() -> Dict[str, List[str]]:
         if not check_id.startswith("WIN-2025-"):
             continue
         section = check_id[len("WIN-2025-"):]
-        for year in ("2016", "2019", "2022"):
+        for year in ("2012", "2012R2", "2016", "2019", "2022"):
             mapping.setdefault(f"WIN-{year}-{section}", list(params))
     return mapping
 

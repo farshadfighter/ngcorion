@@ -30,19 +30,21 @@ def test_build_17763_resolves_to_2019_not_2022():
     assert R._detect_gate(_dump("17763")) == "win_2019"
 
 
-@pytest.mark.parametrize("build,gate", [("14393", "win_2016"), ("17763", "win_2019"),
+@pytest.mark.parametrize("build,gate", [("9200", "win_2012"), ("9600", "win_2012R2"),
+                                        ("14393", "win_2016"), ("17763", "win_2019"),
                                         ("20348", "win_2022"), ("26100", "win_2025")])
 def test_each_supported_build_has_its_own_gate(build, gate):
     assert R._detect_gate(_dump(build)) == gate
 
 
 def test_an_unknown_build_is_not_silently_the_newest_version():
-    """2012 R2 and 2008 R2 have no shipped benchmark; the session must say which one it
-    actually used instead of implying it was the host's own."""
-    assert R._detect_gate(_dump("9600")) == "win_unknown"
+    """2008 R2 has no shipped benchmark; the session must say which one it actually used
+    instead of implying it was the host's own."""
+    assert R._detect_gate(_dump("7601")) == "win_unknown"
 
 
-@pytest.mark.parametrize("gate,prefix", [("win_2016", "WIN-2016-"), ("win_2019", "WIN-2019-"),
+@pytest.mark.parametrize("gate,prefix", [("win_2012", "WIN-2012-"), ("win_2012R2", "WIN-2012R2-"),
+                                         ("win_2016", "WIN-2016-"), ("win_2019", "WIN-2019-"),
                                          ("win_2022", "WIN-2022-"), ("win_2025", "WIN-2025-")])
 def test_each_rule_set_carries_its_own_version_in_the_ids(gate, prefix):
     rules = R.build_windows_cis_rules_for_version(gate)
@@ -55,6 +57,7 @@ def test_2019_is_a_full_rule_set_not_a_relabel_of_2022():
     assert "1.2.3" in _sections(R.build_win2022_cis_rules())
     assert "1.2.3" not in _sections(R.build_win2019_cis_rules())
     assert "1.2.3" not in _sections(R.build_win2016_cis_rules())
+    assert "1.2.3" not in _sections(R.build_win2012r2_cis_rules())
     assert "1.2.3" in _sections(R.build_win2025_cis_rules())
 
 
@@ -70,6 +73,8 @@ def test_each_version_names_its_own_benchmark():
     assert "2016" in R.benchmark_version_for("win_2016")
     assert "2022" in R.benchmark_version_for("win_2022")
     assert "2025" in R.benchmark_version_for("win_2025")
+    assert "2012 R2" in R.benchmark_version_for("win_2012R2")
+    assert "2012" in R.benchmark_version_for("win_2012")
 
 
 def test_an_unknown_gate_reports_the_benchmark_it_actually_used():
@@ -84,7 +89,7 @@ def test_a_versioned_check_finds_its_shared_hardening_template():
 
     base = get_windows_hardening_template("WIN-2025-1.1.1")
     assert base is not None
-    for year in ("2016", "2019", "2022"):
+    for year in ("2012", "2012R2", "2016", "2019", "2022"):
         assert get_windows_hardening_template(f"WIN-{year}-1.1.1") is base
 
 

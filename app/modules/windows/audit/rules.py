@@ -171,6 +171,8 @@ def rule_data_failure(dump: str, rule: "WindowsCISRule") -> Optional[str]:
 # ============================================================ #
 
 _BUILD_TO_GATE = {
+    "9200": "win_2012",
+    "9600": "win_2012R2",
     "14393": "win_2016",
     "17763": "win_2019",
     "20348": "win_2022",
@@ -187,11 +189,11 @@ def _detect_version(dump: str) -> str:
         if gate:
             return gate.replace("win_", "")
         caption = str(data.get("Caption", ""))
-        for year in ("2025", "2022", "2019", "2016"):
+        for year in ("2025", "2022", "2019", "2016", "2012R2", "2012"):
             if year in caption:
                 return year
     raw = _section(dump, "OS_VERSION")
-    for year in ("2025", "2022", "2019", "2016"):
+    for year in ("2025", "2022", "2019", "2016", "2012R2", "2012"):
         if year in raw:
             return year
     return "unknown"
@@ -212,8 +214,8 @@ def _detect_gate(dump: str) -> str:
         if gate:
             return gate
     year = _detect_version(dump)
-    return {"2016": "win_2016", "2019": "win_2019", "2022": "win_2022",
-            "2025": "win_2025"}.get(year, "win_unknown")
+    return {"2012": "win_2012", "2012R2": "win_2012R2", "2016": "win_2016",
+            "2019": "win_2019", "2022": "win_2022", "2025": "win_2025"}.get(year, "win_unknown")
 
 
 def is_domain_controller(dump: str) -> bool:
@@ -1334,6 +1336,12 @@ def _build_user_templates(rules, year="2025"):
 # version's own deltas are declared in _VERSION_DROP / _VERSION_EXTRA below, and the
 # report names the benchmark it was scored against.
 BENCHMARK_VERSIONS = {
+    # 2012 and 2012 R2 share the controls the 2016 benchmark also carries; the
+    # label says so rather than pretending the 2012-specific checks are included.
+    "2012": "CIS Microsoft Windows Server 2012 Benchmark v3.0.0 (shared controls; "
+            "2012-specific checks are not included)",
+    "2012R2": "CIS Microsoft Windows Server 2012 R2 Benchmark v3.0.0 (shared controls; "
+              "2012 R2-specific checks are not included)",
     "2016": "CIS Microsoft Windows Server 2016 Benchmark v3.0.0",
     "2019": "CIS Microsoft Windows Server 2019 Benchmark v3.0.0",
     "2022": "CIS Microsoft Windows Server 2022 Benchmark v3.0.0",
@@ -1347,6 +1355,8 @@ _VERSION_DROP = {
     # "Allow Administrator account lockout" (1.2.3) entered the CIS Windows Server
     # benchmark with 2022; 2016 and 2019 have no such policy, so it is dropped there
     # rather than scored FAIL for a setting the version cannot set.
+    "2012": {"1.2.3"},
+    "2012R2": {"1.2.3"},
     "2016": {"1.2.3"},
     "2019": {"1.2.3"},
     "2022": set(),
@@ -1357,6 +1367,8 @@ _VERSION_DROP = {
 # is (section, title, severity, level, manual) - the check body is written by the
 # version's builder, because the setting only exists there.
 _VERSION_EXTRA = {
+    "2012": [],
+    "2012R2": [],
     "2016": [],
     "2019": [],
     "2022": [],
@@ -1403,7 +1415,19 @@ def build_win2016_cis_rules() -> List[WindowsCISRule]:
     return _build_for_year("2016")
 
 
+def build_win2012r2_cis_rules() -> List[WindowsCISRule]:
+    """Windows Server 2012 R2: the controls shared with the 2016 benchmark."""
+    return _build_for_year("2012R2")
+
+
+def build_win2012_cis_rules() -> List[WindowsCISRule]:
+    """Windows Server 2012: the controls shared with the 2016 benchmark."""
+    return _build_for_year("2012")
+
+
 _VERSION_BUILDERS = {
+    "win_2012": build_win2012_cis_rules,
+    "win_2012R2": build_win2012r2_cis_rules,
     "win_2016": build_win2016_cis_rules,
     "win_2019": build_win2019_cis_rules,
     "win_2022": build_win2022_cis_rules,

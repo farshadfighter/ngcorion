@@ -89,6 +89,8 @@ const DEVICE_API_PATH_MAP = {
     "mssql-2022": "mssql",
 
     // Windows family
+    "windows-2012": "windows",
+    "windows-2012r2": "windows",
     "windows-2016": "windows",
     "windows-2019": "windows",
     "windows-2022": "windows",
@@ -144,6 +146,8 @@ export const getDeviceName = (deviceType) => {
         "mssql-2022":       "SQL Server 2022",
 
         // Windows
+        "windows-2012":     "Windows Server 2012",
+        "windows-2012r2":   "Windows Server 2012 R2",
         "windows-2016":     "Windows Server 2016",
         "windows-2019":     "Windows Server 2019",
         "windows-2022":     "Windows Server 2022",
