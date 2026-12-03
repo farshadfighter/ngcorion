@@ -212,11 +212,16 @@ def _asset_routes(app):
 def test_every_asset_route_is_accounted_for():
     """A new route that takes an asset id must be listed in COVERED, with how it
     enforces the scope - otherwise it silently bypasses it."""
-    # Importing app.main creates the tables; the routes do not need a database.
+    # Importing app.main creates the tables; the routes do not need a database. The real
+    # engine is put back at once, or every test that runs after this one inherits the mock.
     import app.core.database as database
     from sqlalchemy import create_mock_engine
+    real_engine = database.engine
     database.engine = create_mock_engine("postgresql+psycopg://unused/db", lambda *a, **k: None)
-    from app.main import app
+    try:
+        from app.main import app
+    finally:
+        database.engine = real_engine
 
     uncovered = sorted(r for r in _asset_routes(app) if r not in COVERED)
     assert not uncovered, (

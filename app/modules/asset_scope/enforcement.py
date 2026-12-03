@@ -23,16 +23,23 @@ from app.models import User
 from app.modules.asset_scope import service
 
 
+def _is_admin(user) -> bool:
+    """Admins bypass the scope. Tolerant of a stand-in user (tests, service accounts
+    without a role): only an explicit admin is an admin."""
+    role = getattr(user, "role", None)
+    return getattr(role, "value", role) == "admin"
+
+
 def is_limited(user: Optional[User]) -> bool:
     """Whether this user is restricted to granted assets. An admin never is: the scope
     is for delegated operators, not a limit on system administrators."""
-    return (user is not None and user.role.value != "admin"
+    return (user is not None and not _is_admin(user)
             and getattr(user, "asset_scope_mode", "all") == "limited")
 
 
 def scoped_asset_ids(db: Session, user: User) -> Optional[List[int]]:
     """The asset ids this user may reach, or None when there is no limit (all mode, admin)."""
-    if user is None or user.role.value == "admin" or not is_limited(user):
+    if user is None or _is_admin(user) or not is_limited(user):
         return None
     return service.effective_ids(db, user.id)
 
@@ -77,7 +84,7 @@ def network_ranges(db: Session, user: User) -> Optional[List[str]]:
     Discovery does not name an asset: it scans a CIDR. A limited operator may scan
     only inside the ranges granted to them, or nothing at all.
     """
-    if user is None or user.role.value == "admin" or not is_limited(user):
+    if user is None or _is_admin(user) or not is_limited(user):
         return None
     return [g.cidr for g in service.grants(db, user.id) if g.kind == "network" and g.cidr]
 
