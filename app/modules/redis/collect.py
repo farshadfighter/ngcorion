@@ -41,7 +41,19 @@ SETTINGS = (
     "appendonly", "appendfsync", "save", "dir", "logfile", "loglevel",
     "unixsocket", "unixsocketperm", "enable-debug-command", "enable-module-command",
     "aclfile", "daemonize", "io-threads", "maxclients", "supervised",
+    "tls-cert-file", "tls-key-file", "tls-ca-cert-file", "tls-auth-clients",
+    "tls-protocols", "cluster-enabled", "replica-read-only", "repl-diskless-sync",
+    "client-output-buffer-limit", "lazyfree-lazy-eviction", "activedefrag",
+    "maxmemory-samples", "hash-max-listpack-entries", "list-max-listpack-size",
+    "latency-monitor-threshold", "slowlog-log-slower-than", "slowlog-max-len",
+    "notify-keyspace-events", "syslog-enabled", "syslog-ident", "syslog-facility",
+    "min-replicas-to-write", "min-replicas-max-lag", "replica-announce-ip",
+    "protected-mode", "enable-protected-configs", "acllog-max-len",
+    "sanitize-dump-payload", "lua-time-limit", "busy-reply-threshold",
 )
+
+# Modules loaded at start: a module is code running inside the server.
+_MODULES_CMD = "INFO modules 2>/dev/null | grep -E '^module:' ; echo END"
 
 _SECRET_NAMES = {"requirepass", "masterauth"}
 _HASH_RE = re.compile(r"#[0-9a-f]{32,}")
@@ -66,6 +78,12 @@ _FILES_CMD = (
     "[ -n \"$p\" ] && [ -e \"$p\" ] && echo \"$p|$(stat -c '%a|%U|%G' \"$p\" 2>/dev/null)\"; done; echo END"
 )
 
+_ACCOUNT_CMD = (
+    "id redis 2>/dev/null || echo 'no-redis-account'; "
+    "echo \"shell=$(getent passwd redis | cut -d: -f7)\"; "
+    "echo \"umask=$(su -s /bin/sh redis -c umask 2>/dev/null)\"; echo END"
+)
+
 _PROC_CMD = (
     "for d in /proc/[0-9]*; do c=$(tr '\\0' ' ' < $d/cmdline 2>/dev/null); [ -n \"$c\" ] || continue; "
     "set -- $c; [ \"$(basename \"$1\")\" = redis-server ] && echo \"$(stat -c %U $d)|$c\"; done; echo END"
@@ -81,6 +99,8 @@ SHELL_COMMANDS: Dict[str, str] = {
     "REDIS_CONF": _CONF_CMD,
     "REDIS_FILES": _FILES_CMD,
     "REDIS_PROC": _PROC_CMD,
+    "REDIS_MODULES": _MODULES_CMD,
+    "REDIS_ACCOUNT": _ACCOUNT_CMD,
 }
 
 

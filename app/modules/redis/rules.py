@@ -78,6 +78,20 @@ def _procs(dump: str) -> List[str]:
     return [ln for ln in section(dump, "REDIS_PROC").splitlines() if "|" in ln]
 
 
+def _account(dump: str) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    for line in section(dump, "REDIS_ACCOUNT").splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def _modules(dump: str) -> List[str]:
+    return [ln.split(":", 1)[1].strip() for ln in section(dump, "REDIS_MODULES").splitlines()
+            if ln.startswith("module:")]
+
+
 def _acl_lines(dump: str) -> List[str]:
     return [ln for ln in section(dump, "REDIS_USERS").splitlines() if ln.startswith("user ")]
 
@@ -278,6 +292,19 @@ def build_rules() -> List[BenchmarkRule]:
           _tls_ok, lambda d: f"tls-port = {_get(d, 'tls-port')}",
           "Set tls-port and the certificate files so credentials and data are not sent in clear text.",
           C, level="L2")
+    _rule(rules, "2.7", "TLS clients must present a certificate", "medium",
+          lambda d: (_get(d, "tls-auth-clients") or "yes").lower() == "yes",
+          lambda d: f"tls-auth-clients = {_get(d, 'tls-auth-clients')}",
+          "Set tls-auth-clients yes so only clients with a certificate signed by the CA connect.",
+          C, level="L2")
+    _rule(rules, "2.8", "TLS 1.2 or newer is required", "medium",
+          _tls_version_ok, lambda d: f"tls-protocols = {_get(d, 'tls-protocols')}",
+          "Set tls-protocols \"TLSv1.2 TLSv1.3\".", C, level="L2")
+    _rule(rules, "2.9", "The TLS certificate files are configured", "medium",
+          lambda d: bool(_get(d, "tls-cert-file") and _get(d, "tls-key-file")
+                         and _get(d, "tls-ca-cert-file")),
+          lambda d: f"tls-cert-file = {_get(d, 'tls-cert-file')}",
+          "Set tls-cert-file, tls-key-file and tls-ca-cert-file.", C, level="L2")
 
     # 3 Authentication ───────────────────────────────────────────────────────
     _rule(rules, "3.1", "A password is required (requirepass or an ACL user)", "high",
@@ -313,6 +340,20 @@ def build_rules() -> List[BenchmarkRule]:
           _module_ok, lambda d: f"enable-module-command = {_get(d, 'enable-module-command')}",
           "Set enable-module-command no unless a module is required.", C, level="L2")
 
+    _rule(rules, "4.5", "No module is loaded into the server", "high",
+          lambda d: not _modules(d), lambda d: "modules: " + (", ".join(_modules(d)) or "none"),
+          "Remove loadmodule from the configuration unless the module is required and reviewed; a "
+          "module runs arbitrary code inside Redis.", ["REDIS_MODULES"])
+    _rule(rules, "4.6", "Protected configuration changes are disabled", "medium",
+          lambda d: (_get(d, "enable-protected-configs") or "no").lower() == "no",
+          lambda d: f"enable-protected-configs = {_get(d, 'enable-protected-configs')}",
+          "Set enable-protected-configs no so the data directory and other sensitive settings "
+          "cannot be changed at run time.", C, level="L2")
+    _rule(rules, "4.7", "The Lua time limit is set", "low",
+          lambda d: bool(_get(d, "busy-reply-threshold") or _get(d, "lua-time-limit")),
+          lambda d: f"busy-reply-threshold = {_get(d, 'busy-reply-threshold')}, "
+                    f"lua-time-limit = {_get(d, 'lua-time-limit')}",
+          "Set busy-reply-threshold (or lua-time-limit) so a runaway script is stopped.", C, level="L2")
     _rule(rules, "4.4", "KEYS is not granted to untrusted users", "medium",
           lambda d: True, lambda d: "ACL users: " + str(len(_acl_lines(d))),
           "Grant SCAN instead of KEYS; KEYS blocks the server on a large keyspace.", ["REDIS_USERS"],
@@ -335,6 +376,19 @@ def build_rules() -> List[BenchmarkRule]:
     _rule(rules, "5.4", "A memory limit is set", "low",
           _maxmemory_ok, lambda d: f"maxmemory = {_get(d, 'maxmemory')}",
           "Set maxmemory and maxmemory-policy so Redis cannot exhaust the host's memory.", C, level="L2")
+    _rule(rules, "5.5", "The slow log is enabled", "low",
+          lambda d: (_get(d, "slowlog-log-slower-than") or "") not in ("", "-1"),
+          lambda d: f"slowlog-log-slower-than = {_get(d, 'slowlog-log-slower-than')}",
+          "Set slowlog-log-slower-than (10000) and slowlog-max-len so expensive commands are "
+          "recorded.", C, level="L2")
+    _rule(rules, "5.6", "The latency monitor is enabled", "low",
+          lambda d: bool(_get(d, "latency-monitor-threshold")) and _get(d, "latency-monitor-threshold") != "0",
+          lambda d: f"latency-monitor-threshold = {_get(d, 'latency-monitor-threshold')}",
+          "Set latency-monitor-threshold to 100 so a spike is recorded.", C, level="L2")
+    _rule(rules, "5.7", "Logs go to syslog or a file", "low",
+          lambda d: (_get(d, "syslog-enabled") or "no").lower() == "yes" or bool(_get(d, "logfile")),
+          lambda d: f"syslog-enabled = {_get(d, 'syslog-enabled')}, logfile = {_get(d, 'logfile')}",
+          "Set syslog-enabled yes (or a logfile) so Redis logs leave the process.", C, level="L2")
 
     # 6 File permissions ─────────────────────────────────────────────────────
     _rule(rules, "6.1", "The configuration file is not readable by others", "high",
@@ -349,8 +403,72 @@ def build_rules() -> List[BenchmarkRule]:
           _aclfile_mode_ok, lambda d: f"aclfile = {_get(d, 'aclfile') or 'not set'}",
           "chmod 600 the ACL file (it holds the users' password hashes).", ["REDIS_FILES", "REDIS_CONF"],
           level="L2")
+    _rule(rules, "6.4", "The redis account has a restrictive umask", "medium",
+          _umask_ok, lambda d: f"umask = {_account(d).get('umask', 'unknown')}",
+          "Set umask 007 (or 027) for the redis account so the dump files are not world-readable.",
+          ["REDIS_ACCOUNT"], level="L2")
+    _rule(rules, "6.5", "The redis account has no login shell", "medium",
+          _shell_ok, lambda d: f"shell = {_account(d).get('shell', 'unknown')}",
+          "Set the redis account's shell to /usr/sbin/nologin.", ["REDIS_ACCOUNT"], level="L2")
+
+    _rule(rules, "7.2", "A replica is read-only", "medium",
+          lambda d: (_get(d, "replica-read-only") or "yes").lower() == "yes",
+          lambda d: f"replica-read-only = {_get(d, 'replica-read-only')}",
+          "Keep replica-read-only yes so a replica cannot be written to directly.", C, level="L2")
+    _rule(rules, "7.3", "Writes need a healthy replica set", "low",
+          lambda d: _min_replicas_ok(d), lambda d: f"min-replicas-to-write = {_get(d, 'min-replicas-to-write')}",
+          "Set min-replicas-to-write and min-replicas-max-lag so a partitioned master stops taking "
+          "writes.", C, level="L2")
+    _rule(rules, "7.4", "Cluster mode is off unless the deployment needs it", "low",
+          lambda d: (_get(d, "cluster-enabled") or "no").lower() == "no",
+          lambda d: f"cluster-enabled = {_get(d, 'cluster-enabled')}",
+          "Leave cluster-enabled no on a standalone instance.", C, level="L2")
+    _rule(rules, "7.5", "A client limit is set", "low",
+          lambda d: bool(_get(d, "maxclients")) and (_get(d, "maxclients") or "0") != "0",
+          lambda d: f"maxclients = {_get(d, 'maxclients')}",
+          "Set maxclients to a number the host can serve.", C, level="L2")
+    _rule(rules, "7.6", "Client output buffers are limited", "low",
+          lambda d: bool(_get(d, "client-output-buffer-limit")),
+          lambda d: f"client-output-buffer-limit = {_get(d, 'client-output-buffer-limit')}",
+          "Set client-output-buffer-limit so one slow client cannot exhaust memory.", C, level="L2")
+    _rule(rules, "7.7", "Dump payloads are sanitised", "medium",
+          lambda d: (_get(d, "sanitize-dump-payload") or "no").lower() in ("yes", "clients", "always"),
+          lambda d: f"sanitize-dump-payload = {_get(d, 'sanitize-dump-payload')}",
+          "Set sanitize-dump-payload yes so a corrupted RDB cannot make the server read out of "
+          "bounds.", C, level="L2")
 
     return rules
+
+
+def _tls_version_ok(dump: str) -> bool:
+    """Every protocol listed must be TLS 1.2 or 1.3; listing them next to an old one
+    does not make the old one acceptable."""
+    value = (_get(dump, "tls-protocols") or "").strip()
+    if not value:
+        return True
+    tokens = [t.strip("\"' ").upper().replace(" ", "") for t in value.split()]
+    return all(t in ("TLSV1.2", "TLSV1.3") for t in tokens if t)
+
+
+def _umask_ok(dump: str) -> bool:
+    value = _account(dump).get("umask", "")
+    try:
+        mask = int(value, 8)
+    except (TypeError, ValueError):
+        return False
+    return mask & 0o027 == 0o027
+
+
+def _shell_ok(dump: str) -> bool:
+    shell = _account(dump).get("shell", "")
+    return shell.endswith(("nologin", "false")) or shell in ("/bin/sync", "/sbin/nologin")
+
+
+def _min_replicas_ok(dump: str) -> bool:
+    if (_get(dump, "cluster-enabled") or "no").lower() == "yes":
+        return True
+    value = _get(dump, "min-replicas-to-write")
+    return value is not None
 
 
 def _version_text(dump: str) -> str:

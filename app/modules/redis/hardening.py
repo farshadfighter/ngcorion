@@ -118,3 +118,29 @@ TEMPLATES.manual("REDIS-5.3", "Decide persistence on purpose: appendonly yes for
                               "save for a pure cache.")
 TEMPLATES.manual("REDIS-6.3", "chmod 600 the ACL file named by aclfile; it holds the users' password "
                               "hashes.")
+
+# ── settings and account protections the expanded rule set judges ────────
+
+_set("2.7", "tls-auth-clients", "yes", "Require a client certificate for every TLS connection.")
+_set("2.8", "tls-protocols", '"TLSv1.2 TLSv1.3"', "Accept only TLS 1.2 and 1.3.",
+     warning="Older clients that speak only TLS 1.0/1.1 are refused.")
+_set("4.6", "enable-protected-configs", "no", "Refuse run-time changes to the protected settings.")
+_set("5.5", "slowlog-log-slower-than", "10000", "Record commands slower than 10 ms.")
+_set("5.6", "latency-monitor-threshold", "100", "Record latency spikes above 100 ms.")
+_set("5.7", "syslog-enabled", "yes", "Send the log to syslog.")
+_set("7.2", "replica-read-only", "yes", "Keep a replica read-only.")
+_set("7.4", "cluster-enabled", "no", "Leave cluster mode off on a standalone instance.",
+     warning="A clustered deployment must keep this on; check how the instance is deployed first.")
+_set("7.7", "sanitize-dump-payload", "yes", "Check an RDB payload before loading it.")
+
+TEMPLATES.manual("REDIS-2.9", "Set tls-cert-file, tls-key-file and tls-ca-cert-file, then restart "
+                              "Redis.")
+TEMPLATES.manual("REDIS-4.5", "Remove loadmodule from the configuration unless the module is required "
+                              "and reviewed.")
+TEMPLATES.manual("REDIS-4.7", "Set busy-reply-threshold 5000 (or lua-time-limit) so a runaway script "
+                              "is stopped.")
+TEMPLATES.manual("REDIS-6.4", "Set umask 007 (or 027) for the redis account.")
+TEMPLATES.manual("REDIS-6.5", "Set the redis account's shell to /usr/sbin/nologin.")
+TEMPLATES.manual("REDIS-7.3", "Set min-replicas-to-write 1 and min-replicas-max-lag 10.")
+TEMPLATES.manual("REDIS-7.5", "Set maxclients to a number the host can serve.")
+TEMPLATES.manual("REDIS-7.6", "Set client-output-buffer-limit for normal, replica and pubsub clients.")

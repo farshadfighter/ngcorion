@@ -33,6 +33,13 @@ def _config(**overrides):
         "loglevel": "notice", "unixsocket": "/run/redis/redis.sock",
         "unixsocketperm": "700", "enable-debug-command": "no",
         "enable-module-command": "no", "aclfile": "", "daemonize": "yes",
+        "tls-auth-clients": "yes", "tls-protocols": "TLSv1.2 TLSv1.3",
+        "tls-cert-file": "/etc/redis/tls/redis.crt", "tls-key-file": "/etc/redis/tls/redis.key",
+        "tls-ca-cert-file": "/etc/redis/tls/ca.crt", "enable-protected-configs": "no",
+        "busy-reply-threshold": "5000", "slowlog-log-slower-than": "10000",
+        "latency-monitor-threshold": "100", "syslog-enabled": "yes", "replica-read-only": "yes",
+        "min-replicas-to-write": "1", "cluster-enabled": "no", "maxclients": "10000",
+        "client-output-buffer-limit": "normal 0 0 0", "sanitize-dump-payload": "yes",
     }
     base.update(overrides)
     return json.dumps(base)
@@ -47,6 +54,8 @@ def _good_dump(**overrides):
                     "user app on #00112233445566778899aabbccddeeff ~app:* &* +get +set",
         REDIS_FILES="/var/lib/redis|750|redis|redis\n/etc/redis/redis.conf|640|redis|redis",
         REDIS_PROC="redis|/usr/bin/redis-server 127.0.0.1:6379",
+        REDIS_MODULES="(no output)",
+        REDIS_ACCOUNT="shell=/usr/sbin/nologin\numask=0027",
     )
     sections.update(overrides)
     return _dump(**sections)
@@ -128,6 +137,41 @@ def test_the_configuration_file_is_used_when_config_get_is_unavailable():
     findings = _findings(dump)
     assert findings["REDIS-2.1"]["compliant"] is True
     assert findings["REDIS-2.2"]["compliant"] is True
+
+
+@pytest.mark.parametrize("setting,value,rule", [
+    ("tls-auth-clients", "no", "REDIS-2.7"),
+    ("tls-protocols", "TLSv1 TLSv1.1 TLSv1.2", "REDIS-2.8"),
+    ("enable-protected-configs", "yes", "REDIS-4.6"),
+    ("replica-read-only", "no", "REDIS-7.2"),
+    ("sanitize-dump-payload", "no", "REDIS-7.7"),
+    ("maxclients", "0", "REDIS-7.5"),
+])
+def test_an_expanded_weak_setting_fails_its_check(setting, value, rule):
+    findings = _findings(_good_dump(REDIS_CONFIG=_config(**{setting: value})))
+    assert findings[rule]["compliant"] is False
+
+
+def test_logs_must_leave_the_process_somewhere():
+    """No syslog and no logfile means the log goes to stdout, which a daemonised
+    server discards."""
+    dump = _good_dump(REDIS_CONFIG=_config(**{"syslog-enabled": "no", "logfile": ""}))
+    assert _findings(dump)["REDIS-5.7"]["compliant"] is False
+
+
+def test_a_loaded_module_is_flagged():
+    dump = _good_dump(REDIS_MODULES="module:name=search,ver=20000,api=1")
+    assert _findings(dump)["REDIS-4.5"]["compliant"] is False
+
+
+def test_a_world_readable_umask_is_flagged():
+    dump = _good_dump(REDIS_ACCOUNT="shell=/usr/sbin/nologin\numask=0000")
+    assert _findings(dump)["REDIS-6.4"]["compliant"] is False
+
+
+def test_a_login_shell_for_redis_is_flagged():
+    dump = _good_dump(REDIS_ACCOUNT="shell=/bin/bash\numask=0027")
+    assert _findings(dump)["REDIS-6.5"]["compliant"] is False
 
 
 def test_a_missing_section_is_not_scored_as_compliant():
