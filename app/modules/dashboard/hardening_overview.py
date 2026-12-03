@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.models import User
 from app.models.audit import CheckStatus
+from app.modules.dashboard.scoping import ids_for, sql_condition
 
 EXECUTED = "h.action_type <> 'preview'"
 LISTED = 10
@@ -49,10 +50,11 @@ def _tail(output: Optional[str], limit: int = 300) -> Optional[str]:
 
 
 # A failed action that a later successful one on the same asset and control did not make good.
+# `{scope}` is the limited operator's asset condition (empty when there is no limit).
 _OPEN_FAILED = f"""
     FROM hardening_actions h
     JOIN asset_inventory a ON a.id = h.asset_id
-    WHERE {EXECUTED} AND h.status = 'failed'
+    WHERE {EXECUTED} AND h.status = 'failed'{{scope}}
       AND NOT EXISTS (
           SELECT 1 FROM hardening_actions s
           WHERE s.asset_id = h.asset_id AND s.check_number = h.check_number AND s.status = 'success'
@@ -73,11 +75,12 @@ _NOT_REAUDITED = f"""
         SELECT asset_id, MAX(started_at) AS audited_at FROM audit_sessions
         WHERE asset_id IS NOT NULL AND status <> 'running' GROUP BY asset_id
     ) s ON s.asset_id = x.asset_id
-    WHERE s.audited_at IS NULL OR s.audited_at < x.hardened_at
+    WHERE (s.audited_at IS NULL OR s.audited_at < x.hardened_at){{scope}}
 """
 
 
-def figures(db: Session, now: datetime) -> Dict:
+def figures(db: Session, now: datetime, ids: Optional[List[int]] = None) -> Dict:
+    condition, params = sql_condition("h.asset_id", ids)
     r = db.execute(text(f"""
         SELECT
             COUNT(*) FILTER (WHERE h.status IN ('success', 'failed'))       AS done,
@@ -86,10 +89,13 @@ def figures(db: Session, now: datetime) -> Dict:
             COUNT(*) FILTER (WHERE h.status IN ('pending', 'executing'))    AS pending,
             COUNT(*) FILTER (WHERE h.created_at >= :since)                  AS last_30d,
             COUNT(DISTINCT h.asset_id) FILTER (WHERE h.status = 'success')  AS hardened
-        FROM hardening_actions h WHERE {EXECUTED}
-    """), {"since": now - timedelta(days=30)}).mappings().one()
-    total_assets = db.execute(text("SELECT COUNT(*) FROM asset_inventory")).scalar() or 0
-    open_failed = db.execute(text("SELECT COUNT(*) " + _OPEN_FAILED)).scalar() or 0
+        FROM hardening_actions h WHERE {EXECUTED}{condition}
+    """), {"since": now - timedelta(days=30), **params}).mappings().one()
+    assets_condition, assets_params = sql_condition("id", ids)
+    total_assets = db.execute(text(f"SELECT COUNT(*) FROM asset_inventory WHERE TRUE{assets_condition}"),
+                              assets_params).scalar() or 0
+    open_failed = db.execute(text("SELECT COUNT(*) " + _OPEN_FAILED.format(scope=condition)),
+                             params).scalar() or 0
     succeeded, failed = int(r["succeeded"]), int(r["failed"])
     return {
         "success_rate": _pct(succeeded, succeeded + failed),
@@ -104,31 +110,34 @@ def figures(db: Session, now: datetime) -> Dict:
     }
 
 
-def attention(db: Session) -> Dict:
+def attention(db: Session, ids: Optional[List[int]] = None) -> Dict:
+    condition, params = sql_condition("h.asset_id", ids)
     failed = _rows(db, f"""
         SELECT h.id, h.asset_id, a.asset_name, h.check_number, h.check_title, h.error_message, h.output,
                COALESCE(h.executed_at, h.created_at) AS at,
                (h.backup_config IS NOT NULL OR EXISTS (
                    SELECT 1 FROM device_backups b WHERE b.hardening_action_id = h.id)) AS has_backup
-        {_OPEN_FAILED}
+        {_OPEN_FAILED.format(scope=condition)}
         ORDER BY COALESCE(h.executed_at, h.created_at) DESC, h.id DESC
         LIMIT :limit
-    """, {"limit": LISTED})
+    """, {"limit": LISTED, **params})
     unverified = _rows(db, f"""
         SELECT h.id, h.asset_id, a.asset_name, h.check_number, h.check_title, h.verification_passed,
                COALESCE(h.executed_at, h.created_at) AS at
         FROM hardening_actions h JOIN asset_inventory a ON a.id = h.asset_id
-        WHERE {EXECUTED} AND h.status = 'success' AND h.verification_passed IS NOT TRUE
+        WHERE {EXECUTED} AND h.status = 'success' AND h.verification_passed IS NOT TRUE{condition}
         ORDER BY (h.verification_passed IS FALSE) DESC, COALESCE(h.executed_at, h.created_at) DESC, h.id DESC
-    """)
+    """, params)
+    stale_condition, stale_params = sql_condition("x.asset_id", ids)
     stale = _rows(db, f"""
         SELECT x.asset_id, a.asset_name, a.ip_address, x.hardened_at, s.audited_at
-        {_NOT_REAUDITED}
+        {_NOT_REAUDITED.format(scope=stale_condition)}
         ORDER BY x.hardened_at DESC
-    """)
+    """, stale_params)
     return {
         "failed": {
-            "total": int(db.execute(text("SELECT COUNT(*) " + _OPEN_FAILED)).scalar() or 0),
+            "total": int(db.execute(text("SELECT COUNT(*) " + _OPEN_FAILED.format(scope=condition)),
+                                    params).scalar() or 0),
             "items": [{"id": f["id"], "asset_id": f["asset_id"], "asset_name": f["asset_name"],
                        "check_number": f["check_number"], "check_title": f["check_title"],
                        "error": f["error_message"] or _tail(f["output"]), "at": _iso(f["at"]),
@@ -152,9 +161,10 @@ def attention(db: Session) -> Dict:
     }
 
 
-def missing(db: Session) -> List[Dict]:
+def missing(db: Session, ids: Optional[List[int]] = None) -> List[Dict]:
     """Controls failing in each asset's latest audit with no successful fix, most assets first."""
-    rows = _rows(db, """
+    condition, params = sql_condition("l.asset_id", ids)
+    rows = _rows(db, f"""
         WITH latest AS (
             SELECT DISTINCT ON (asset_id) id, asset_id
             FROM audit_sessions
@@ -165,23 +175,24 @@ def missing(db: Session) -> List[Dict]:
                COUNT(DISTINCT l.asset_id) AS affected_assets
         FROM audit_results r
         JOIN latest l ON l.id = r.session_id
-        WHERE r.status = :fail
+        WHERE r.status = :fail{condition}
           AND NOT EXISTS (SELECT 1 FROM hardening_actions h
                           WHERE h.audit_result_id = r.id AND h.status = 'success')
         GROUP BY r.check_number
         ORDER BY COUNT(DISTINCT l.asset_id) DESC, r.check_number
         LIMIT :limit
-    """, {"fail": CheckStatus.FAIL.name, "limit": LISTED})
+    """, {"fail": CheckStatus.FAIL.name, "limit": LISTED, **params})
     return [{**r, "affected_assets": int(r["affected_assets"]),
              "link": f"/remediation?q={r['check_number']}"} for r in rows]
 
 
-def impact(db: Session, now: datetime) -> Dict:
+def impact(db: Session, now: datetime, ids: Optional[List[int]] = None) -> Dict:
+    condition, params = sql_condition("h.asset_id", ids)
     findings = db.execute(text(f"""
         WITH targeted AS (
             SELECT r.id, LOWER(COALESCE(r.severity, '')) AS severity, BOOL_OR(h.status = 'success') AS fixed
             FROM audit_results r JOIN hardening_actions h ON h.audit_result_id = r.id
-            WHERE r.status = :fail AND {EXECUTED}
+            WHERE r.status = :fail AND {EXECUTED}{condition}
             GROUP BY r.id, LOWER(COALESCE(r.severity, ''))
         )
         SELECT COUNT(*) FILTER (WHERE fixed) AS fixed,
@@ -189,13 +200,13 @@ def impact(db: Session, now: datetime) -> Dict:
                COUNT(*) FILTER (WHERE fixed AND severity = 'high') AS high,
                COUNT(*) AS targeted
         FROM targeted
-    """), {"fail": CheckStatus.FAIL.name}).mappings().one()
+    """), {"fail": CheckStatus.FAIL.name, **params}).mappings().one()
     # Risk of the assets hardened lately: the latest score before their first change, and now.
     risk = db.execute(text(f"""
         WITH first_change AS (
             SELECT h.asset_id, MIN(COALESCE(h.executed_at, h.created_at)) AS at
             FROM hardening_actions h
-            WHERE {EXECUTED} AND h.status = 'success' AND COALESCE(h.executed_at, h.created_at) >= :since
+            WHERE {EXECUTED} AND h.status = 'success' AND COALESCE(h.executed_at, h.created_at) >= :since{condition}
             GROUP BY h.asset_id
         ), pairs AS (
             SELECT f.asset_id,
@@ -207,7 +218,7 @@ def impact(db: Session, now: datetime) -> Dict:
         )
         SELECT COUNT(*) AS assets, ROUND(AVG(before)::numeric, 1) AS before, ROUND(AVG(now)::numeric, 1) AS now
         FROM pairs WHERE before IS NOT NULL AND now IS NOT NULL
-    """), {"since": now - timedelta(days=IMPACT_DAYS)}).mappings().one()
+    """), {"since": now - timedelta(days=IMPACT_DAYS), **params}).mappings().one()
     assets = int(risk["assets"] or 0)
     return {
         "findings_fixed": int(findings["fixed"] or 0),
@@ -223,33 +234,36 @@ def impact(db: Session, now: datetime) -> Dict:
     }
 
 
-def coverage(db: Session) -> Dict:
-    types = _rows(db, """
+def coverage(db: Session, ids: Optional[List[int]] = None) -> Dict:
+    types_condition, types_params = sql_condition("a.id", ids)
+    types = _rows(db, f"""
         SELECT a.asset_type_id AS type_id, COALESCE(t.type_name, 'Unknown') AS name, COUNT(*) AS total,
                COUNT(*) FILTER (WHERE EXISTS (
                    SELECT 1 FROM hardening_actions h
                    WHERE h.asset_id = a.id AND h.status = 'success' AND h.action_type <> 'preview')) AS hardened
         FROM asset_inventory a LEFT JOIN asset_types t ON t.id = a.asset_type_id
+        WHERE TRUE{types_condition}
         GROUP BY a.asset_type_id, t.type_name
         ORDER BY COUNT(*) DESC
-    """)
+    """, types_params)
+    condition, params = sql_condition("h.asset_id", ids)
     levels = _rows(db, f"""
         SELECT COALESCE(NULLIF(r.level, ''), 'Unspecified') AS level,
                COUNT(*) FILTER (WHERE h.status IN ('success', 'failed')) AS done,
                COUNT(*) FILTER (WHERE h.status = 'success') AS succeeded
         FROM hardening_actions h JOIN audit_results r ON r.id = h.audit_result_id
-        WHERE {EXECUTED}
+        WHERE {EXECUTED}{condition}
         GROUP BY COALESCE(NULLIF(r.level, ''), 'Unspecified')
         ORDER BY 1
-    """)
+    """, params)
     recent = _rows(db, f"""
         SELECT h.id, h.asset_id, a.asset_name, h.check_number, h.check_title, h.status,
                COALESCE(h.executed_at, h.created_at) AS at
         FROM hardening_actions h LEFT JOIN asset_inventory a ON a.id = h.asset_id
-        WHERE {EXECUTED}
+        WHERE {EXECUTED}{condition}
         ORDER BY h.created_at DESC, h.id DESC
         LIMIT 8
-    """)
+    """, params)
     return {
         "by_type": [{"type_id": t["type_id"], "name": t["name"], "total": int(t["total"]),
                      "hardened": int(t["hardened"]), "pct": _pct(int(t["hardened"]), int(t["total"])),
@@ -262,10 +276,11 @@ def coverage(db: Session) -> Dict:
 
 def overview(db: Session, user: User, now: Optional[datetime] = None) -> Dict:
     now = now or datetime.utcnow()
+    ids = ids_for(db, user)
     return {
-        "figures": figures(db, now),
-        "attention": attention(db),
-        "missing": missing(db),
-        "impact": impact(db, now),
-        "coverage": coverage(db),
+        "figures": figures(db, now, ids),
+        "attention": attention(db, ids),
+        "missing": missing(db, ids),
+        "impact": impact(db, now, ids),
+        "coverage": coverage(db, ids),
     }

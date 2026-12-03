@@ -35,6 +35,7 @@ from app.models.risk import AssetRiskScore
 from app.models.scheduling import ScheduledJob
 from app.models.system_backup import BK_PENDING, SystemBackup
 from app.modules.alerts.router import visible_modules
+from app.modules.dashboard.scoping import filtered, ids_for, sql_condition
 from app.modules.reports.service import _role, can_read
 
 TREND_DAYS = 90
@@ -73,21 +74,24 @@ def attention(db: Session, user: User, now: datetime) -> List[Dict]:
     out = []
     role = _role(user)
     approver = role in ("admin", "manager")
+    ids = ids_for(db, user)
 
     if can_read(db, user, "cve"):
-        kev = db.query(func.count(AssetRiskScore.id)).filter(AssetRiskScore.cve_kev_count > 0).scalar()
+        kev = (filtered(db.query(func.count(AssetRiskScore.id))
+                        .filter(AssetRiskScore.cve_kev_count > 0), AssetRiskScore.asset_id, ids).scalar())
         out.append(_item("kev_assets", kev, "critical", "/cve"))
 
     modules = visible_modules(db, user)
-    critical = (db.query(func.count(Alert.id))
-                .filter(Alert.module.in_(modules), Alert.status == ALERT_ACTIVE, Alert.severity == "critical")
-                .scalar()) if modules else 0
+    # An alert without an asset is organization-wide; a limited operator does not see it.
+    critical = (filtered(db.query(func.count(Alert.id))
+                         .filter(Alert.module.in_(modules), Alert.status == ALERT_ACTIVE,
+                                 Alert.severity == "critical"), Alert.asset_id, ids).scalar()) if modules else 0
     out.append(_item("critical_alerts", critical, "critical", "/alerts?severity=critical"))
 
     if can_read(db, user, "noc"):
-        down = (db.query(func.count(AssetSnmpStatus.id))
-                .join(AssetSnmpCredential, AssetSnmpCredential.asset_id == AssetSnmpStatus.asset_id)
-                .filter(AssetSnmpStatus.reachable.is_(False)).scalar())
+        down = (filtered(db.query(func.count(AssetSnmpStatus.id))
+                         .join(AssetSnmpCredential, AssetSnmpCredential.asset_id == AssetSnmpStatus.asset_id)
+                         .filter(AssetSnmpStatus.reachable.is_(False)), AssetSnmpStatus.asset_id, ids).scalar())
         out.append(_item("devices_down", down, "critical", "/noc/hosts"))
 
     if role == "admin":
@@ -97,13 +101,14 @@ def attention(db: Session, user: User, now: datetime) -> List[Dict]:
                          "/settings/system-backup"))
 
     if can_read(db, user, "remediation"):
-        overdue = (db.query(func.count(RemediationItem.id))
-                   .filter(RemediationItem.status.in_(ITEM_ACTIVE), RemediationItem.due_at < now).scalar())
+        overdue = (filtered(db.query(func.count(RemediationItem.id))
+                            .filter(RemediationItem.status.in_(ITEM_ACTIVE), RemediationItem.due_at < now),
+                            RemediationItem.asset_id, ids).scalar())
         out.append(_item("overdue_remediation", overdue, "high", "/remediation?view=overdue"))
 
     if can_read(db, user, "cve"):
         from app.modules.tls import service as tls
-        rows = [r for r in tls.evaluate(db, now=now) if r["endpoint"].enabled]
+        rows = [r for r in tls.evaluate(db, asset_ids=ids, now=now) if r["endpoint"].enabled]
         expired = sum(1 for r in rows if any(p["code"] == "expired" for p in r["problems"]))
         soon = sum(1 for r in rows if r["endpoint"].not_after
                    and now < r["endpoint"].not_after <= now + timedelta(days=CERT_WARN_DAYS))
@@ -112,20 +117,23 @@ def attention(db: Session, user: User, now: datetime) -> List[Dict]:
 
     if can_read(db, user, "asset_list"):
         from app.modules.eol import service as eol
-        existing = {i for (i,) in db.query(Asset.id)}
+        existing = {i for (i,) in db.query(Asset.id)} if ids is None else set(ids)
         comps = [c for c in eol.components(db, today=now.date()) if c.asset_id in existing]
         unsupported = eol.summary(comps)["assets"].get("unsupported", 0)
         out.append(_item("eol_unsupported", unsupported, "high", "/assets/software/lifecycle"))
 
     if can_read(db, user, "backup"):
-        changed = (db.query(func.count(func.distinct(DeviceBackup.asset_id)))
-                   .filter(DeviceBackup.change_origin == "external",
-                           DeviceBackup.created_at >= now - timedelta(days=EXTERNAL_CHANGE_DAYS)).scalar())
+        changed = (filtered(db.query(func.count(func.distinct(DeviceBackup.asset_id)))
+                            .filter(DeviceBackup.change_origin == "external",
+                                    DeviceBackup.created_at >= now - timedelta(days=EXTERNAL_CHANGE_DAYS)),
+                            DeviceBackup.asset_id, ids).scalar())
         out.append(_item("external_changes", changed, "medium", "/backup"))
 
+    # A scheduled job is not tied to one asset, so a limited operator cannot be shown a
+    # scoped count of it: the whole-estate number would leak what they may not see.
     failed_jobs = {}
     for job_type, (module, link) in JOB_PAGES.items():
-        if can_read(db, user, module):
+        if ids is None and can_read(db, user, module):
             failed_jobs[job_type] = link
     if failed_jobs:
         counts = dict(db.query(ScheduledJob.job_type, func.count(ScheduledJob.id))
@@ -135,13 +143,13 @@ def attention(db: Session, user: User, now: datetime) -> List[Dict]:
         for job_type, link in failed_jobs.items():
             out.append(_item(f"failed_jobs_{job_type}", counts.get(job_type, 0), "medium", link))
 
-    if approver and can_read(db, user, "remediation"):
+    if approver and ids is None and can_read(db, user, "remediation"):
         waiting = (db.query(func.count(RiskAcceptance.id))
                    .filter(RiskAcceptance.status == ACCEPT_PENDING,
                            (RiskAcceptance.requested_by.is_(None)) | (RiskAcceptance.requested_by != user.id))
                    .scalar())
         out.append(_item("acceptances_pending", waiting, "info", "/remediation/acceptances"))
-    if approver and can_read(db, user, "auditing"):
+    if approver and ids is None and can_read(db, user, "auditing"):
         waiting = (db.query(func.count(AuditPolicyRule.id))
                    .filter(AuditPolicyRule.status == STATUS_PENDING,
                            (AuditPolicyRule.requested_by.is_(None)) | (AuditPolicyRule.requested_by != user.id))
@@ -154,18 +162,21 @@ def attention(db: Session, user: User, now: datetime) -> List[Dict]:
 def coverage(db: Session, user: User, now: datetime, total_assets: int) -> List[Dict]:
     """How much of the estate each module covers: [{key, covered, total, link}]."""
     out = []
+    ids = ids_for(db, user)
     if can_read(db, user, "auditing"):
-        audited = (db.query(func.count(func.distinct(AuditSession.asset_id)))
-                   .join(Asset, Asset.id == AuditSession.asset_id)
-                   .filter(AuditSession.status != "running",
-                           AuditSession.started_at >= now - timedelta(days=AUDIT_FRESH_DAYS)).scalar())
+        audited = (filtered(db.query(func.count(func.distinct(AuditSession.asset_id)))
+                            .join(Asset, Asset.id == AuditSession.asset_id)
+                            .filter(AuditSession.status != "running",
+                                    AuditSession.started_at >= now - timedelta(days=AUDIT_FRESH_DAYS)),
+                            AuditSession.asset_id, ids).scalar())
         out.append({"key": "audited", "covered": int(audited), "total": total_assets, "link": "/audit/sessions"})
     if can_read(db, user, "backup"):
         from app.modules.backup.overview import compute_overview
-        b = compute_overview(db, now=now)
+        b = compute_overview(db, now=now, asset_ids=ids)
         out.append({"key": "backed_up", "covered": b["fresh"], "total": b["supported"], "link": "/backup/overview"})
     if can_read(db, user, "noc"):
-        monitored = db.query(func.count(AssetSnmpCredential.id)).scalar()
+        monitored = filtered(db.query(func.count(AssetSnmpCredential.id)),
+                             AssetSnmpCredential.asset_id, ids).scalar()
         out.append({"key": "monitored", "covered": int(monitored), "total": total_assets, "link": "/noc/hosts"})
     return out
 
@@ -175,36 +186,38 @@ def _points(now: datetime) -> List[datetime]:
     return [now - timedelta(days=TREND_STEP_DAYS * k) for k in range(steps, -1, -1)]
 
 
-_RISK_TREND = text("""
+_RISK_TREND = """
     SELECT p.t AS at, ROUND(AVG(h.risk_score)::numeric, 1) AS value, COUNT(*) AS assets
     FROM unnest(CAST(:points AS timestamp[])) AS p(t)
     JOIN LATERAL (
         SELECT DISTINCT ON (asset_id) risk_score
         FROM asset_risk_history
-        WHERE calculated_at <= p.t
+        WHERE calculated_at <= p.t{scope}
         ORDER BY asset_id, calculated_at DESC, id DESC
     ) h ON TRUE
     GROUP BY p.t
-""")
+"""
 
-_COMPLIANCE_TREND = text("""
+_COMPLIANCE_TREND = """
     SELECT p.t AS at, ROUND(AVG(s.compliance_pct)::numeric, 1) AS value, COUNT(*) AS assets
     FROM unnest(CAST(:points AS timestamp[])) AS p(t)
     JOIN LATERAL (
         SELECT DISTINCT ON (a.asset_id) a.compliance_pct
         FROM audit_sessions a
         WHERE a.asset_id IS NOT NULL AND a.status <> 'running' AND a.compliance_pct IS NOT NULL
-          AND a.started_at <= p.t
+          AND a.started_at <= p.t{scope}
         ORDER BY a.asset_id, a.started_at DESC, a.id DESC
     ) s ON TRUE
     GROUP BY p.t
-""")
+"""
 
 
-def _series(db: Session, query, points: List[datetime]) -> Dict:
+def _series(db: Session, query: str, points: List[datetime], ids: Optional[List[int]]) -> Dict:
     """{points: [{at, value, assets}], change: the change over the last 30 days or None}. A moment before
     the first value counts as no data, not as zero."""
-    found = {r["at"]: r for r in db.execute(query, {"points": points}).mappings()}
+    condition, params = sql_condition("asset_id", ids)
+    found = {r["at"]: r for r in db.execute(text(query.format(scope=condition)),
+                                            {"points": points, **params}).mappings()}
     series = [{"at": p.isoformat() + "Z", "value": float(found[p]["value"]), "assets": int(found[p]["assets"])}
               for p in points if p in found]
     back = CHANGE_DAYS // TREND_STEP_DAYS
@@ -216,11 +229,12 @@ def _series(db: Session, query, points: List[datetime]) -> Dict:
 
 def trend(db: Session, user: User, now: datetime) -> Dict:
     points = _points(now)
+    ids = ids_for(db, user)
     out = {}
     if can_read(db, user, "risk"):
-        out["risk"] = _series(db, _RISK_TREND, points)
+        out["risk"] = _series(db, _RISK_TREND, points, ids)
     if can_read(db, user, "auditing"):
-        out["compliance"] = _series(db, _COMPLIANCE_TREND, points)
+        out["compliance"] = _series(db, _COMPLIANCE_TREND, points, ids)
     return out
 
 
@@ -228,7 +242,8 @@ def top_assets(db: Session, user: User) -> Optional[List[Dict]]:
     """The riskiest assets, each with the factor that adds most to its score (None without risk access)."""
     if not can_read(db, user, "risk"):
         return None
-    rows = (db.query(AssetRiskScore, Asset).join(Asset, Asset.id == AssetRiskScore.asset_id)
+    rows = (filtered(db.query(AssetRiskScore, Asset).join(Asset, Asset.id == AssetRiskScore.asset_id),
+                     AssetRiskScore.asset_id, ids_for(db, user))
             .order_by(AssetRiskScore.final_risk_score.desc(), AssetRiskScore.id).limit(TOP_ASSETS).all())
     out = []
     for score, asset in rows:
@@ -246,7 +261,7 @@ def top_assets(db: Session, user: User) -> Optional[List[Dict]]:
 
 def overview(db: Session, user: User, now: Optional[datetime] = None) -> Dict:
     now = now or datetime.utcnow()
-    total = db.query(func.count(Asset.id)).scalar() or 0
+    total = filtered(db.query(func.count(Asset.id)), Asset.id, ids_for(db, user)).scalar() or 0
     return {
         "generated_at": now.isoformat() + "Z",
         "assets": {"total": int(total)} if can_read(db, user, "asset_list") else None,

@@ -33,6 +33,7 @@ from app.models.audit import AuditResult, AuditSession, CheckStatus
 from app.models.enums import StatusEnum
 from app.models.hardening import HardeningAction
 from app.models.risk import AssetRiskScore, RiskSetting
+from app.modules.dashboard.scoping import filtered, ids_for
 
 logger = logging.getLogger(__name__)
 
@@ -114,17 +115,17 @@ def _score_level(score: float) -> str:
     return "critical"
 
 
-def _latest_session_ids(db: Session) -> List[int]:
+def _latest_session_ids(db: Session, ids: Optional[List[int]] = None) -> List[int]:
     """The newest finished audit session per asset (one session id per asset)."""
     newest = (
-        db.query(
+        filtered(db.query(
             AuditSession.asset_id.label("asset_id"),
             func.max(AuditSession.started_at).label("started_at"),
         )
         .filter(
             AuditSession.asset_id.isnot(None),
             AuditSession.status != "running",
-        )
+        ), AuditSession.asset_id, ids)
         .group_by(AuditSession.asset_id)
         .subquery()
     )
@@ -148,17 +149,16 @@ def _latest_session_ids(db: Session) -> List[int]:
 # Sub-scores (each returns score, incomplete-reason, detail)
 # ----------------------------------------------------------------------
 
-def _asset_health(db: Session) -> SubScore:
+def _asset_health(db: Session, ids: Optional[List[int]] = None) -> SubScore:
     """1. Asset Health: active assets / total assets."""
-    total = db.query(func.count(Asset.id)).scalar() or 0
+    total = filtered(db.query(func.count(Asset.id)), Asset.id, ids).scalar() or 0
     if not total:
         return UNKNOWN_SCORE, "no assets in inventory", {
             "active_assets": 0, "total_assets": 0,
         }
 
     active = (
-        db.query(func.count(Asset.id))
-        .filter(Asset.status == StatusEnum.ACTIVE)
+        filtered(db.query(func.count(Asset.id)).filter(Asset.status == StatusEnum.ACTIVE), Asset.id, ids)
         .scalar()
     ) or 0
     return _pct(active, total), None, {
@@ -166,11 +166,11 @@ def _asset_health(db: Session) -> SubScore:
     }
 
 
-def _audit_compliance(db: Session) -> SubScore:
+def _audit_compliance(db: Session, ids: Optional[List[int]] = None) -> SubScore:
     """2. Audit Compliance: passed / applicable controls of each asset's newest
     audit session, averaged across assets. NOT_APPLICABLE and ERROR results are
     not applicable controls, matching how the risk module weighs audits."""
-    session_ids = _latest_session_ids(db)
+    session_ids = _latest_session_ids(db, ids)
     if not session_ids:
         return UNKNOWN_SCORE, "no completed audit sessions", {
             "assets_with_audit": 0,
@@ -208,11 +208,11 @@ def _audit_compliance(db: Session) -> SubScore:
     return round(sum(per_asset) / len(per_asset), 2), None, detail
 
 
-def _hardening(db: Session) -> SubScore:
+def _hardening(db: Session, ids: Optional[List[int]] = None) -> SubScore:
     """3. Hardening: verified successful fixes / hardening attempts. Previews
     are not attempts - nothing was applied to the device."""
     row = (
-        db.query(
+        filtered(db.query(
             func.count(HardeningAction.id).label("attempts"),
             func.count(HardeningAction.id)
             .filter(
@@ -221,7 +221,7 @@ def _hardening(db: Session) -> SubScore:
             )
             .label("verified"),
         )
-        .filter(HardeningAction.action_type != "preview")
+        .filter(HardeningAction.action_type != "preview"), HardeningAction.asset_id, ids)
         .first()
     )
     attempts = int(row.attempts or 0)
@@ -233,14 +233,14 @@ def _hardening(db: Session) -> SubScore:
     return _pct(verified, attempts), None, detail
 
 
-def _risk_intelligence(db: Session) -> SubScore:
+def _risk_intelligence(db: Session, ids: Optional[List[int]] = None) -> SubScore:
     """4. Risk Intelligence: inverted average final risk score."""
     row = (
-        db.query(
+        filtered(db.query(
             func.avg(AssetRiskScore.final_risk_score),
             func.count(AssetRiskScore.id),
         )
-        .filter(AssetRiskScore.final_risk_score.isnot(None))
+        .filter(AssetRiskScore.final_risk_score.isnot(None)), AssetRiskScore.asset_id, ids)
         .first()
     )
     average, scored = (row[0], int(row[1] or 0)) if row else (None, 0)
@@ -255,14 +255,14 @@ def _risk_intelligence(db: Session) -> SubScore:
     }
 
 
-def _exposure_intelligence(db: Session) -> SubScore:
+def _exposure_intelligence(db: Session, ids: Optional[List[int]] = None) -> SubScore:
     """5. Exposure Intelligence: inverted average open-port risk score."""
     row = (
-        db.query(
+        filtered(db.query(
             func.avg(AssetRiskScore.open_port_score),
             func.count(AssetRiskScore.id),
         )
-        .filter(AssetRiskScore.open_port_score.isnot(None))
+        .filter(AssetRiskScore.open_port_score.isnot(None)), AssetRiskScore.asset_id, ids)
         .first()
     )
     average, scored = (row[0], int(row[1] or 0)) if row else (None, 0)
@@ -278,7 +278,7 @@ def _exposure_intelligence(db: Session) -> SubScore:
 _CVE_PRIORITY_RISK = {1: 100.0, 2: 80.0, 3: 55.0, 4: 25.0}   # as the risk factor CV
 
 
-def _vulnerability(db: Session) -> SubScore:
+def _vulnerability(db: Session, ids: Optional[List[int]] = None) -> SubScore:
     """6. Vulnerability: from the local CVE database - 100 minus the average,
     over the assets whose products are known, of each asset's worst CVE
     finding (exploited in the wild 100, CVSS 9+/EPSS 50%+ 80, CVSS 7+/EPSS
@@ -295,28 +295,34 @@ def _vulnerability(db: Session) -> SubScore:
         result = cve_findings.compute(db)
         # An asset is assessed when it has a known product, or a Linux release
         # whose advisories are loaded.
-        assessed = [a for a in result["assets"] if a["products"] or a.get("advisory_status") == "ok"]
+        allowed = None if ids is None else set(ids)
+        assessed = [a for a in result["assets"]
+                    if (allowed is None or a["asset_id"] in allowed)
+                    and (a["products"] or a.get("advisory_status") == "ok")]
         if not assessed:
             return UNKNOWN_SCORE, "no asset has a known product to match CVEs against", {
                 "source": "cve", "assessed_assets": 0}
         worst = {}
         for f in result["findings"]:
-            worst[f["asset_id"]] = min(f["priority"], worst.get(f["asset_id"], 9))
+            if allowed is None or f["asset_id"] in allowed:
+                worst[f["asset_id"]] = min(f["priority"], worst.get(f["asset_id"], 9))
         risk = [_CVE_PRIORITY_RISK.get(worst.get(a["asset_id"]), 0.0) for a in assessed]
         return _clamp(round(100.0 - sum(risk) / len(risk), 2)), None, {
             "source": "cve",
             "assessed_assets": len(assessed),
             "vulnerable_assets": len(worst),
-            "findings": result["summary"]["total"],
-            "exploited_in_the_wild": result["summary"]["fix_now"],
+            "findings": sum(1 for f in result["findings"] if allowed is None or f["asset_id"] in allowed),
+            "exploited_in_the_wild": sum(1 for f in result["findings"]
+                                         if f["priority"] == 1
+                                         and (allowed is None or f["asset_id"] in allowed)),
         }
 
     row = (
-        db.query(
+        filtered(db.query(
             func.avg(AssetSecurityStatus.vulnerability_score),
             func.count(AssetSecurityStatus.id),
         )
-        .filter(AssetSecurityStatus.vulnerability_score.isnot(None))
+        .filter(AssetSecurityStatus.vulnerability_score.isnot(None)), AssetSecurityStatus.asset_id, ids)
         .first()
     )
     average, assessed = (row[0], int(row[1] or 0)) if row else (None, 0)
@@ -346,11 +352,13 @@ SUB_SCORE_FUNCS = {
 
 @router.get("/security-score")
 def security_score(
-    _current_user: User = Depends(require_permission("RISK", "read")),
+    current_user: User = Depends(require_permission("RISK", "read")),
     db: Session = Depends(get_db),
 ):
-    """Organization-wide security score (0-100) and its six sub-scores."""
+    """Security score (0-100) and its six sub-scores; for a limited operator only over
+    the assets in their scope."""
     weights = _load_weights(db)
+    ids = ids_for(db, current_user)
 
     sub_scores: Dict[str, Dict[str, Any]] = {}
     incomplete_reasons: List[str] = []
@@ -358,7 +366,7 @@ def security_score(
 
     for key, weight_key in SUB_SCORE_KEYS:
         try:
-            score, reason, detail = SUB_SCORE_FUNCS[key](db)
+            score, reason, detail = SUB_SCORE_FUNCS[key](db, ids)
         except Exception as e:
             # One broken sub-query degrades that sub-score instead of 500-ing
             # the whole dashboard tile.

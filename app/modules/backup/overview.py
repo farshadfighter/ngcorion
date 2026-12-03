@@ -49,10 +49,18 @@ def last_backup_types(db: Session) -> Dict[int, str]:
             .distinct(DeviceBackup.asset_id)}
 
 
-def compute_overview(db: Session, now: Optional[datetime] = None, stale_days: int = STALE_DAYS) -> Dict:
+def compute_overview(db: Session, now: Optional[datetime] = None, stale_days: int = STALE_DAYS,
+                     asset_ids: Optional[List[int]] = None) -> Dict:
     """Backup coverage of the devices that can be backed up: how many have a recent backup, an old one
     or none, per device family, and which devices need attention.
+
+    asset_ids restricts every figure to those assets (a delegated operator's scope); None is the
+    whole estate.
     """
+    allowed = None if asset_ids is None else set(asset_ids)
+
+    def _scoped(q, column):
+        return q if allowed is None else q.filter(column.in_(allowed))
     now = now or datetime.utcnow()
     stale_before = now - timedelta(days=stale_days)
     month_ago = now - timedelta(days=30)
@@ -63,11 +71,13 @@ def compute_overview(db: Session, now: Optional[datetime] = None, stale_days: in
         .order_by(DeviceBackup.asset_id, DeviceBackup.created_at.desc())
         .distinct(DeviceBackup.asset_id)
     ):
+        if allowed is not None and asset_id not in allowed:
+            continue
         # a scheduled backup that found the configuration unchanged confirms the latest copy
         last[asset_id] = (max(created, confirmed) if confirmed else created, (device_type or "").lower())
 
     devices: List[Dict] = []
-    for a in db.query(Asset).options(joinedload(Asset.asset_type)).all():
+    for a in _scoped(db.query(Asset).options(joinedload(Asset.asset_type)), Asset.id).all():
         when, backup_type = last.get(a.id, (None, None))
         family = backup_family(a, backup_type)
         if family is None:
@@ -87,11 +97,12 @@ def compute_overview(db: Session, now: Optional[datetime] = None, stale_days: in
                        key=lambda d: (d["state"] != "never", d["last_backup_at"] or now, (d["asset_name"] or "").lower()))
 
     # Backups in the last 30 days, per source and per day.
-    sources = dict(db.query(DeviceBackup.source, func.count(DeviceBackup.id))
+    sources = dict(_scoped(db.query(DeviceBackup.source, func.count(DeviceBackup.id)), DeviceBackup.asset_id)
                    .filter(DeviceBackup.created_at >= month_ago).group_by(DeviceBackup.source).all())
     day = func.date(DeviceBackup.created_at)
     per_day = {}
-    for d, source, n in (db.query(day, DeviceBackup.source, func.count(DeviceBackup.id))
+    for d, source, n in (_scoped(db.query(day, DeviceBackup.source, func.count(DeviceBackup.id)),
+                                 DeviceBackup.asset_id)
                          .filter(DeviceBackup.created_at >= month_ago).group_by(day, DeviceBackup.source)):
         slot = per_day.setdefault(d.isoformat(), {"manual": 0, "automatic": 0})
         slot["manual" if source == "manual" else "automatic"] += n

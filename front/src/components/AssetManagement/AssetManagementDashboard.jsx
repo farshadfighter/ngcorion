@@ -66,7 +66,8 @@ export const AssetManagementDashboard = () => {
     if (!data) return <div className="ovd-page"><p className="ovd-state">{t("Loading dashboard…")}</p></div>;
 
     const { totals, license, unknown_devices: unknown } = data;
-    const licenseText = license.unlimited ? t("Unlimited")
+    // A limited operator is not shown licence use: it counts the whole estate.
+    const licenseText = !license ? null : license.unlimited ? t("Unlimited")
         : license.max_assets ? t("{{used}} of {{max}}", { used: n(license.used), max: n(license.max_assets) }) : null;
     const coverage = coverageRows({ coverage: data.coverage });
     const statusRows = STATUS_ORDER.filter((s) => totals.by_status[s])

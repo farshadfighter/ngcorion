@@ -23,6 +23,7 @@ from app.models.asset_types import AssetType
 from app.models.noc import NetworkEndpoint
 from app.models.risk import AssetRiskProfile, RiskZone
 from app.modules.dashboard.overview import coverage
+from app.modules.dashboard.scoping import filtered, ids_for
 from app.modules.reports.service import can_read
 
 TOP = 8
@@ -58,17 +59,21 @@ def _merged(rows) -> List[tuple]:
     return list(out.items())
 
 
-def breakdowns(db: Session) -> Dict:
+def breakdowns(db: Session, ids: Optional[List[int]] = None) -> Dict:
     from urllib.parse import quote
-    types = (db.query(Asset.asset_type_id, AssetType.type_name, func.count(Asset.id))
-             .outerjoin(AssetType, AssetType.id == Asset.asset_type_id)
+    types = (filtered(db.query(Asset.asset_type_id, AssetType.type_name, func.count(Asset.id))
+                      .outerjoin(AssetType, AssetType.id == Asset.asset_type_id),
+                      Asset.id, ids)
              .group_by(Asset.asset_type_id, AssetType.type_name).all())
-    vendors = _merged(db.query(Asset.manufacturer, func.count(Asset.id)).group_by(Asset.manufacturer))
-    systems = _merged(db.query(Asset.os_name, func.count(Asset.id)).group_by(Asset.os_name))
-    zones = (db.query(RiskZone.id, RiskZone.name, func.count(Asset.id))
-             .select_from(Asset)
-             .outerjoin(AssetRiskProfile, AssetRiskProfile.asset_id == Asset.id)
-             .outerjoin(RiskZone, RiskZone.id == AssetRiskProfile.zone_id)
+    vendors = _merged(filtered(db.query(Asset.manufacturer, func.count(Asset.id)), Asset.id, ids)
+                      .group_by(Asset.manufacturer))
+    systems = _merged(filtered(db.query(Asset.os_name, func.count(Asset.id)), Asset.id, ids)
+                      .group_by(Asset.os_name))
+    zones = (filtered(db.query(RiskZone.id, RiskZone.name, func.count(Asset.id))
+                      .select_from(Asset)
+                      .outerjoin(AssetRiskProfile, AssetRiskProfile.asset_id == Asset.id)
+                      .outerjoin(RiskZone, RiskZone.id == AssetRiskProfile.zone_id),
+                      Asset.id, ids)
              .group_by(RiskZone.id, RiskZone.name).all())
     return {
         "by_type": _rows([(i, n, c) for i, n, c in types if i is not None],
@@ -87,15 +92,16 @@ def breakdowns(db: Session) -> Dict:
     }
 
 
-def quality(db: Session, user: User) -> List[Dict]:
-    out = [{"key": key, "count": int(db.query(func.count(Asset.id)).filter(cond()).scalar() or 0), "link": link}
+def quality(db: Session, user: User, ids: Optional[List[int]] = None) -> List[Dict]:
+    out = [{"key": key, "count": int(filtered(db.query(func.count(Asset.id)).filter(cond()), Asset.id, ids)
+                                     .scalar() or 0), "link": link}
            for key, cond, link in QUALITY]
     if can_read(db, user, "risk"):
         # no profile, or a zone the risk module filled in by default
-        unset = (db.query(func.count(Asset.id))
-                 .outerjoin(AssetRiskProfile, AssetRiskProfile.asset_id == Asset.id)
-                 .filter(or_(AssetRiskProfile.id.is_(None), AssetRiskProfile.zone_id.is_(None),
-                             AssetRiskProfile.zone_is_default.is_(True))).scalar())
+        unset = (filtered(db.query(func.count(Asset.id))
+                          .outerjoin(AssetRiskProfile, AssetRiskProfile.asset_id == Asset.id)
+                          .filter(or_(AssetRiskProfile.id.is_(None), AssetRiskProfile.zone_id.is_(None),
+                                      AssetRiskProfile.zone_is_default.is_(True))), Asset.id, ids).scalar())
         out.append({"key": "no_zone", "count": int(unset or 0), "link": "/risk/assets"})
     return out
 
@@ -103,23 +109,27 @@ def quality(db: Session, user: User) -> List[Dict]:
 def overview(db: Session, user: User, now: Optional[datetime] = None) -> Dict:
     from app.core.asset_entitlement import usage
     now = now or datetime.utcnow()
-    total = int(db.query(func.count(Asset.id)).scalar() or 0)
+    ids = ids_for(db, user)
+    total = int(filtered(db.query(func.count(Asset.id)), Asset.id, ids).scalar() or 0)
     by_status = {(s.value if hasattr(s, "value") else str(s)): int(c)
-                 for s, c in db.query(Asset.status, func.count(Asset.id)).group_by(Asset.status)}
+                 for s, c in filtered(db.query(Asset.status, func.count(Asset.id)), Asset.id, ids)
+                 .group_by(Asset.status)}
 
     cover = coverage(db, user, now, total)
     from app.modules.eol import service as eol
-    existing = {i for (i,) in db.query(Asset.id)}
+    existing = {i for (i,) in db.query(Asset.id)} if ids is None else set(ids)
     comps = [c for c in eol.components(db, today=now.date()) if c.asset_id in existing]
     known = {c.asset_id for c in comps if c.status != "unknown"}   # matched to the catalog
     cover.append({"key": "eol_known", "covered": len(known), "total": total,
                   "link": "/assets/software/lifecycle"})
 
-    newest = (db.query(Asset, AssetType.type_name).outerjoin(AssetType, AssetType.id == Asset.asset_type_id)
+    newest = (filtered(db.query(Asset, AssetType.type_name)
+                       .outerjoin(AssetType, AssetType.id == Asset.asset_type_id), Asset.id, ids)
               .order_by(Asset.created_at.desc(), Asset.id.desc()).limit(NEWEST).all())
 
+    # An unknown device is not an asset, so it cannot be attributed to a scope.
     unknown = None
-    if can_read(db, user, "noc"):
+    if ids is None and can_read(db, user, "noc"):
         q = db.query(func.count(NetworkEndpoint.id)).filter(NetworkEndpoint.matched_asset_id.is_(None),
                                                              NetworkEndpoint.state == "open")
         unknown = {"open": int(q.scalar() or 0),
@@ -130,13 +140,16 @@ def overview(db: Session, user: User, now: Optional[datetime] = None) -> Dict:
         "totals": {
             "total": total,
             "by_status": by_status,
-            "new_7d": int(db.query(func.count(Asset.id)).filter(Asset.created_at >= now - timedelta(days=7)).scalar()),
-            "new_30d": int(db.query(func.count(Asset.id)).filter(Asset.created_at >= now - timedelta(days=30)).scalar()),
+            "new_7d": int(filtered(db.query(func.count(Asset.id))
+                                   .filter(Asset.created_at >= now - timedelta(days=7)), Asset.id, ids).scalar()),
+            "new_30d": int(filtered(db.query(func.count(Asset.id))
+                                    .filter(Asset.created_at >= now - timedelta(days=30)), Asset.id, ids).scalar()),
         },
-        "license": usage(db),
-        "quality": quality(db, user),
+        # Licence use counts the whole estate: a limited operator is not shown it.
+        "license": usage(db) if ids is None else None,
+        "quality": quality(db, user, ids),
         "coverage": cover,
-        **breakdowns(db),
+        **breakdowns(db, ids),
         "newest": [{"id": a.id, "name": a.asset_name, "ip_address": a.ip_address, "type": t,
                     "created_at": a.created_at.isoformat() + "Z" if a.created_at else None} for a, t in newest],
         "unknown_devices": unknown,

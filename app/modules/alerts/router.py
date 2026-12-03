@@ -28,6 +28,7 @@ from app.models.system_config import SECTION_SMS, SECTION_SMTP, SECTION_SYSLOG
 from app.models.user import UserRole
 from app.modules.alerts import channels as ch
 from app.modules.alerts import engine, policy
+from app.modules.asset_scope.enforcement import scoped_asset_ids
 from app.modules.alerts.events import EVENTS, MODULE_LABELS, MODULE_ORDER
 from app.schemas.user import validate_phone
 
@@ -78,6 +79,14 @@ def _alert_rows(db: Session, alerts: List[Alert]) -> List[dict]:
     } for a in alerts]
 
 
+def _in_scope(query, db: Session, user: User):
+    """Restrict an alert query to the caller's assets. A limited operator sees only alerts
+    about their own assets: an alert without an asset is organization-wide (a system backup,
+    a licence) and stays hidden from them. None means no limit."""
+    ids = scoped_asset_ids(db, user)
+    return query if ids is None else query.filter(Alert.asset_id.in_(ids))
+
+
 def _severity_order():
     return func.array_position(["critical", "warning", "info"], Alert.severity)
 
@@ -99,7 +108,7 @@ def list_alerts(
 ):
     """Alerts of the modules the user may see, by status, filterable, with per-status counts."""
     modules = visible_modules(db, current_user)
-    base = db.query(Alert).filter(Alert.module.in_(modules))
+    base = _in_scope(db.query(Alert).filter(Alert.module.in_(modules)), db, current_user)
     week_ago = datetime.utcnow() - timedelta(days=7)
     counts = {
         "open": base.filter(Alert.status.in_(ALERT_OPEN_STATUSES)).count(),
@@ -143,12 +152,13 @@ def alerts_summary(current_user: User = Depends(get_current_user), db: Session =
     """The bell and the sidebar badge."""
     modules = visible_modules(db, current_user)
     seen = db.get(AlertSeen, current_user.id)
-    open_q = db.query(Alert).filter(Alert.module.in_(modules), Alert.status.in_(ALERT_OPEN_STATUSES))
-    unread_q = db.query(Alert).filter(Alert.module.in_(modules))
+    open_q = _in_scope(db.query(Alert).filter(Alert.module.in_(modules),
+                                            Alert.status.in_(ALERT_OPEN_STATUSES)), db, current_user)
+    unread_q = _in_scope(db.query(Alert).filter(Alert.module.in_(modules)), db, current_user)
     if seen is not None:
         unread_q = unread_q.filter(Alert.first_seen_at > seen.seen_at)
     unread_q = unread_q.filter(Alert.status.in_(ALERT_OPEN_STATUSES))
-    latest = (db.query(Alert).filter(Alert.module.in_(modules))
+    latest = (_in_scope(db.query(Alert).filter(Alert.module.in_(modules)), db, current_user)
               .order_by(Alert.first_seen_at.desc(), Alert.id.desc()).limit(BELL_ITEMS).all())
     return {
         "open": open_q.count(),
@@ -173,8 +183,13 @@ def mark_seen(current_user: User = Depends(get_current_user), db: Session = Depe
 
 
 def _own_alert(db: Session, alert_id: int, user: User) -> Alert:
+    """404 unless the alert is of a module the user may read and, for a limited operator,
+    about an asset in their scope."""
     alert = db.get(Alert, alert_id)
     if alert is None or alert.module not in visible_modules(db, user):
+        raise HTTPException(status_code=404, detail="Alert not found")
+    ids = scoped_asset_ids(db, user)
+    if ids is not None and (alert.asset_id is None or alert.asset_id not in set(ids)):
         raise HTTPException(status_code=404, detail="Alert not found")
     return alert
 

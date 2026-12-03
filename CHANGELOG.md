@@ -21,6 +21,13 @@
   credential profile rather than the device's own password - the audit and hardening requests take
   a `credential_profile_id`, and an administrator grants the profiles the operator may use - so the
   scope cannot be bypassed with a password obtained outside the product.
+- **The dashboards and the alerts count only what a limited operator may see.** The main dashboard,
+  the assets, risk, hardening and audit overviews and the security score now read through the
+  scope, so every figure covers the operator's own assets instead of the estate. What cannot be
+  attributed to an asset - licence use, unknown network devices, system-wide alerts, scheduled
+  jobs, approval queues - is left out for them rather than shown as an estate-wide number. An alert
+  is visible only when it is about an asset in scope, and acknowledging or resolving one outside
+  it answers 404.
 
 ## 2.7.1 — 2026-12-02
 

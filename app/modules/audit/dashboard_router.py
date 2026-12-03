@@ -19,6 +19,7 @@ from app.core.database import get_db
 from app.core.dependencies import owner_scope, require_permission
 from app.models import User
 from app.models.audit import CheckStatus, DeviceType
+from app.modules.dashboard.scoping import ids_for, sql_condition
 
 logger = logging.getLogger(__name__)
 
@@ -45,11 +46,13 @@ def _device(value):
 
 @router.get("/overview")
 def audit_overview(
-    _current_user: User = Depends(require_permission("AUDITING", "read")),
+    current_user: User = Depends(require_permission("AUDITING", "read")),
     db: Session = Depends(get_db),
 ):
-    """Headline counters across every audit session."""
-    row = db.execute(text("""
+    """Headline counters across every audit session (a limited operator: only their own assets)."""
+    ids = ids_for(db, current_user)
+    condition, params = sql_condition("asset_id", ids)
+    row = db.execute(text(f"""
         SELECT
             COUNT(*)                                        AS total_sessions,
             COUNT(*) FILTER (WHERE status = 'completed')    AS completed,
@@ -61,15 +64,17 @@ def audit_overview(
             COALESCE(SUM(failed_checks), 0)                 AS failed_checks,
             ROUND(AVG(compliance_pct)::numeric, 1)          AS avg_compliance
         FROM audit_sessions
-    """)).mappings().first()
+        WHERE TRUE{condition}
+    """), params).mappings().first()
 
     # Assets that exist but have never been audited.
-    never_audited = db.execute(text("""
+    asset_condition, asset_params = sql_condition("a.id", ids)
+    never_audited = db.execute(text(f"""
         SELECT COUNT(*) FROM asset_inventory a
         WHERE NOT EXISTS (
             SELECT 1 FROM audit_sessions s WHERE s.asset_id = a.id
-        )
-    """)).scalar() or 0
+        ){asset_condition}
+    """), asset_params).scalar() or 0
 
     total_checks = int(row["total_checks"] or 0)
     passed = int(row["passed_checks"] or 0)
@@ -96,19 +101,20 @@ def audit_overview(
 
 @router.get("/findings-by-severity")
 def findings_by_severity(
-    _current_user: User = Depends(require_permission("AUDITING", "read")),
+    current_user: User = Depends(require_permission("AUDITING", "read")),
     db: Session = Depends(get_db),
 ):
     """Failed checks grouped by severity — the first donut in the design."""
-    rows = _rows(db, """
+    condition, params = sql_condition("s.asset_id", ids_for(db, current_user))
+    rows = _rows(db, f"""
         SELECT
-            COALESCE(NULLIF(severity, ''), 'unspecified') AS severity,
-            COUNT(*)                                      AS count
-        FROM audit_results
-        WHERE status = :fail_status
-        GROUP BY COALESCE(NULLIF(severity, ''), 'unspecified')
+            COALESCE(NULLIF(r.severity, ''), 'unspecified') AS severity,
+            COUNT(*)                                        AS count
+        FROM audit_results r JOIN audit_sessions s ON s.id = r.session_id
+        WHERE r.status = :fail_status{condition}
+        GROUP BY COALESCE(NULLIF(r.severity, ''), 'unspecified')
         ORDER BY COUNT(*) DESC
-    """, {"fail_status": CheckStatus.FAIL.name})
+    """, {"fail_status": CheckStatus.FAIL.name, **params})
     return {
         "items": [
             {"severity": r["severity"], "count": int(r["count"])}
@@ -120,11 +126,12 @@ def findings_by_severity(
 @router.get("/top-failed-controls")
 def top_failed_controls(
     limit: int = Query(10, ge=1, le=50),
-    _current_user: User = Depends(require_permission("AUDITING", "read")),
+    current_user: User = Depends(require_permission("AUDITING", "read")),
     db: Session = Depends(get_db),
 ):
     """Controls failing on the most assets — the second donut in the design."""
-    rows = _rows(db, """
+    condition, params = sql_condition("s.asset_id", ids_for(db, current_user))
+    rows = _rows(db, f"""
         SELECT
             r.check_number,
             MAX(r.check_title)         AS check_title,
@@ -133,11 +140,11 @@ def top_failed_controls(
             COUNT(DISTINCT s.asset_id) AS affected_assets
         FROM audit_results r
         JOIN audit_sessions s ON s.id = r.session_id
-        WHERE r.status = :fail_status
+        WHERE r.status = :fail_status{condition}
         GROUP BY r.check_number
         ORDER BY COUNT(*) DESC, r.check_number ASC
         LIMIT :limit
-    """, {"limit": limit, "fail_status": CheckStatus.FAIL.name})
+    """, {"limit": limit, "fail_status": CheckStatus.FAIL.name, **params})
     return {
         "items": [
             {
@@ -156,7 +163,7 @@ def top_failed_controls(
 def compliance_trend(
     months: int = Query(12, ge=1, le=36),
     days: int = Query(None, ge=1, le=180),
-    _current_user: User = Depends(require_permission("AUDITING", "read")),
+    current_user: User = Depends(require_permission("AUDITING", "read")),
     db: Session = Depends(get_db),
 ):
     """
@@ -165,30 +172,31 @@ def compliance_trend(
     Grouped by day when `days` is given (the dashboard's 30-day view), by month
     otherwise. Period labels are YYYY-MM-DD and YYYY-MM respectively.
     """
+    condition, params = sql_condition("asset_id", ids_for(db, current_user))
     if days:
-        rows = _rows(db, """
+        rows = _rows(db, f"""
             SELECT
                 TO_CHAR(DATE_TRUNC('day', started_at), 'YYYY-MM-DD') AS period,
                 ROUND(AVG(compliance_pct)::numeric, 1)               AS average_compliance,
                 COUNT(*)                                             AS session_count
             FROM audit_sessions
             WHERE started_at >= NOW() - make_interval(days => :days)
-              AND compliance_pct IS NOT NULL
+              AND compliance_pct IS NOT NULL{condition}
             GROUP BY DATE_TRUNC('day', started_at)
             ORDER BY DATE_TRUNC('day', started_at) ASC
-        """, {"days": days})
+        """, {"days": days, **params})
     else:
-        rows = _rows(db, """
+        rows = _rows(db, f"""
             SELECT
                 TO_CHAR(DATE_TRUNC('month', started_at), 'YYYY-MM') AS period,
                 ROUND(AVG(compliance_pct)::numeric, 1)              AS average_compliance,
                 COUNT(*)                                            AS session_count
             FROM audit_sessions
             WHERE started_at >= NOW() - make_interval(months => :months)
-              AND compliance_pct IS NOT NULL
+              AND compliance_pct IS NOT NULL{condition}
             GROUP BY DATE_TRUNC('month', started_at)
             ORDER BY DATE_TRUNC('month', started_at) ASC
-        """, {"months": months})
+        """, {"months": months, **params})
 
     points = [
         {
@@ -205,20 +213,21 @@ def compliance_trend(
 
 @router.get("/compliance-by-device-type")
 def compliance_by_device_type(
-    _current_user: User = Depends(require_permission("AUDITING", "read")),
+    current_user: User = Depends(require_permission("AUDITING", "read")),
     db: Session = Depends(get_db),
 ):
     """Average compliance grouped by the audited device family."""
-    rows = _rows(db, """
+    condition, params = sql_condition("asset_id", ids_for(db, current_user))
+    rows = _rows(db, f"""
         SELECT
             device_type                            AS name,
             COUNT(*)                               AS session_count,
             ROUND(AVG(compliance_pct)::numeric, 1) AS average_compliance
         FROM audit_sessions
-        WHERE compliance_pct IS NOT NULL
+        WHERE compliance_pct IS NOT NULL{condition}
         GROUP BY device_type
         ORDER BY COUNT(*) DESC
-    """)
+    """, params)
     return {
         "items": [
             {
@@ -233,7 +242,7 @@ def compliance_by_device_type(
 
 @router.get("/remediation-progress")
 def remediation_progress(
-    _current_user: User = Depends(require_permission("AUDITING", "read")),
+    current_user: User = Depends(require_permission("AUDITING", "read")),
     db: Session = Depends(get_db),
 ):
     """
@@ -242,7 +251,8 @@ def remediation_progress(
     "Fixed" means a failed check that a successful hardening action resolved,
     which is why this reads hardening_actions alongside audit_results.
     """
-    row = db.execute(text("""
+    condition, params = sql_condition("s.asset_id", ids_for(db, current_user))
+    row = db.execute(text(f"""
         SELECT
             COUNT(*) AS total_failed,
             COUNT(*) FILTER (
@@ -259,9 +269,9 @@ def remediation_progress(
                       AND h.completed_at >= DATE_TRUNC('month', NOW())
                 )
             ) AS fixed_this_month
-        FROM audit_results r
-        WHERE r.status = :fail_status
-    """), {"fail_status": CheckStatus.FAIL.name}).mappings().first()
+        FROM audit_results r JOIN audit_sessions s ON s.id = r.session_id
+        WHERE r.status = :fail_status{condition}
+    """), {"fail_status": CheckStatus.FAIL.name, **params}).mappings().first()
 
     total_failed = int(row["total_failed"] or 0)
     fixed_total = int(row["fixed_total"] or 0)
@@ -277,11 +287,12 @@ def remediation_progress(
 @router.get("/critical-findings")
 def critical_findings(
     limit: int = Query(10, ge=1, le=100),
-    _current_user: User = Depends(require_permission("AUDITING", "read")),
+    current_user: User = Depends(require_permission("AUDITING", "read")),
     db: Session = Depends(get_db),
 ):
     """Unresolved high/critical findings, worst first."""
-    rows = _rows(db, """
+    condition, params = sql_condition("s.asset_id", ids_for(db, current_user))
+    rows = _rows(db, f"""
         SELECT
             r.id,
             r.check_number,
@@ -298,12 +309,12 @@ def critical_findings(
           AND NOT EXISTS (
               SELECT 1 FROM hardening_actions h
               WHERE h.audit_result_id = r.id AND h.status = 'success'
-          )
+          ){condition}
         ORDER BY
             CASE LOWER(r.severity) WHEN 'critical' THEN 0 ELSE 1 END,
             r.checked_at DESC NULLS LAST
         LIMIT :limit
-    """, {"limit": limit, "fail_status": CheckStatus.FAIL.name})
+    """, {"limit": limit, "fail_status": CheckStatus.FAIL.name, **params})
     return {
         "items": [
             {
@@ -330,6 +341,13 @@ def recent_sessions(
     session listing, see owner_scope); the aggregate figures of this dashboard stay organisation-wide.
     """
     owner = owner_scope(current_user)
+    condition, params = sql_condition("s.asset_id", ids_for(db, current_user))
+    clauses = []
+    if owner is not None:
+        clauses.append("s.user_id = :owner")
+    if condition:
+        clauses.append(condition.removeprefix(" AND "))
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = _rows(db, f"""
         SELECT
             s.id, s.job_name, s.status, s.device_type, s.target_ip,
@@ -338,10 +356,10 @@ def recent_sessions(
             a.asset_name
         FROM audit_sessions s
         LEFT JOIN asset_inventory a ON a.id = s.asset_id
-        {"WHERE s.user_id = :owner" if owner is not None else ""}
+        {where}
         ORDER BY s.started_at DESC
         LIMIT :limit
-    """, {"limit": limit, "owner": owner})
+    """, {"limit": limit, "owner": owner, **params})
     return {
         "items": [
             {

@@ -24,6 +24,7 @@ from app.models.audit import CheckStatus
 from app.models.asset import Asset
 from app.models.hardening import HardeningAction
 from app.models.risk import AssetRiskScore
+from app.modules.dashboard.scoping import filtered, ids_for, sql_condition
 
 logger = logging.getLogger(__name__)
 
@@ -64,11 +65,12 @@ def _pct(part: int, whole: int) -> float:
 
 @router.get("/overview")
 def hardening_overview(
-    _current_user: User = Depends(require_permission("HARDENING", "read")),
+    current_user: User = Depends(require_permission("HARDENING", "read")),
     db: Session = Depends(get_db),
 ):
     """The six headline counters plus the automation success split."""
-    row = db.execute(text("""
+    condition, params = sql_condition("asset_id", ids_for(db, current_user))
+    row = db.execute(text(f"""
         SELECT
             COUNT(*)                                                   AS total_actions,
             COUNT(*) FILTER (WHERE status = 'success')                 AS successful,
@@ -77,7 +79,8 @@ def hardening_overview(
             COUNT(DISTINCT asset_id)                                   AS assets_touched,
             COUNT(DISTINCT check_number)                               AS distinct_controls
         FROM hardening_actions
-    """)).mappings().first()
+        WHERE TRUE{condition}
+    """), params).mappings().first()
 
     total = int(row["total_actions"] or 0)
     successful = int(row["successful"] or 0)
@@ -85,13 +88,15 @@ def hardening_overview(
     hardened_assets = int(row["assets_touched"] or 0)
 
     # Assets that exist but have never had a hardening action applied.
-    non_hardened = db.execute(text("""
+    ids = ids_for(db, current_user)
+    asset_condition, asset_params = sql_condition("a.id", ids)
+    non_hardened = db.execute(text(f"""
         SELECT COUNT(*) AS c
         FROM asset_inventory a
         WHERE NOT EXISTS (
             SELECT 1 FROM hardening_actions h WHERE h.asset_id = a.id
-        )
-    """)).scalar() or 0
+        ){asset_condition}
+    """), asset_params).scalar() or 0
 
     return {
         # "Hardening Score" in the design: share of applied actions that succeeded.
@@ -114,20 +119,21 @@ def hardening_overview(
 @router.get("/progress")
 def hardening_progress(
     months: int = Query(12, ge=1, le=36),
-    _current_user: User = Depends(require_permission("HARDENING", "read")),
+    current_user: User = Depends(require_permission("HARDENING", "read")),
     db: Session = Depends(get_db),
 ):
     """Monthly success rate over the last N months."""
-    rows = _rows(db, """
+    condition, params = sql_condition("asset_id", ids_for(db, current_user))
+    rows = _rows(db, f"""
         SELECT
             TO_CHAR(DATE_TRUNC('month', created_at), 'YYYY-MM') AS period,
             COUNT(*)                                   AS total,
             COUNT(*) FILTER (WHERE status = 'success') AS successful
         FROM hardening_actions
-        WHERE created_at >= NOW() - make_interval(months => :months)
+        WHERE created_at >= NOW() - make_interval(months => :months){condition}
         GROUP BY DATE_TRUNC('month', created_at)
         ORDER BY DATE_TRUNC('month', created_at) ASC
-    """, {"months": months})
+    """, {"months": months, **params})
 
     points = [
         {
@@ -145,11 +151,12 @@ def hardening_progress(
 
 @router.get("/coverage-by-asset-type")
 def coverage_by_asset_type(
-    _current_user: User = Depends(require_permission("HARDENING", "read")),
+    current_user: User = Depends(require_permission("HARDENING", "read")),
     db: Session = Depends(get_db),
 ):
     """Per asset type: share of assets that have at least one successful action."""
-    rows = _rows(db, """
+    condition, params = sql_condition("a.id", ids_for(db, current_user))
+    rows = _rows(db, f"""
         SELECT
             COALESCE(t.type_name, 'Unknown') AS name,
             COUNT(DISTINCT a.id)             AS total_assets,
@@ -161,10 +168,11 @@ def coverage_by_asset_type(
             ) AS hardened_assets
         FROM asset_inventory a
         LEFT JOIN asset_types t ON t.id = a.asset_type_id
+        WHERE TRUE{condition}
         GROUP BY t.type_name
         HAVING COUNT(DISTINCT a.id) > 0
         ORDER BY COUNT(DISTINCT a.id) DESC
-    """)
+    """, params)
     return {
         "items": [
             {
@@ -180,20 +188,22 @@ def coverage_by_asset_type(
 
 @router.get("/by-vendor")
 def hardening_by_vendor(
-    _current_user: User = Depends(require_permission("HARDENING", "read")),
+    current_user: User = Depends(require_permission("HARDENING", "read")),
     db: Session = Depends(get_db),
 ):
     """Success rate of hardening actions grouped by the asset's manufacturer."""
-    rows = _rows(db, """
+    condition, params = sql_condition("h.asset_id", ids_for(db, current_user))
+    rows = _rows(db, f"""
         SELECT
             COALESCE(NULLIF(a.manufacturer, ''), 'Unknown') AS name,
             COUNT(*)                                        AS total,
             COUNT(*) FILTER (WHERE h.status = 'success')    AS successful
         FROM hardening_actions h
         JOIN asset_inventory a ON a.id = h.asset_id
+        WHERE TRUE{condition}
         GROUP BY COALESCE(NULLIF(a.manufacturer, ''), 'Unknown')
         ORDER BY COUNT(*) DESC
-    """)
+    """, params)
     return {
         "items": [
             {
@@ -209,7 +219,7 @@ def hardening_by_vendor(
 
 @router.get("/policy-compliance")
 def policy_compliance(
-    _current_user: User = Depends(require_permission("HARDENING", "read")),
+    current_user: User = Depends(require_permission("HARDENING", "read")),
     db: Session = Depends(get_db),
 ):
     """
@@ -218,16 +228,18 @@ def policy_compliance(
     hardening_actions has no level column of its own; the level lives on the
     audit_results row each action was created from, hence the join.
     """
-    rows = _rows(db, """
+    condition, params = sql_condition("h.asset_id", ids_for(db, current_user))
+    rows = _rows(db, f"""
         SELECT
             COALESCE(NULLIF(r.level, ''), 'Unspecified') AS level,
             COUNT(*)                                     AS total,
             COUNT(*) FILTER (WHERE h.status = 'success') AS successful
         FROM hardening_actions h
         JOIN audit_results r ON r.id = h.audit_result_id
+        WHERE TRUE{condition}
         GROUP BY COALESCE(NULLIF(r.level, ''), 'Unspecified')
         ORDER BY COALESCE(NULLIF(r.level, ''), 'Unspecified') ASC
-    """)
+    """, params)
     return {
         "items": [
             {
@@ -244,20 +256,22 @@ def policy_compliance(
 @router.get("/recent-activities")
 def recent_activities(
     limit: int = Query(10, ge=1, le=100),
-    _current_user: User = Depends(require_permission("HARDENING", "read")),
+    current_user: User = Depends(require_permission("HARDENING", "read")),
     db: Session = Depends(get_db),
 ):
     """Latest hardening actions, newest first."""
-    rows = _rows(db, """
+    condition, params = sql_condition("h.asset_id", ids_for(db, current_user))
+    rows = _rows(db, f"""
         SELECT
             h.id, h.check_number, h.check_title, h.status, h.action_type,
             h.created_at, h.completed_at,
             a.asset_name
         FROM hardening_actions h
         LEFT JOIN asset_inventory a ON a.id = h.asset_id
+        WHERE TRUE{condition}
         ORDER BY h.created_at DESC
         LIMIT :limit
-    """, {"limit": limit})
+    """, {"limit": limit, **params})
     return {
         "items": [
             {
@@ -278,7 +292,7 @@ def recent_activities(
 @router.get("/top-missing-controls")
 def top_missing_controls(
     limit: int = Query(10, ge=1, le=50),
-    _current_user: User = Depends(require_permission("HARDENING", "read")),
+    current_user: User = Depends(require_permission("HARDENING", "read")),
     db: Session = Depends(get_db),
 ):
     """
@@ -287,7 +301,8 @@ def top_missing_controls(
     """
     # audit_results.status is a SQLEnum, so the column stores the member *name*
     # ("FAIL"). Take it from the enum rather than hardcoding the string.
-    rows = _rows(db, """
+    condition, params = sql_condition("s.asset_id", ids_for(db, current_user))
+    rows = _rows(db, f"""
         SELECT
             r.check_number,
             MAX(r.check_title)              AS check_title,
@@ -295,7 +310,7 @@ def top_missing_controls(
             COUNT(DISTINCT s.asset_id)      AS affected_assets
         FROM audit_results r
         JOIN audit_sessions s ON s.id = r.session_id
-        WHERE r.status = :fail_status
+        WHERE r.status = :fail_status{condition}
           AND NOT EXISTS (
               SELECT 1 FROM hardening_actions h
               WHERE h.audit_result_id = r.id AND h.status = 'success'
@@ -303,7 +318,7 @@ def top_missing_controls(
         GROUP BY r.check_number
         ORDER BY COUNT(DISTINCT s.asset_id) DESC, r.check_number ASC
         LIMIT :limit
-    """, {"limit": limit, "fail_status": CheckStatus.FAIL.name})
+    """, {"limit": limit, "fail_status": CheckStatus.FAIL.name, **params})
     return {
         "items": [
             {
@@ -319,7 +334,7 @@ def top_missing_controls(
 
 @router.get("/impact")
 def hardening_impact(
-    _current_user: User = Depends(require_permission("HARDENING", "read")),
+    current_user: User = Depends(require_permission("HARDENING", "read")),
     db: Session = Depends(get_db),
 ):
     """
@@ -335,7 +350,8 @@ def hardening_impact(
     not of the whole estate. A finding nobody tried to fix would otherwise sit
     unchanged on both sides and flatten the comparison.
     """
-    row = db.execute(text("""
+    condition, params = sql_condition("h.asset_id", ids_for(db, current_user))
+    row = db.execute(text(f"""
         WITH targeted AS (
             -- One row per audit finding a hardening action was created for.
             SELECT
@@ -344,7 +360,7 @@ def hardening_impact(
                 BOOL_OR(h.status = 'success')   AS fixed
             FROM audit_results r
             JOIN hardening_actions h ON h.audit_result_id = r.id
-            WHERE r.status = :fail_status
+            WHERE r.status = :fail_status{condition}
             GROUP BY r.id, LOWER(COALESCE(r.severity, ''))
         )
         SELECT
@@ -353,7 +369,7 @@ def hardening_impact(
             COUNT(*) FILTER (WHERE severity = 'critical' AND NOT fixed)    AS after_critical,
             COUNT(*) FILTER (WHERE severity = 'high'     AND NOT fixed)    AS after_high
         FROM targeted
-    """), {"fail_status": CheckStatus.FAIL.name}).mappings().first()
+    """), {"fail_status": CheckStatus.FAIL.name, **params}).mappings().first()
 
     before_critical = int(row["before_critical"] or 0)
     before_high = int(row["before_high"] or 0)
@@ -389,7 +405,7 @@ def assets_requiring_hardening(
     risk_level: str = Query(None),
     sort_by: str = Query("final_risk_score"),
     sort_order: str = Query("desc"),
-    _current_user: User = Depends(require_permission("HARDENING", "read")),
+    current_user: User = Depends(require_permission("HARDENING", "read")),
     db: Session = Depends(get_db),
 ):
     """Paginated list of assets that still have active audit findings, ranked
@@ -411,12 +427,12 @@ def assets_requiring_hardening(
         .subquery()
     )
 
-    query = (
+    query = filtered(
         db.query(AssetRiskScore, Asset, last_hardening.c.last_date)
         .join(Asset, Asset.id == AssetRiskScore.asset_id)
         .outerjoin(last_hardening, last_hardening.c.asset_id == AssetRiskScore.asset_id)
-        .filter(AssetRiskScore.active_audit_findings_count > 0)
-    )
+        .filter(AssetRiskScore.active_audit_findings_count > 0),
+        AssetRiskScore.asset_id, ids_for(db, current_user))
     if risk_level:
         query = query.filter(AssetRiskScore.risk_level == risk_level)
 
