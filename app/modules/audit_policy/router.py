@@ -20,6 +20,7 @@ from app.models.audit import AuditResult, AuditSession, CheckStatus, DeviceType
 from app.models.audit_policy import (DECISIONS, STATUS_APPROVED, STATUS_PENDING, STATUS_REJECTED, STATUS_REVOKED,
                                      AuditPolicyRule)
 from app.modules.audit_policy import catalog, service
+from app.modules.asset_scope.enforcement import scoped_asset_ids
 
 router = APIRouter(prefix="/api/audit-policy", tags=["Audit policy"])
 
@@ -105,9 +106,11 @@ def _can_end(user: User, rule: AuditPolicyRule) -> bool:
     return rule.status == STATUS_APPROVED and _role(user) in (UserRole.ADMIN.value, UserRole.MANAGER.value)
 
 
-def _latest_session_ids(db: Session) -> List[int]:
-    rows = (db.query(AuditSession.asset_id, func.max(AuditSession.id))
-            .filter(AuditSession.status == "completed", AuditSession.asset_id.isnot(None))
+def _latest_session_ids(db: Session, asset_ids=None) -> List[int]:
+    q = db.query(AuditSession.asset_id, func.max(AuditSession.id))
+    if asset_ids is not None:
+        q = q.filter(AuditSession.asset_id.in_(asset_ids))
+    rows = (q.filter(AuditSession.status == "completed", AuditSession.asset_id.isnot(None))
             .group_by(AuditSession.asset_id, AuditSession.device_type).all())
     return [sid for _, sid in rows]
 
@@ -127,13 +130,14 @@ def _out(db: Session, r: AuditPolicyRule, user: User, users: Dict[int, str], gro
     )
 
 
-def _covered_counts(db: Session, rules: List[AuditPolicyRule]) -> Dict[int, int]:
-    """Results in each asset's latest audit that each rule in force covers."""
+def _covered_counts(db: Session, rules: List[AuditPolicyRule], asset_ids=None) -> Dict[int, int]:
+    """Results in each asset's latest audit that each rule in force covers (a limited
+    operator: only their own assets)."""
     live = [r for r in rules if r.status == STATUS_APPROVED]
     if not live:
         return {}
     policy = service.load(db)
-    ids = _latest_session_ids(db)
+    ids = _latest_session_ids(db, asset_ids)
     out: Dict[int, int] = {}
     if not ids:
         return out
@@ -172,7 +176,7 @@ def list_rules(status: str = Query("all", pattern="^(all|in_force|pending|ended)
     users = {u.id: u.username for u in db.query(User).filter(User.id.in_(ids))} if ids else {}
     gids = {r.group_id for r in rules if r.group_id}
     groups = {g.id: g.name for g in db.query(AssetGroup).filter(AssetGroup.id.in_(gids))} if gids else {}
-    counts = _covered_counts(db, rules)
+    counts = _covered_counts(db, rules, scoped_asset_ids(db, current_user))
     return [_out(db, r, current_user, users, groups, counts) for r in rules]
 
 
@@ -201,8 +205,9 @@ def list_checks(benchmark: str = Query(..., max_length=40), q: Optional[str] = Q
     if q:
         needle = q.strip().lower()
         rows = [c for c in rows if needle in c["check_number"].lower() or needle in (c["title"] or "").lower()]
-    latest = [i for (i,) in db.query(AuditSession.id).filter(AuditSession.id.in_(_latest_session_ids(db)),
-                                                               AuditSession.device_type == dt)]
+    latest = [i for (i,) in db.query(AuditSession.id).filter(
+        AuditSession.id.in_(_latest_session_ids(db, scoped_asset_ids(db, current_user))),
+        AuditSession.device_type == dt)]
     failed = dict(db.query(AuditResult.check_number, func.count()).filter(
         AuditResult.session_id.in_(latest), AuditResult.status == CheckStatus.FAIL).group_by(AuditResult.check_number)) \
         if latest else {}
@@ -221,7 +226,7 @@ def list_benchmarks(current_user: User = Depends(require_permission("auditing", 
     """Every benchmark (the 17 families), with how many checks its catalog has and, for those audits have
     run, each one's latest audits: how many, the average score under the policy and without it, and how
     many results the policy covers."""
-    ids = _latest_session_ids(db)
+    ids = _latest_session_ids(db, scoped_asset_ids(db, current_user))
     out = []
     if ids:
         rows = (db.query(AuditSession.device_type, func.count(), func.avg(AuditSession.compliance_pct),
@@ -359,4 +364,4 @@ def list_rules_one(db: Session, rule: AuditPolicyRule, user: User) -> RuleOut:
     if rule.group_id:
         g = db.get(AssetGroup, rule.group_id)
         groups = {g.id: g.name} if g else {}
-    return _out(db, rule, user, users, groups, _covered_counts(db, [rule]))
+    return _out(db, rule, user, users, groups, _covered_counts(db, [rule], scoped_asset_ids(db, user)))

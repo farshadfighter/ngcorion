@@ -23,6 +23,7 @@ from app.modules.scheduling.schemas import (
     ScheduledJobSummary,
     ScheduledJobRunSummary,
 )
+from app.modules.asset_scope.enforcement import require_asset_in_scope, scoped_asset_ids
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,22 @@ def _check_group_job(db: Session, current_user: User, technology: Optional[str],
                                 detail="The credential profile is of a different kind than the technology needs")
 
 
+def _visible(db: Session, job, user: User):
+    """404 when a limited operator asks about a job outside their assets.
+
+    A job that names no asset (discovery, a group run) belongs to whoever made it: a
+    limited operator keeps their own, and does not see the rest of the estate's.
+    """
+    ids = scoped_asset_ids(db, user)
+    if ids is None:
+        return job
+    if job.asset_id is not None and job.asset_id in set(ids):
+        return job
+    if job.asset_id is None and job.created_by == user.id:
+        return job
+    raise HTTPException(status_code=404, detail="Scheduled job not found")
+
+
 @router.post("/jobs", response_model=ScheduledJobSummary)
 def create_job(
     data: ScheduledJobCreate,
@@ -89,6 +106,7 @@ def create_job(
         asset = db.query(Asset).filter(Asset.id == data.asset_id).first()
         if not asset:
             raise HTTPException(status_code=404, detail="Asset not found")
+        require_asset_in_scope(db, current_user, asset.id)
     try:
         job = SchedulingService.create_job(db, data, current_user.id)
     except ValueError as exc:
@@ -120,6 +138,12 @@ def list_jobs(
         jobs += SchedulingService.list_jobs(db, job_type=JOB_TYPE_BACKUP)
     except HTTPException:
         pass
+    ids = scoped_asset_ids(db, current_user)
+    if ids is not None:
+        allowed = set(ids)
+        jobs = [j for j in jobs
+                if (j.asset_id is not None and j.asset_id in allowed)
+                or (j.asset_id is None and j.created_by == current_user.id)]
     jobs.sort(key=lambda j: j.next_run_at)
     return [_to_summary(job) for job in jobs]
 
@@ -134,6 +158,7 @@ def get_job(
     job = SchedulingService.get_job(db, job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Scheduled job not found")
+    _visible(db, job, current_user)
     _require_job_type_permission(job.job_type, "read", current_user, db)
     return _to_summary(job)
 
@@ -149,6 +174,7 @@ def update_job(
     job = SchedulingService.get_job(db, job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Scheduled job not found")
+    _visible(db, job, current_user)
     _require_job_type_permission(job.job_type, "write", current_user, db)
     if job.group_id and data.credential_profile_id is not None:
         _check_group_job(db, current_user, job.technology, None, data.credential_profile_id,
@@ -170,6 +196,7 @@ def delete_job(
     job = SchedulingService.get_job(db, job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Scheduled job not found")
+    _visible(db, job, current_user)
     _require_job_type_permission(job.job_type, "delete", current_user, db)
     SchedulingService.delete_job(db, job)
     return {"detail": "Scheduled job deleted"}
@@ -185,6 +212,7 @@ def run_job_now(
     job = SchedulingService.get_job(db, job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Scheduled job not found")
+    _visible(db, job, current_user)
     _require_job_type_permission(job.job_type, "write", current_user, db)
     run = SchedulingService.run_job_now(db, job)
     return run
@@ -200,5 +228,6 @@ def list_runs(
     job = SchedulingService.get_job(db, job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Scheduled job not found")
+    _visible(db, job, current_user)
     _require_job_type_permission(job.job_type, "read", current_user, db)
     return SchedulingService.list_runs(db, job_id)
