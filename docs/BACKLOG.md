@@ -51,7 +51,7 @@ incomplete. The gaps below were measured from the code on 2.8.0, not estimated.
 | C6 | Debian, SUSE, AlmaLinux, Kylin and UOS fall back to the generic Linux rules | done — `detect_distro` resolves Debian, AlmaLinux, SUSE/openSUSE, Kylin and UOS to their own profile and the hardening service maps them; an unknown family still reports the shared rules and names the profile |
 | C7 | Docker, nginx, IIS, ESXi, MySQL, MongoDB and Kubernetes carried no benchmark version number | done (each spec names its edition; Sophos and DNS/DHCP follow vendor guidance, not a numbered CIS benchmark) |
 | C8 | Platforms with no audit at all: Oracle Database, PostgreSQL, Redis, MariaDB, NX-OS, IOS-XR, Juniper, Palo Alto, F5, Check Point, Huawei, H3C, MikroTik, vCenter, Exchange Server, Windows Server 2012/2012 R2 | in progress — PostgreSQL, Redis, MariaDB, Oracle Database, Windows Server 2012/2012 R2, Cisco NX-OS and IOS XR, Juniper Junos, Palo Alto PAN-OS, F5 BIG-IP, Check Point Gaia, Huawei VRP, H3C Comware and MikroTik RouterOS done; remaining: vCenter |
-| C9 | Organisations cannot add their own benchmark (national requirements) | open |
+| C9 | Organisations cannot add their own benchmark (national requirements) | done — `custom_benchmarks` + `custom_benchmark_checks`, regex-over-section checks scored next to the standard ones, CRUD API and page; audit-only (no automatic fix) |
 
 Bugs reported from testing on the customer test server go before everything else here.
 

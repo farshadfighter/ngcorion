@@ -377,6 +377,7 @@ from app.models.syslog import ConfigChangeEvent, SyslogMessage, SyslogSource, Sy
 
 # Organisation policy on the audit benchmarks (see app/models/audit_policy.py)
 from app.models.audit_policy import AuditPolicyRule  # noqa: E402,F401
+from app.models.custom_benchmark import CustomBenchmark, CustomBenchmarkCheck  # noqa: E402,F401
 
 # Compliance with standards (see app/models/compliance.py)
 from app.models.compliance import (ComplianceAssessment, ComplianceCheckDomains,  # noqa: E402,F401

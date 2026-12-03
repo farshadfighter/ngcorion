@@ -141,6 +141,7 @@ export const DashboardLayout = () => {
         "remediation":         t("Remediation"),
         "remediation-acceptances": t("Accepted Risks"),
         "benchmark-policy":     t("Benchmark policy"),
+        "custom-benchmarks":    t("Organisation benchmarks"),
         "compliance":           t("Compliance with standards"),
         "reports":             t("Build a report"),
         "reports-archive":     t("Report archive"),

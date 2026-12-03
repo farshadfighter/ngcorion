@@ -116,6 +116,7 @@ from app.modules.agent.router import router as agent_router
 from app.modules.ipam.router import router as ipam_router
 from app.modules.hardening_runs.router import router as hardening_runs_router
 from app.modules.audit_policy.router import router as audit_policy_router
+from app.modules.custom_benchmarks.router import router as custom_benchmarks_router
 from app.modules.compliance.router import router as compliance_router
 from app.modules.eol.router import router as eol_router
 from app.modules.tls.router import router as tls_router
@@ -611,6 +612,7 @@ app.include_router(ipam_router)
 app.include_router(hardening_runs_router)
 app.include_router(topology_discovery_router)
 app.include_router(audit_policy_router)
+app.include_router(custom_benchmarks_router)
 app.include_router(compliance_router)
 app.include_router(eol_router)
 app.include_router(tls_router)

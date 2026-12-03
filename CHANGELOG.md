@@ -4,6 +4,15 @@
 
 ### New
 
+- **An organisation can add its own benchmark.** A national or sector requirement is
+  written as a benchmark for one device family: each check is one regular expression
+  over one collected section, and its compliant state is the pattern being present or
+  absent. The checks become ordinary rules, so they are scored, filtered by level and
+  reported next to the standard ones; a section that was not collected is reported as
+  not evaluated, never as compliant. The form rejects a bad regex, an unknown section
+  token, severity or level at save time. New page under Remediation → Organisation
+  benchmarks (`/api/custom-benchmarks`); every change is written to the audit trail.
+  Custom checks are audit-only: they have no automatic fix.
 - **Microsoft Exchange Server is audited.** A new `exchange` family over WinRM runs the
   Exchange management cmdlets on the server and reads its own sections: the release,
   SCHANNEL TLS 1.0/1.1/1.2, receive and send connectors (TLS required, anonymous relay),

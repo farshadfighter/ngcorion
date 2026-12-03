@@ -87,6 +87,14 @@ class BenchmarkAuditService:
 
             dump = spec.redact(raw_dump)
             rules = filter_by_profile(spec.rules_for(dump), profile)
+            # The organisation's own benchmark is scored next to the standard one; a
+            # broken row must not stop the audit.
+            try:
+                from app.modules.custom_benchmarks.service import rules_for_device_type
+                custom = rules_for_device_type(db, spec.device_type.value)
+                rules = rules + filter_by_profile(custom, profile)
+            except Exception:  # noqa: BLE001
+                logger.warning("[%s] custom benchmark rules could not be loaded", spec.key, exc_info=True)
             if spec.describe:
                 try:
                     logger.info("%s audit of asset %s: %s, %d rules", spec.label, asset_id,
