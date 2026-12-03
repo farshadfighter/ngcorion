@@ -32,10 +32,11 @@ def specs() -> List[ModuleSpec]:
     from app.modules.huawei.spec import SPEC as huawei
     from app.modules.h3c.spec import SPEC as h3c
     from app.modules.mikrotik.spec import SPEC as mikrotik
+    from app.modules.exchange.spec import SPEC as exchange
     from app.modules.sophos.spec import SPEC as sophos
     return [active_directory, dns_server, dhcp_server, iis, docker, kubernetes, mysql, mariadb, postgresql,
             redis, oracle, nxos, iosxr, junos, panos, bigip, gaia, huawei, h3c, mikrotik,
-            esxi, nginx, sophos]
+            exchange, esxi, nginx, sophos]
 
 
 def spec_map() -> Dict[str, ModuleSpec]:

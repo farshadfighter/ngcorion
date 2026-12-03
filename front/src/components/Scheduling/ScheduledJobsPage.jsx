@@ -92,6 +92,7 @@ const TECH_FIELDS = {
     dns_server: WINRM_FIELDS,
     dhcp_server: WINRM_FIELDS,
     iis: WINRM_FIELDS,
+    exchange: WINRM_FIELDS,
     docker: SSH_SUDO_FIELDS,
     kubernetes: SSH_SUDO_FIELDS,
     nginx: SSH_SUDO_FIELDS,
@@ -157,7 +158,7 @@ const TECH_FIELDS = {
     ],
 };
 
-const TECH_LABELS = { active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", docker: "Docker", kubernetes: "Kubernetes", nxos: "Cisco NX-OS", iosxr: "Cisco IOS XR", junos: "Juniper Junos", panos: "Palo Alto PAN-OS", bigip: "F5 BIG-IP", gaia: "Check Point Gaia", huawei: "Huawei VRP", h3c: "H3C Comware", mikrotik: "MikroTik RouterOS", mysql: "MySQL 8", mariadb: "MariaDB", oracle: "Oracle Database", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
+const TECH_LABELS = { active_directory: "Active Directory", dns_server: "Windows DNS Server", dhcp_server: "Windows DHCP Server", iis: "IIS 10", exchange: "Microsoft Exchange Server", docker: "Docker", kubernetes: "Kubernetes", nxos: "Cisco NX-OS", iosxr: "Cisco IOS XR", junos: "Juniper Junos", panos: "Palo Alto PAN-OS", bigip: "F5 BIG-IP", gaia: "Check Point Gaia", huawei: "Huawei VRP", h3c: "H3C Comware", mikrotik: "MikroTik RouterOS", mysql: "MySQL 8", mariadb: "MariaDB", oracle: "Oracle Database", postgresql: "PostgreSQL", redis: "Redis", esxi: "VMware ESXi", nginx: "NGINX", sophos: "Sophos Firewall" };
 
 const RECURRENCE_LABELS = { once: tr("Once"), hourly: tr("Hourly"), daily: tr("Daily"), weekly: tr("Weekly") };
 

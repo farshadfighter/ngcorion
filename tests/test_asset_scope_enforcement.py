@@ -134,6 +134,7 @@ COVERED = {
     ('/api/audit/cisco/asset/{asset_id}/history', 'GET'): 'session owner filter (assert_session_access)',
     ('/api/audit/dhcp_server/asset/{asset_id}/history', 'GET'): 'session owner filter (assert_session_access)',
     ('/api/audit/dns_server/asset/{asset_id}/history', 'GET'): 'session owner filter (assert_session_access)',
+    ('/api/audit/exchange/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
     ('/api/audit/docker/asset/{asset_id}/history', 'GET'): 'session owner filter (assert_session_access)',
     ('/api/audit/esxi/asset/{asset_id}/history', 'GET'): 'session owner filter (assert_session_access)',
     ('/api/audit/iis/asset/{asset_id}/history', 'GET'): 'session owner filter (assert_session_access)',

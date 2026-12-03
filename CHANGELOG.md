@@ -4,6 +4,13 @@
 
 ### New
 
+- **Microsoft Exchange Server is audited.** A new `exchange` family over WinRM runs the
+  Exchange management cmdlets on the server and reads its own sections: the release,
+  SCHANNEL TLS 1.0/1.1/1.2, receive and send connectors (TLS required, anonymous relay),
+  the OWA/ECP/ActiveSync virtual directories (authentication methods, HTTPS URLs), the
+  malware transport agent, administrator audit logging, Organization Management
+  membership and SMB signing. No mailbox content, connector credential or certificate is
+  read. Remediation is manual with the exact Exchange shell command.
 - **Juniper Junos, Palo Alto PAN-OS, F5 BIG-IP, Check Point Gaia, Huawei VRP, H3C
   Comware and MikroTik RouterOS are audited.** Each runs over SSH through the shared
   network-CLI connector (host key pinned first, a CLI error recorded as a failed
