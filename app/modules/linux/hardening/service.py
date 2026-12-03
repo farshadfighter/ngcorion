@@ -53,6 +53,10 @@ _SUB_DEVICE_TO_DISTRO_ID = {
     "linux-rocky-8":   "rocky",
     "linux-rocky-9":   "rocky",
     "linux-rocky-10":  "rocky",
+    "linux-almalinux-8": "almalinux",
+    "linux-almalinux-9": "almalinux",
+    "linux-debian-11": "debian",
+    "linux-debian-12": "debian",
 }
 
 

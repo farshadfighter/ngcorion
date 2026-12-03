@@ -483,7 +483,26 @@ def parse_os_release(output: str) -> Dict[str, str]:
             distro_info["profile"] = f"rhel_{distro_info['version']}"
     elif distro_id == "centos":
         distro_info["profile"] = f"centos_{distro_info['version']}"
+    elif distro_id == "debian":
+        # The shared Linux rules mark their Debian-compatible checks with
+        # distros=["ubuntu", "debian"], so the family has to reach them.
+        distro_info["profile"] = f"debian_{distro_info['version']}"
+    elif distro_id in ("almalinux", "alma"):
+        distro_info["id"] = "almalinux"
+        distro_info["profile"] = f"almalinux_{distro_info['version']}"
+    elif distro_id in ("sles", "suse", "opensuse-leap", "opensuse-tumbleweed", "opensuse"):
+        distro_info["id"] = "suse"
+        distro_info["profile"] = f"suse_{distro_info['version']}"
+    elif distro_id in ("kylin", "neokylin", "kylinsec"):
+        distro_info["id"] = "kylin"
+        distro_info["profile"] = f"kylin_{distro_info['version']}"
+    elif distro_id in ("uos", "deepin"):
+        distro_info["id"] = "uos"
+        distro_info["profile"] = f"uos_{distro_info['version']}"
     else:
+        # A distribution with no specific rules: the shared Linux checks still run
+        # (every rule whose distros include "all"), and the session names the profile
+        # it used instead of pretending to be a benchmark it was not.
         distro_info["profile"] = "linux_generic"
 
     return distro_info

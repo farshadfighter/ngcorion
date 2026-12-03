@@ -78,14 +78,17 @@ TARGETS: Tuple[Target, ...] = (
            versions=_versions(None, ("windows-2016", "2016"), ("windows-2019", "2019"),
                               ("windows-2022", "2022"), ("windows-2025", "2025")),
            keywords=("microsoft", "os")),
-    Target("linux", "Linux", "Ubuntu · Red Hat · Rocky", "servers", "linux", "linux", "LX", "SSH",
+    Target("linux", "Linux", "Ubuntu · Red Hat · Rocky · Debian · AlmaLinux", "servers", "linux", "linux",
+           "LX", "SSH",
            versions=(
                _versions("Ubuntu", ("linux-ubuntu-24", "24.04 LTS"), ("linux-ubuntu-22", "22.04 LTS"),
                          ("linux-ubuntu-20", "20.04 LTS"))
                + _versions("Red Hat", ("linux-redhat-10", "10"), ("linux-redhat-9", "9"), ("linux-redhat-8", "8"))
                + _versions("Rocky Linux", ("linux-rocky-10", "10"), ("linux-rocky-9", "9"), ("linux-rocky-8", "8"))
+               + _versions("AlmaLinux", ("linux-almalinux-9", "9"), ("linux-almalinux-8", "8"))
+               + _versions("Debian", ("linux-debian-12", "12"), ("linux-debian-11", "11"))
            ),
-           keywords=("ubuntu", "red hat", "rhel", "rocky", "os")),
+           keywords=("ubuntu", "red hat", "rhel", "rocky", "alma", "debian", "os")),
     Target("mssql", "SQL Server", "Microsoft database", "databases", "mssql", "database", "MS", "SQL Server login",
            versions=_versions(None, ("mssql-2016", "2016"), ("mssql-2019", "2019"), ("mssql-2022", "2022")),
            keywords=("mssql", "microsoft", "sql")),

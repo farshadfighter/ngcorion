@@ -74,11 +74,9 @@ def _benchmark_label(profile: str) -> str:
     """
     if profile in _LINUX_BENCHMARKS:
         return _LINUX_BENCHMARKS[profile]
-    family = (profile or "").split("_")[0]
-    for key, name in _LINUX_BENCHMARKS.items():
-        if key.split("_")[0] == family:
-            return name
-    return f"CIS Linux Benchmark (generic rules; distribution profile {profile or 'unknown'})"
+    # Debian, SUSE, Kylin, UOS and anything else run the shared Linux checks; the label
+    # says so rather than naming a benchmark the rules were not written against.
+    return f"CIS Linux Benchmark (shared rules; distribution profile {profile or 'unknown'})"
 
 
 class LinuxAuditService:

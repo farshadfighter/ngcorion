@@ -34,7 +34,8 @@ const getErrorMessage = (error, fallback) => {
  * UI Device Types (19 total) → API paths (7 total):
  *   linux   → linux-ubuntu-24, linux-ubuntu-22, linux-ubuntu-20,
  *              linux-redhat-10, linux-redhat-9, linux-redhat-8,
- *              linux-rocky-10, linux-rocky-9, linux-rocky-8
+ *              linux-rocky-10, linux-rocky-9, linux-rocky-8,
+ *              linux-almalinux-9, linux-almalinux-8, linux-debian-12, linux-debian-11
  *   cisco   → cisco
  *   fortinet→ fortinet
  *   apache  → apache
@@ -53,6 +54,10 @@ const DEVICE_API_PATH_MAP = {
     "linux-rocky-10":  "linux",
     "linux-rocky-9":   "linux",
     "linux-rocky-8":   "linux",
+    "linux-almalinux-9": "linux",
+    "linux-almalinux-8": "linux",
+    "linux-debian-12": "linux",
+    "linux-debian-11": "linux",
 
     // Cisco family
     "cisco": "cisco",
