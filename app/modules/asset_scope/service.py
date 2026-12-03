@@ -198,10 +198,11 @@ def preview(db: Session, user_id: int, extra: Optional[List[Dict]] = None) -> Di
             ids.update(resolved)
             by_grant.append({"grant_id": None, "kind": item["kind"],
                              "assets": len(resolved), "sample": sorted(resolved)[:10]})
-    names = dict(db.query(Asset.id, Asset.asset_name).filter(Asset.id.in_(list(ids)[:500])).all()) \
-        if ids else {}
+    sample_ids = sorted(ids)[:25]
+    names = dict(db.query(Asset.id, Asset.asset_name).filter(Asset.id.in_(sample_ids)).all()) \
+        if sample_ids else {}
     return {"assets": len(ids), "by_grant": by_grant,
-            "sample": [{"id": i, "name": names.get(i)} for i in sorted(ids)[:25]]}
+            "sample": [{"id": i, "name": names.get(i)} for i in sample_ids]}
 
 
 # ── materialisation ─────────────────────────────────────────────────────────
