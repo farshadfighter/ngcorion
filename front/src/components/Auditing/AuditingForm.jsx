@@ -21,6 +21,7 @@ import {
     needsSudo,
 } from "../Hardening/hardeningCredentials";
 import { t } from "../../i18n";
+import ProfilePicker from "../Hardening/ProfilePicker";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 // Device-type predicates are imported from Hardening/hardeningCredentials.js —
@@ -60,6 +61,7 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
         winrm_port:       DEFAULT_WINRM_PORT,
         transport:        "ntlm",
     });
+    const [credentialProfileId, setCredentialProfileId] = useState(null);
 
     const [errors, setErrors] = useState({});
     const [showBenchmark, setShowBenchmark] = useState(false);
@@ -191,7 +193,7 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
 
         try {
             const result = await dispatch(
-                executeAudit({ deviceType: dt, formData: credentials })
+                executeAudit({ deviceType: dt, formData: credentials, credentialProfileId })
             ).unwrap();
             onSubmit(result, formData.job_name);
         } catch (err) {
@@ -248,6 +250,11 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
                         />
                         {errors.job_name && <span className="error-message">{errors.job_name}</span>}
                     </div>
+
+                    {/* A stored profile wins over typed credentials; a limited operator
+                        must use one, since they never hold the device password. */}
+                    <ProfilePicker technology={dt} value={credentialProfileId}
+                                   onChange={setCredentialProfileId} />
 
                     {/* ══════════════════════════════════════════════════════
                         SSH credentials

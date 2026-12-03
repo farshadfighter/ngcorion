@@ -143,6 +143,32 @@ def rebuild(user_id: int, _admin: User = Depends(require_admin), db: Session = D
     return {"assets": S.rebuild(db, user_id)}
 
 
+class ProfileGrantIn(BaseModel):
+    profile_ids: List[int] = Field(default_factory=list, max_length=200)
+
+
+@router.get("/users/{user_id}/credential-profiles")
+def get_profile_grants(user_id: int, _admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """The credential profiles this user may sign in with (none granted: no limit)."""
+    from app.modules.asset_groups.grants import _granted_ids
+    _user_or_404(db, user_id)
+    return {"profile_ids": _granted_ids(db, user_id)}
+
+
+@router.put("/users/{user_id}/credential-profiles")
+def set_profile_grants(user_id: int, body: ProfileGrantIn, admin: User = Depends(require_admin),
+                       db: Session = Depends(get_db)):
+    """Replace the set of profiles the user may use. An empty list lifts the limit."""
+    from app.modules.asset_groups.grants import _granted_ids, grant, revoke
+    _user_or_404(db, user_id)
+    wanted = set(body.profile_ids)
+    have = set(_granted_ids(db, user_id))
+    for pid in have - wanted:
+        revoke(db, user_id, pid)
+    grant(db, user_id, wanted - have, granted_by=admin.id)
+    return {"profile_ids": sorted(wanted)}
+
+
 @router.get("/me")
 def my_scope(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """The signed-in user's own mode and reach - what the "limited access" banner shows."""

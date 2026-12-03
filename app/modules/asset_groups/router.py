@@ -447,8 +447,15 @@ def _get_profile(db: Session, profile_id: int) -> CredentialProfile:
 @profiles_router.get("")
 def list_profiles(current_user: User = Depends(require_permission("CREDENTIAL_PROFILES", "read")),
                   db: Session = Depends(get_db)):
-    """Profiles without their secrets: name, kind, user name, which secrets are set, age."""
-    return [P.public(p) for p in db.query(CredentialProfile).order_by(CredentialProfile.name)]
+    """Profiles without their secrets: name, kind, user name, which secrets are set, age.
+
+    A limited operator sees only the profiles granted to them (app/modules/asset_groups/grants.py)."""
+    from app.modules.asset_groups.grants import visible_profile_ids
+    ids = visible_profile_ids(db, current_user)
+    q = db.query(CredentialProfile).order_by(CredentialProfile.name)
+    if ids is not None:
+        q = q.filter(CredentialProfile.id.in_(ids))
+    return [P.public(p) for p in q]
 
 
 @profiles_router.get("/technologies")

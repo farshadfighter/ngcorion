@@ -32,12 +32,13 @@ export const AUDIT_FAMILIES = ["cisco", "fortinet", "linux", "apache", "mongodb"
 
 export const executeAudit = createAsyncThunk(
     "audit/execute",
-    async ({ deviceType, formData }, { rejectWithValue }) => {
+    async ({ deviceType, formData, credentialProfileId = null }, { rejectWithValue }) => {
         try {
             const apiPath = getDeviceApiPath(deviceType);
             const endpoint = `/api/audit/${apiPath}/execute`;
 
             const payload = { asset_id: formData.asset_id, profile: "FULL" };
+            if (credentialProfileId != null) payload.credential_profile_id = credentialProfileId;
 
             if (formData.job_name)      payload.job_name      = formData.job_name;
             if (formData.ssh_username)  payload.ssh_username  = formData.ssh_username;

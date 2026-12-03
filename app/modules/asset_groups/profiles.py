@@ -206,6 +206,37 @@ def params_for(technology: str, profile: CredentialProfile, audit_profile: Optio
     return p
 
 
+def credentials_for(db: Session, technology: str, profile_id: Optional[int],
+                    user, typed: Optional[Dict] = None) -> Dict:
+    """The connection arguments for one audit or fix, from a credential profile when one is named.
+
+    A delegated operator must not need - or know - the device's password: with a profile they
+    name it and the server signs in with the stored secret. A limited operator may use no other
+    way (app/modules/asset_scope.enforcement.is_limited), and may only use profiles granted to
+    them when any grant exists. Anyone else keeps the old path of typing the credentials, and a
+    named profile wins over typed values.
+    """
+    from app.modules.asset_scope.enforcement import is_limited
+    from app.modules.asset_groups.grants import allowed_profile_ids
+
+    if profile_id is None:
+        if is_limited(user):
+            raise ProfileError("Choose a credential profile: a limited operator signs in with a "
+                               "profile, not with the device's own password")
+        return dict(typed or {})
+    if not allowed_profile_ids(db, user, profile_id):
+        raise ProfileError("This credential profile is not in your scope")
+    profile = db.get(CredentialProfile, profile_id)
+    if profile is None:
+        raise ProfileError("Credential profile not found")
+    mark_used(db, profile.id)
+    params = params_for(technology, profile)
+    # The form's profile option (L1/FULL) and job name are the caller's, not the profile's.
+    params.pop("profile", None)
+    params.pop("job_name", None)
+    return params
+
+
 def mark_used(db: Session, profile_id: int) -> None:
     db.query(CredentialProfile).filter(CredentialProfile.id == profile_id) \
         .update({"last_used_at": datetime.now(timezone.utc)}, synchronize_session=False)

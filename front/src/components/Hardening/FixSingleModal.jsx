@@ -15,6 +15,7 @@ import {
 } from '../../store/hardeningSlice';
 import api from '../../config/api.js';
 import CredentialsForm from './CredentialsForm';
+import ProfilePicker from './ProfilePicker';
 import RunOptions, { DEFAULT_REVERT_MINUTES } from './RunOptions';
 import { vdomBadgeLabel, scopeWrapper } from './vdomScope';
 import {
@@ -44,6 +45,7 @@ const FixSingleModal = ({ check, assetId, sessionId, deviceType, onClose, onSucc
     const [step, setStep] = useState(1); // 1: Preview, 2: Parameters, 3: Credentials, 4: Executing, 5: Results
     const [paramValues, setParamValues] = useState({});
     const [sshCredentials, setSshCredentials] = useState(defaultCredentialsState);
+    const [credentialProfileId, setCredentialProfileId] = useState(null);
     const [credErrors, setCredErrors] = useState({});
     const [vdomEnabled, setVdomEnabled] = useState(false);
     const [reason, setReason] = useState('');
@@ -183,6 +185,7 @@ const FixSingleModal = ({ check, assetId, sessionId, deviceType, onClose, onSucc
                 revertMinutes,
                 allowWithoutAutoRevert: noRollbackAck,
                 dryRun,
+                credentialProfileId,
             })).unwrap();
 
             // Reflect the fix in the results list right away (no reload / re-audit):
@@ -357,6 +360,8 @@ const FixSingleModal = ({ check, assetId, sessionId, deviceType, onClose, onSucc
                     <p>{t("Could not load the hardening action for this check. Go back and retry the preview before executing.")}</p>
                 </div>
             )}
+            <ProfilePicker technology={getDeviceApiPath(deviceType)} value={credentialProfileId}
+                           onChange={setCredentialProfileId} />
             <CredentialsForm
                 deviceType={deviceType}
                 value={sshCredentials}

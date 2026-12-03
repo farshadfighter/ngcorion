@@ -111,6 +111,8 @@ class HardenAllRequest(BaseModel):
         default_factory=dict,
         description="Values keyed by the plan's credential_fields[].name",
     )
+    credential_profile_id: Optional[int] = Field(
+        None, description="Sign in with this stored profile instead of typed credentials")
     parameters: Dict[str, str] = Field(
         default_factory=dict,
         description="Values keyed by the plan's parameters[].name",

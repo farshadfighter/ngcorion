@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.asset_entitlement import require_licensed_asset
 from app.modules.asset_scope.enforcement import require_asset_in_scope
+from app.modules.asset_groups.profiles import credentials_for
 from app.core.dependencies import assert_session_access, owner_scope, require_permission
 from app.core.hardening_param_security import ParameterSecurityError
 from app.models import Asset, AuditSession, User, log_action
@@ -79,9 +80,16 @@ def _model_name(spec: ModuleSpec, suffix: str) -> str:
     return "".join(p.capitalize() for p in spec.key.split("_")) + suffix
 
 
-def _credentials(body: BaseModel, spec: ModuleSpec) -> Dict[str, Any]:
+def _credentials(body: BaseModel, spec: ModuleSpec, db=None, user=None) -> Dict[str, Any]:
+    """The connection arguments: from a credential profile when the body names one, else as typed.
+
+    With db and user given, a limited operator must use a profile and never types the device's
+    password (app/modules/asset_groups/profiles.credentials_for)."""
     names = get_connector(spec.connector).request_fields.keys()
-    return {n: getattr(body, n) for n in names}
+    typed = {n: getattr(body, n) for n in names}
+    if db is None:
+        return typed
+    return credentials_for(db, spec.key, getattr(body, "credential_profile_id", None), user, typed)
 
 
 def build_audit_router(spec: ModuleSpec) -> APIRouter:
@@ -96,6 +104,8 @@ def build_audit_router(spec: ModuleSpec) -> APIRouter:
         asset_id=(int, Field(..., description=f"Asset ID of the {spec.label} target")),
         profile=(str, Field("FULL", pattern="^(L1|FULL)$")),
         job_name=(Optional[str], Field(None, max_length=200)),
+        credential_profile_id=(Optional[int], Field(
+            None, description="Sign in with this stored profile instead of typed credentials")),
         **copy.deepcopy(connector.request_fields),
     )
 
@@ -120,7 +130,8 @@ def build_audit_router(spec: ModuleSpec) -> APIRouter:
         where = f"Asset ID: {body.asset_id}, Name: {asset.asset_name if asset else None}, " \
                 f"IP: {asset.ip_address if asset else None}"
         try:
-            session = service.execute(db, body.asset_id, user_id, _credentials(body, spec),
+            session = service.execute(db, body.asset_id, user_id,
+                                      _credentials(body, spec, db, current_user),
                                       profile=body.profile, job_name=body.job_name)
         except ValueError as exc:
             _log(db, user_id, body.asset_id, "failed", f"{where}. Error: {exc}")
@@ -230,6 +241,8 @@ def build_hardening_router(spec: ModuleSpec) -> APIRouter:
                                              description="Minutes before the host undoes the change on its own")),
         allow_without_auto_revert=(bool, Field(False,
                                                description="Run even though the host cannot roll the change back")),
+        credential_profile_id=(Optional[int], Field(
+            None, description="Sign in with this stored profile instead of typed credentials")),
         **copy.deepcopy(connector.request_fields),
     )
 
@@ -301,7 +314,8 @@ def build_hardening_router(spec: ModuleSpec) -> APIRouter:
                                         asset_id=body.asset_id, user_id=user_id, check_ids=[body.check_id],
                                         success_count=success, failed_count=failed, error=error)
         try:
-            result = service.execute_single(db, body.asset_id, _credentials(body, spec), body.check_id,
+            result = service.execute_single(db, body.asset_id,
+                                            _credentials(body, spec, db, current_user), body.check_id,
                                             body.parameters, session_id=body.session_id, user_id=user_id,
                                             reason=body.reason, revert_minutes=body.revert_minutes,
                                             allow_without_auto_revert=body.allow_without_auto_revert)

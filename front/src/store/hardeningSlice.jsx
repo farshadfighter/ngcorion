@@ -421,7 +421,7 @@ export const previewHardenCheck = createAsyncThunk(
  */
 export const executeHardenCheck = createAsyncThunk(
     "hardening/executeCheck",
-    async ({ actionId, checkId, assetId, sessionId, deviceType, credentials, parameters, skipBackup = false, dryRun = false, reason = '', revertMinutes = null }, { rejectWithValue }) => {
+    async ({ actionId, checkId, assetId, sessionId, deviceType, credentials, parameters, skipBackup = false, dryRun = false, reason = '', revertMinutes = null, credentialProfileId = null }, { rejectWithValue }) => {
         try {
             const apiPath = getDeviceApiPath(deviceType);
             const credPayload = buildCredentialsPayload(deviceType, credentials);
@@ -436,6 +436,7 @@ export const executeHardenCheck = createAsyncThunk(
                     skip_backup: skipBackup,
                     reason,
                     revert_minutes: revertMinutes,
+                    ...(credentialProfileId != null && { credential_profile_id: credentialProfileId }),
                 };
                 const res = await api.post(endpoint, payload);
                 return res.data;
@@ -456,6 +457,7 @@ export const executeHardenCheck = createAsyncThunk(
                 ...(apiPath === "linux" && deviceType?.startsWith("linux-") && { sub_device_type: deviceType }),
                 // Dry run (Linux only): backend returns the commands without executing.
                 ...(apiPath === "linux" && dryRun && { dry_run: true }),
+                ...(credentialProfileId != null && { credential_profile_id: credentialProfileId }),
             };
             const res = await api.post(endpoint, payload);
             return res.data;
@@ -626,7 +628,8 @@ export const fetchHardenAllPlan = createAsyncThunk(
 export const executeHardenAll = createAsyncThunk(
     "hardening/executeHardenAll",
     async ({ sessionId, credentials, parameters, resultIds, createBackup = false, dryRun = false,
-             reason = "", revertMinutes = null, allowWithoutAutoRevert = false }, { rejectWithValue }) => {
+             reason = "", revertMinutes = null, allowWithoutAutoRevert = false,
+             credentialProfileId = null }, { rejectWithValue }) => {
         try {
             const res = await api.post("/api/hardening/harden-all/execute", {
                 session_id:    sessionId,
@@ -638,6 +641,7 @@ export const executeHardenAll = createAsyncThunk(
                 reason,
                 revert_minutes: revertMinutes,
                 allow_without_auto_revert: allowWithoutAutoRevert,
+                ...(credentialProfileId != null && { credential_profile_id: credentialProfileId }),
             });
             return res.data;
         } catch (error) {

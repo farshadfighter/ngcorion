@@ -112,6 +112,15 @@ def execute_harden_all(
             error=error,
         )
 
+    if request.credential_profile_id is not None:
+        # The profile wins over typed values; a limited operator must use one.
+        from app.modules.asset_groups.profiles import ProfileError, credentials_for
+        try:
+            request.credentials = credentials_for(db, device_family, request.credential_profile_id,
+                                                  current_user, request.credentials)
+        except ProfileError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
     try:
         result = service.execute_plan(db, request, user_id)
 

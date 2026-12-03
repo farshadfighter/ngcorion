@@ -8,6 +8,7 @@ import {
 import '../../assets/hardening/HardenAll.css';
 import { t, n } from "../../i18n";
 import { tb } from "../../i18n/backendText";
+import ProfilePicker from "./ProfilePicker";
 
 /**
  * Harden All — remediate every failed check in an audit session.
@@ -37,6 +38,7 @@ const HardenAllModal = ({ sessionId, onClose, onSuccess }) => {
     const [reason, setReason] = useState('');
     const [revertMinutes, setRevertMinutes] = useState(10);
     const [noRollbackAck, setNoRollbackAck] = useState(false);
+    const [credentialProfileId, setCredentialProfileId] = useState(null);
     const [dryRun, setDryRun] = useState(false);
 
     // Only the operator's own edits live in state; everything else is derived from
@@ -146,6 +148,7 @@ const HardenAllModal = ({ sessionId, onClose, onSuccess }) => {
                 reason: reason.trim(),
                 revertMinutes,
                 allowWithoutAutoRevert: noRollbackAck,
+                credentialProfileId,
             })).unwrap();
         } catch {
             // The error banner renders from hardenAllError; go back to credentials
@@ -307,6 +310,8 @@ const HardenAllModal = ({ sessionId, onClose, onSuccess }) => {
                 <span>{t("Connect to")}{" "} {plan.asset_name || plan.target_ip || t("the device")}</span>
                 <span className="ha-hint">{t("Used for this run only — never stored")}</span>
             </h3>
+            <ProfilePicker technology={plan.device_family || ""}
+                           value={credentialProfileId} onChange={setCredentialProfileId} />
             {plan.credential_fields.map((field) => renderField(field, credEdits, setCredEdits))}
 
             {plan.capabilities.backup && (

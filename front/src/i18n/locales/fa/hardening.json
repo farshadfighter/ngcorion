@@ -269,5 +269,11 @@
   "Recorded with the run, next to its result. The configuration is always saved first.": "همراه با اجرا و نتیجه‌اش ثبت می‌شود. پیکربندی همیشه اول ذخیره می‌شود.",
   "This device family has no automatic rollback.": "این خانوادهٔ دستگاه بازگشت خودکار ندارد.",
   "This family has no automatic rollback.": "این خانواده بازگشت خودکار ندارد.",
-  "If the change takes the access away, nothing restores it on its own. I understand and want to run it.": "اگر تغییر دسترسی را از بین ببرد، هیچ چیزی خودش آن را برنمی‌گرداند. این را می‌دانم و می‌خواهم اجرا شود."
+  "If the change takes the access away, nothing restores it on its own. I understand and want to run it.": "اگر تغییر دسترسی را از بین ببرد، هیچ چیزی خودش آن را برنمی‌گرداند. این را می‌دانم و می‌خواهم اجرا شود.",
+  "Could not load the credential profiles.": "پروفایل‌های اعتبارنامه بارگذاری نشدند.",
+  "Sign in with a credential profile": "ورود با پروفایل اعتبارنامه",
+  "Choose a profile (required)": "یک پروفایل انتخاب کنید (الزامی)",
+  "Type the credentials instead": "به‌جای آن، اطلاعات ورود را دستی وارد کنید",
+  "password rotation due": "زمان تغییر رمز رسیده",
+  "Your access is limited, so the device password is never shown to you: the server signs in with the profile.": "دسترسی شما محدود است، پس رمز دستگاه هرگز به شما نشان داده نمی‌شود؛ سرور با همان پروفایل وارد می‌شود."
 }
