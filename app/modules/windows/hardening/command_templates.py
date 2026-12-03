@@ -342,6 +342,29 @@ for _mid, _desc in _MANUAL_CHECKS:
 # Helper functions
 # ===================================================================
 
+def _register_manual_gaps() -> None:
+    """Give every audited check a defined state.
+
+    A check with no template used to answer "No hardening template found", which reads
+    like a bug rather than a decision. The remaining gap is almost entirely User Rights
+    Assignment (2.2.x): rewriting the local security policy's privilege lists from code
+    can lock an administrator out of the server, so those are recorded as manual with
+    the check's own guidance instead of being automated. Every check is therefore either
+    auto-fixable or explicitly manual - never unknown.
+    """
+    from ..audit.rules import build_win2025_cis_rules
+
+    for rule in build_win2025_cis_rules():
+        if rule.id in WINDOWS_HARDENING_TEMPLATES:
+            continue
+        _register(WindowsHardeningTemplate(
+            check_id=rule.id, description=rule.remediation or rule.title,
+            statements=[], manual_only=True))
+
+
+_register_manual_gaps()
+
+
 def get_windows_hardening_template(check_id: str) -> Optional[WindowsHardeningTemplate]:
     """Return the hardening template for the given check ID, or None.
 

@@ -20,6 +20,14 @@
   Apache and MongoDB their fixed benchmark) and returned by the session API. FortiGate's
   benchmark now names the FortiOS release its rules follow (7.0.x) instead of carrying no
   version at all.
+- **Every Windows check now has a defined hardening state.** 203 of the 273 checks are
+  auto-fixable (the registry set is generated from the same table the audit reads) and the
+  rest carry an explicit manual entry with the check's own guidance, so a fixable-looking
+  check no longer answers "no hardening template found". User Rights Assignment is kept
+  manual on purpose: rewriting the local security policy's privilege lists from code can
+  lock an administrator out of the server.
+- **Docker, nginx, IIS, ESXi, MySQL and Kubernetes name the benchmark edition they follow**
+  (v1.6.0, v2.0.0, v1.2.0, ESXi 7.0 v1.3.0 / 8.0 v1.0.0, v1.1.0, v1.9.0 kubeadm).
 
 ## 2.8.0 — 2026-12-03
 

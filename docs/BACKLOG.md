@@ -46,10 +46,10 @@ incomplete. The gaps below were measured from the code on 2.8.0, not estimated.
 | C1 | Windows Server 2019 was missing from the target picker, and 2016/2022 were the 2025 rule set relabelled (the builders said "CIS data pending"); a 2019 build was mapped to the 2022 gate | done — 2019 has its own gate and rule set; every version emits `WIN-<year>-*` ids; per-version deltas drop a control the version cannot set; an unknown build (2012 R2, 2008 R2) is scored against the newest set and the session records which benchmark it actually used (`audit_sessions.benchmark_version`) |
 | C2 | The benchmark a session was scored against was never recorded | done — `benchmark_version` on the session, set by every family (Windows per version, FortiGate names the host's FortiOS, Linux per distro profile, SQL Server per version, Apache/MongoDB their fixed benchmark), returned by `/api/audit/sessions/{id}` |
 | C3 | FortiGate: the benchmark carried no version number, and the rules are written against FortiOS 7.0.x; 7.2/7.4/7.6 were audited with no indication | done (label names the 7.0.x rules and the host's own version). Remaining: a 7.4/7.6-specific control delta |
-| C4 | Kubernetes rules follow the CIS v1.9 layout (2017); modern clusters changed many checks | open |
-| C5 | Windows hardening covers 10 of 140 checks; the rest are audit-only | open |
+| C4 | Kubernetes rules follow the CIS Kubernetes Benchmark v1.9 layout (kubeadm); later editions (1.10+) and their changed checks are not applied, and the edition is not recorded on the session | open |
+| C5 | Windows hardening: measured on 2.9, 203 of 273 checks are auto-fixable and every remaining check has an explicit manual entry (no check is left undefined). User Rights Assignment (2.2.x) is deliberately manual - rewriting the local security policy's privilege lists from code can lock an administrator out; a guarded secedit fix is the future option | done (auto-fixable + explicit manual; URA automation deferred on purpose) |
 | C6 | Debian, SUSE, AlmaLinux, Kylin and UOS fall back to the generic Linux rules | open |
-| C7 | Docker, nginx, Sophos, IIS, ESXi, MySQL, MongoDB carry no benchmark version number in code | open |
+| C7 | Docker, nginx, IIS, ESXi, MySQL, MongoDB and Kubernetes carried no benchmark version number | done (each spec names its edition; Sophos and DNS/DHCP follow vendor guidance, not a numbered CIS benchmark) |
 | C8 | Platforms with no audit at all: Oracle Database, PostgreSQL, Redis, MariaDB, NX-OS, IOS-XR, Juniper, Palo Alto, F5, Check Point, Huawei, H3C, MikroTik, vCenter, Exchange Server, Windows Server 2012/2012 R2 | open |
 | C9 | Organisations cannot add their own benchmark (national requirements) | open |
 
