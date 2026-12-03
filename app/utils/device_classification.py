@@ -87,6 +87,8 @@ def normalize_device_type(device_type: Optional[str]) -> Optional[str]:
         return "linux"
     if dt.startswith("windows"):
         return "windows"
+    if dt.startswith("postgres"):
+        return "postgresql"
     if dt.startswith("mssql"):
         return "mssql"
     # cisco, fortinet, apache, mongodb (and any already-normalized value)

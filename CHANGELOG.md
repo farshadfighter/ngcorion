@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### New
+
+- **PostgreSQL is audited and hardened against the CIS PostgreSQL Benchmark.** A new
+  `postgresql` family (SSH + `psql`, so the database port need not be reachable from
+  NGCorion) covers installation, directory and file permissions, roles and privileges
+  (SUPERUSER, BYPASSRLS, replication, SCRAM password storage, PUBLIC CREATE), the
+  authentication methods in `pg_hba.conf` (trust / password / md5 / catch-all entries),
+  connection settings (SSL and minimum TLS version, listen addresses, timeouts) and
+  logging. Settings are fixed through `ALTER SYSTEM` with a reload and verified by
+  reading the value back; `pg_hba.conf`, role privileges and the postmaster's account are
+  deliberately manual - a wrong `pg_hba.conf` locks every administrator out. The database
+  password reaches `psql` through a temporary `PGPASSFILE`, never a command line.
+
 ### Fixed
 
 - **Windows Server 2019 is audited and hardened against its own benchmark, and 2016/2022

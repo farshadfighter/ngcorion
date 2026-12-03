@@ -71,6 +71,9 @@ const DEVICE_API_PATH_MAP = {
     // MongoDB family
     "mongodb": "mongodb",
 
+    // PostgreSQL
+    "postgresql": "postgresql",
+
     // MSSQL family
     "mssql-2016": "mssql",
     "mssql-2019": "mssql",
@@ -145,6 +148,7 @@ export const getDeviceName = (deviceType) => {
         "docker":           "Docker",
         "kubernetes":       "Kubernetes",
         "mysql":            "MySQL 8",
+        "postgresql":       "PostgreSQL",
         "esxi":             "VMware ESXi",
         "nginx":            "NGINX",
         "sophos":           "Sophos Firewall",

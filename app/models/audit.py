@@ -41,6 +41,7 @@ class DeviceType(str, enum.Enum):
     DOCKER = "docker"
     KUBERNETES = "kubernetes"
     MYSQL = "mysql"
+    POSTGRESQL = "postgresql"
     ESXI = "esxi"
     NGINX = "nginx"
     SOPHOS = "sophos"

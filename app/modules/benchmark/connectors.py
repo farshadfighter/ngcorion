@@ -418,6 +418,101 @@ class NginxConnector(SSHConnector):
 
 # ── Sophos Firewall XML API (HTTPS) ──────────────────────────────────────
 
+# ── SSH + PostgreSQL login (PostgreSQL servers) ──────────────────────────
+
+def postgres_client_script(sql: str, user: str, port: int, password: str) -> Tuple[str, str]:
+    """(shell script, stdin) running `sql` with psql on the host.
+
+    The password reaches psql through PGPASSFILE, written to a file only the
+    service account can read and removed in the same command; it never appears in
+    a command line, the process list or the environment. The pgpass format escapes
+    ':' and '\\' inside each field, which sed does here on the value read from
+    stdin.
+    """
+    psql = (f"psql -X -q -A -t -v ON_ERROR_STOP=1 -h 127.0.0.1 -p {int(port)} "
+            f"-U {shlex.quote(user)} -d postgres -c {shlex.quote(sql)}")
+    script = (
+        "umask 077; f=$(mktemp); trap 'rm -f \"$f\"' EXIT; "
+        "IFS= read -r pw; "
+        "esc=$(printf '%s' \"$pw\" | sed -e 's/\\\\/\\\\\\\\/g' -e 's/:/\\\\:/g'); "
+        f"printf '%s\\n' \"127.0.0.1:{int(port)}:*:{user}:$esc\" > \"$f\"; "
+        "PGPASSFILE=\"$f\" " + psql
+    )
+    return script, password + "\n"
+
+
+class PostgresConnection:
+    """Shell scripts run as root through SSH; scripts starting with "SQL:" run
+    through psql with the database login."""
+
+    def __init__(self, shell: "SSHConnection", user: str, port: int, password: str):
+        self._shell = shell
+        self._user, self._port, self._password = user, port, password
+        self.ip = shell.ip
+
+    def _sql(self, sql: str):
+        script, data = postgres_client_script(sql, self._user, self._port, self._password)
+        return self._shell._runner.run_with_input(f"sh -c {shlex.quote(script)}", data, timeout=120)
+
+    def run(self, script: str) -> str:
+        text, _tolerated = split_sql(script)
+        if text is None:
+            return self._shell.run(script)
+        try:
+            out, status = self._sql(text)
+        except Exception as exc:  # noqa: BLE001 - reported per section
+            return f"SSH_ERROR: {str(exc)[:300]}"
+        if status != 0:
+            return f"CMD_ERROR: exit {status}: {_first_line(out)}"
+        return out if out.strip() else "(no output)"
+
+    def execute(self, script: str) -> str:
+        """Run one hardening statement (SQL or shell); a non-zero exit raises."""
+        text, _tolerated = split_sql(script)
+        if text is None:
+            return self._shell.execute(script)
+        out, status = self._sql(text)
+        if status != 0:
+            raise RuntimeError(_first_line(out) or f"psql exited with status {status}")
+        return out if out.strip() else "(ok)"
+
+
+class PostgresConnector(SSHConnector):
+    """PostgreSQL over SSH: psql runs on the database host, so the database port
+    need not be reachable from NGCorion. Both credentials are request fields only.
+    """
+    key = "ssh_postgres"
+    request_fields = {
+        **SSHConnector.request_fields,
+        "pg_username": (str, Field("postgres", min_length=1, description="PostgreSQL role, not stored")),
+        "pg_password": (str, Field(..., min_length=1, description="PostgreSQL password, not stored")),
+        "pg_port": (int, Field(5432, ge=1, le=65535)),
+    }
+    credential_fields = SSHConnector.credential_fields + [
+        CredentialField(name="pg_username", label="PostgreSQL Role", type="text", default="postgres"),
+        CredentialField(name="pg_password", label="PostgreSQL Password", type="password", required=True),
+        CredentialField(name="pg_port", label="PostgreSQL Port", type="number", default="5432"),
+    ]
+    required_for_schedule = frozenset({"ssh_username", "ssh_password", "pg_password"})
+
+    @contextmanager
+    def open(self, ip: str, creds: Dict[str, Any]):
+        """Connect over SSH, then prove the database login before yielding."""
+        if "\n" in (creds.get("pg_password") or ""):
+            raise PermissionError("The PostgreSQL password cannot contain a line break")
+        with SSHConnector.open(self, ip, creds) as shell:
+            conn = PostgresConnection(shell, creds.get("pg_username") or "postgres",
+                                      int(creds.get("pg_port") or 5432), creds["pg_password"])
+            probe = conn.run(SQL_PREFIX + "SELECT 1")
+            if probe.strip() != "1":
+                if "password authentication failed" in probe or "no password supplied" in probe:
+                    raise PermissionError(f"PostgreSQL login rejected: {probe.split(':', 2)[-1].strip()[:200]}")
+                if "not found" in probe:
+                    raise ConnectionError("The psql client is not installed on this host")
+                raise ConnectionError(f"Cannot reach PostgreSQL on 127.0.0.1:{conn._port}: {probe[:200]}")
+            yield conn
+
+
 class SophosConnector(Connector):
     """The firewall's XML API: an API-enabled administrator account, and this
     server's address in the firewall's API allowed list. The certificate is
@@ -454,8 +549,8 @@ class SophosConnector(Connector):
 
 
 CONNECTORS: Dict[str, Connector] = {"winrm": WinRMConnector(), "ssh": SSHConnector(), "ssh_mysql": MySQLConnector(),
-                                    "ssh_esxi": ESXiConnector(), "ssh_nginx": NginxConnector(),
-                                    "sophos_api": SophosConnector()}
+                                    "ssh_postgres": PostgresConnector(), "ssh_esxi": ESXiConnector(),
+                                    "ssh_nginx": NginxConnector(), "sophos_api": SophosConnector()}
 
 
 def get_connector(key: str) -> Connector:
