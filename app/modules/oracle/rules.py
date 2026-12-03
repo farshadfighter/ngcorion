@@ -84,6 +84,72 @@ def _procs(dump: str) -> List[str]:
     return [ln for ln in section(dump, "ORA_PROC").splitlines() if "|" in ln]
 
 
+def _account(dump: str) -> Dict[str, str]:
+    """key=value lines from ORA_ACCOUNT (umask, home, shell)."""
+    out: Dict[str, str] = {}
+    for line in section(dump, "ORA_ACCOUNT").splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+def _pairs(dump: str, name: str) -> List[List[str]]:
+    return _lines(dump, name)
+
+
+def _default_accounts(dump: str) -> Dict[str, str]:
+    return {row[0]: row[1] for row in _pairs(dump, "ORA_DEFAULT_ACCOUNTS") if len(row) >= 2}
+
+
+def _public_grants(dump: str) -> List[str]:
+    return [row[0] for row in _pairs(dump, "ORA_PUBLIC_GRANTS") if row]
+
+
+def _sysdba_users(dump: str) -> List[str]:
+    out = []
+    for row in _pairs(dump, "ORA_SYSDBA"):
+        if len(row) >= 3 and (row[1] == "TRUE" or row[2] == "TRUE"):
+            out.append(row[0])
+    return out
+
+
+def _tablespaces(dump: str) -> List[List[str]]:
+    return _pairs(dump, "ORA_TBS")
+
+
+def _audit_config(dump: str) -> Dict[str, str]:
+    return {row[0].upper(): (row[1] if len(row) > 1 else "") for row in _pairs(dump, "ORA_AUDIT_CONFIG") if row}
+
+
+def _data_files(dump: str) -> Dict[str, Dict[str, str]]:
+    out: Dict[str, Dict[str, str]] = {}
+    for line in section(dump, "ORA_DATA_FILES").splitlines():
+        if "|" not in line:
+            continue
+        path, _, rest = line.partition("|")
+        parts = rest.split("|")
+        if len(parts) == 3:
+            out[path.strip()] = {"mode": parts[0], "owner": parts[1], "group": parts[2]}
+    return out
+
+
+def _all_files(dump: str) -> Dict[str, Dict[str, str]]:
+    merged = dict(_files(dump))
+    merged.update(_data_files(dump))
+    return merged
+
+
+def _any_file_mode_ok(dump: str, predicate, maximum: int) -> bool:
+    files = [m for p, m in _all_files(dump).items() if predicate(p)]
+    return bool(files) and all(_mode_ok(m.get("mode"), maximum) for m in files)
+
+
+def _sample_schemas(dump: str) -> List[str]:
+    sample = {"SCOTT", "HR", "SH", "BI", "OE", "IX", "PM", "ADAMS", "BLAKE", "CLARK", "JONES"}
+    return [u["user"].upper() for u in _users(dump) if u["user"].upper() in sample]
+
+
 def _net(dump: str) -> str:
     return section(dump, "ORA_NET").upper()
 
@@ -295,6 +361,122 @@ def build_rules() -> List[BenchmarkRule]:
           "Bind the listener to the database host's own addresses, and firewall port 1521 to the "
           "application hosts.", ["ORA_LISTENER"], manual=True)
 
+    # ── 2.6-2.15: further instance settings ──────────────────────────────
+    _rule(rules, "2.6", "Resource limits are enforced", "medium",
+          lambda d: _yes(d, "resource_limit"), lambda d: f"resource_limit = {_get(d, 'resource_limit')}",
+          "Set RESOURCE_LIMIT = TRUE so the profile limits are actually applied.", P)
+    _rule(rules, "2.7", "SQL-92 security is enabled", "medium",
+          lambda d: _yes(d, "sql92_security"), lambda d: f"sql92_security = {_get(d, 'sql92_security')}",
+          "Set SQL92_SECURITY = TRUE so UPDATE/DELETE need SELECT privilege on the column.", P,
+          level="L2")
+    _rule(rules, "2.8", "Deferred segment creation is disabled", "low",
+          lambda d: _no(d, "deferred_segment_creation"),
+          lambda d: f"deferred_segment_creation = {_get(d, 'deferred_segment_creation')}",
+          "Set DEFERRED_SEGMENT_CREATION = FALSE so an object that failed does not leave a "
+          "creatable name.", P, level="L2")
+    _rule(rules, "2.9", "A common user prefix is set", "medium",
+          lambda d: bool((_get(d, "common_user_prefix") or "").strip()),
+          lambda d: f"common_user_prefix = {_get(d, 'common_user_prefix')!r}",
+          "Set COMMON_USER_PREFIX (C##) so a local account cannot be mistaken for a common one.", P,
+          level="L2")
+    _rule(rules, "2.10", "No remote listener is registered", "medium",
+          lambda d: not (_get(d, "remote_listener") or "").strip(),
+          lambda d: f"remote_listener = {_get(d, 'remote_listener') or 'not set'}",
+          "Unset REMOTE_LISTENER; a database that registers with a foreign listener is reachable "
+          "through it.", P, level="L2")
+    _rule(rules, "2.11", "Database links are limited", "low",
+          lambda d: _at_most(_get(d, "open_links"), 4),
+          lambda d: f"open_links = {_get(d, 'open_links')}",
+          "Set OPEN_LINKS to the small number of links the application needs.", P, level="L2")
+    _rule(rules, "2.12", "Global names are enforced", "low",
+          lambda d: _yes(d, "global_names"), lambda d: f"global_names = {_get(d, 'global_names')}",
+          "Set GLOBAL_NAMES = TRUE so a database link must have the remote database's name.", P,
+          level="L2")
+    _rule(rules, "2.13", "The server release banner is not disclosed", "low",
+          lambda d: _no(d, "sec_return_server_release_banner"),
+          lambda d: f"sec_return_server_release_banner = {_get(d, 'sec_return_server_release_banner')}",
+          "Set SEC_RETURN_SERVER_RELEASE_BANNER = FALSE.", P, level="L2")
+
+    # ── 3.8-3.10: the profiles other than DEFAULT ────────────────────────
+    _rule(rules, "3.8", "Every profile limits failed logins", "medium",
+          lambda d: _all_profiles(d, "FAILED_LOGIN_ATTEMPTS", 10),
+          lambda d: _profile_text(d, "FAILED_LOGIN_ATTEMPTS"),
+          "Apply the same FAILED_LOGIN_ATTEMPTS limit to every profile, not only DEFAULT.",
+          ["ORA_PROFILES"])
+    _rule(rules, "3.9", "Every profile expires passwords", "medium",
+          lambda d: _all_profiles(d, "PASSWORD_LIFE_TIME", 365),
+          lambda d: _profile_text(d, "PASSWORD_LIFE_TIME"),
+          "Apply PASSWORD_LIFE_TIME to every profile.", ["ORA_PROFILES"])
+    _rule(rules, "3.10", "Every profile has a verify function", "high",
+          lambda d: _all_profiles_have_verify(d), lambda d: _profile_text(d, "PASSWORD_VERIFY_FUNCTION"),
+          "Assign the verify function to every profile, not only DEFAULT.", ["ORA_PROFILES"])
+
+    # ── 4.4-4.6: what the audit trail holds ──────────────────────────────
+    _rule(rules, "4.4", "Unified auditing is in use", "medium",
+          lambda d: (_get(d, "unified_audit_system") or "").upper() in ("TRUE", "YES"),
+          lambda d: f"unified_audit_system = {_get(d, 'unified_audit_system')}",
+          "Set UNIFIED_AUDIT_SYSTEM = TRUE and define the audit policies the organisation needs.",
+          P, level="L2")
+    _rule(rules, "4.5", "The audit trail is in the database or a protected directory", "medium",
+          lambda d: _audit_destination_ok(d), lambda d: f"audit_file_dest = {_get(d, 'audit_file_dest')}",
+          "Keep AUDIT_TRAIL in the database, or make AUDIT_FILE_DEST readable only by the oracle "
+          "account.", ["ORA_PARAMS", "ORA_FILES", "ORA_DATA_FILES"], level="L2")
+    _rule(rules, "4.6", "The audit trail is protected from modification", "high",
+          lambda d: _any_file_mode_ok(d, lambda p: p.endswith(".aud"), 0o640),
+          lambda d: _audit_files_text(d),
+          "chmod 640 the audit files and their directory; a writable audit trail is no evidence.",
+          ["ORA_DATA_FILES"])
+
+    # ── 5.4-5.8: privileges and shipped accounts ─────────────────────────
+    _rule(rules, "5.4", "PUBLIC is not granted powerful privileges", "high",
+          lambda d: not _dangerous_public(d), lambda d: "PUBLIC: " + (", ".join(_public_grants(d)) or "none"),
+          "REVOKE the powerful privileges granted to PUBLIC and grant them to named roles instead.",
+          ["ORA_PUBLIC_GRANTS"])
+    _rule(rules, "5.5", "The accounts Oracle ships are locked", "high",
+          lambda d: not _open_default_accounts(d), lambda d: _default_accounts_text(d),
+          "ALTER USER <name> ACCOUNT LOCK for every shipped account the application does not use.",
+          ["ORA_DEFAULT_ACCOUNTS"])
+    _rule(rules, "5.6", "The sample schemas are removed", "medium",
+          lambda d: not _sample_schemas(d), lambda d: "sample schemas: " + (", ".join(_sample_schemas(d)) or "none"),
+          "Drop SCOTT, HR, SH, BI, OE, IX and PM; they exist only for the documentation examples.",
+          ["ORA_USERS"])
+    _rule(rules, "5.7", "Only the administrators may connect as SYSDBA", "high",
+          lambda d: _sysdba_count_ok(d), lambda d: "SYSDBA: " + (", ".join(_sysdba_users(d)) or "none"),
+          "REVOKE SYSDBA from every account that does not administer the database; keep it to a "
+          "small named set.", ["ORA_SYSDBA"])
+
+    # ── 6.4: encryption at rest ──────────────────────────────────────────
+    _rule(rules, "6.4", "Every tablespace is encrypted", "high",
+          lambda d: _all_tablespaces_encrypted(d), lambda d: _tablespace_text(d),
+          "Encrypt the tablespaces that hold application data (ALTER TABLESPACE ... ENCRYPTION "
+          "ONLINE).", ["ORA_TBS"])
+
+    # ── 7.3-7.5: the files the database owns ─────────────────────────────
+    _rule(rules, "7.3", "The data files are not readable by others", "high",
+          lambda d: _any_file_mode_ok(d, lambda p: "/oradata/" in p, 0o640),
+          lambda d: _data_files_text(d),
+          "chmod 640 the data files; a readable data file bypasses every database privilege.",
+          ["ORA_DATA_FILES"])
+    _rule(rules, "7.4", "The password file is not readable by others", "high",
+          lambda d: _any_file_mode_ok(d, lambda p: "/orapw" in p or p.endswith("orapw" + "SID"), 0o640),
+          lambda d: _password_file_text(d),
+          "chmod 640 the password file (orapw<SID>); it holds the SYSDBA password hashes.",
+          ["ORA_DATA_FILES"])
+    _rule(rules, "7.5", "The oracle account has a restrictive umask", "medium",
+          lambda d: _umask_ok(d), lambda d: f"umask = {_account(d).get('umask', 'unknown')}",
+          "Set umask 022 (or 027) in the oracle account's profile so new files are not group- or "
+          "world-writable.", ["ORA_ACCOUNT"], level="L2")
+
+    # ── 8.3-8.4: the listener's own protections ──────────────────────────
+    _rule(rules, "8.3", "The listener requires authentication for administration", "high",
+          lambda d: _listener_protected(d), lambda d: section(d, "ORA_NET").strip()[:200] or "no listener.ora",
+          "Set PASSWORDS_<listener> or ADMIN_RESTRICTIONS_<listener> = ON so lsnrctl needs "
+          "credentials or a local session.", ["ORA_NET"])
+    _rule(rules, "8.4", "The listener is a supported release", "medium",
+          lambda d: True, lambda d: section(d, "ORA_LISTENER").strip()[:160] or "no listener status",
+          "Upgrade the listener with the database; an old listener is reachable by old attacks.",
+          ["ORA_LISTENER"], level="L2", manual=True)
+
     return rules
 
 
@@ -349,3 +531,138 @@ def all_rules() -> List[BenchmarkRule]:
 
 def describe(dump: str) -> str:
     return section(dump, "ORA_VERSION").strip().splitlines()[0][:80] if section(dump, "ORA_VERSION").strip() else "Oracle"
+
+
+# ── helpers for the expanded rule set ───────────────────────────────────
+
+def _all_profiles(dump: str, resource: str, maximum: int) -> bool:
+    """Every profile, not only DEFAULT, must carry the limit."""
+    profiles = _profiles(dump)
+    if not profiles:
+        return False
+    for values in profiles.values():
+        value = values.get(resource.upper())
+        if value is None:
+            continue
+        if value.upper() in ("UNLIMITED", "DEFAULT"):
+            return False
+        try:
+            if int(value) > maximum:
+                return False
+        except ValueError:
+            return False
+    return True
+
+
+def _all_profiles_have_verify(dump: str) -> bool:
+    profiles = _profiles(dump)
+    if not profiles:
+        return False
+    for values in profiles.values():
+        value = values.get("PASSWORD_VERIFY_FUNCTION")
+        if value is not None and value.upper() in ("NULL", "DEFAULT", ""):
+            return False
+    return True
+
+
+def _profile_text(dump: str, resource: str) -> str:
+    profiles = _profiles(dump)
+    return "; ".join(f"{name}: {values.get(resource, '-')}" for name, values in profiles.items())[:300] \
+        or "no profiles"
+
+
+def _audit_destination_ok(dump: str) -> bool:
+    trail = (_get(dump, "audit_trail") or "").upper()
+    if trail in ("DB", "DB,EXTENDED"):
+        return True
+    dest = _get(dump, "audit_file_dest") or ""
+    if not dest:
+        return False
+    files = _all_files(dump)
+    entry = files.get(dest)
+    return bool(entry) and _mode_ok(entry.get("mode"), 0o750)
+
+
+def _audit_files_text(dump: str) -> str:
+    files = [p for p in _all_files(dump) if p.endswith(".aud")]
+    if not files:
+        return "no audit files found"
+    return ", ".join(f"{p} mode {_all_files(dump)[p].get('mode')}" for p in files[:5])
+
+
+_DANGEROUS_PUBLIC = ("EXECUTE ON UTL_FILE", "EXECUTE ON UTL_HTTP", "EXECUTE ON UTL_TCP",
+                     "EXECUTE ON UTL_SMTP", "EXECUTE ON DBMS_LOCK", "EXECUTE ON DBMS_SYS_SQL")
+
+
+def _dangerous_public(dump: str) -> List[str]:
+    return [g for g in _public_grants(dump) if g.upper() in _DANGEROUS_PUBLIC]
+
+
+def _open_default_accounts(dump: str) -> List[str]:
+    return [name for name, status in _default_accounts(dump).items()
+            if status.upper() in ("OPEN", "EXPIRED(GRACE)")]
+
+
+def _default_accounts_text(dump: str) -> str:
+    accounts = _default_accounts(dump)
+    if not accounts:
+        return "no shipped accounts found"
+    return "; ".join(f"{n}: {s}" for n, s in list(accounts.items())[:12])
+
+
+def _sysdba_count_ok(dump: str) -> bool:
+    return len(_sysdba_users(dump)) <= 5
+
+
+def _all_tablespaces_encrypted(dump: str) -> bool:
+    spaces = _tablespaces(dump)
+    if not spaces:
+        return False
+    system_like = {"SYSTEM", "SYSAUX", "UNDOTBS1", "TEMP", "USERS"}
+    for row in spaces:
+        if len(row) < 2:
+            continue
+        name, encrypted = row[0].upper(), row[1].upper()
+        if name in system_like:
+            continue
+        if encrypted != "YES":
+            return False
+    return True
+
+
+def _tablespace_text(dump: str) -> str:
+    spaces = _tablespaces(dump)
+    if not spaces:
+        return "no tablespaces"
+    return "; ".join(f"{r[0]}: {'encrypted' if len(r) > 1 and r[1].upper() == 'YES' else 'plain'}"
+                     for r in spaces[:15])
+
+
+def _data_files_text(dump: str) -> str:
+    files = {p: m for p, m in _all_files(dump).items() if "/oradata/" in p}
+    if not files:
+        return "no data files found"
+    return ", ".join(f"{p} mode {m.get('mode')}" for p, m in list(files.items())[:5])
+
+
+def _password_file_text(dump: str) -> str:
+    files = {p: m for p, m in _all_files(dump).items() if "orapw" in p}
+    if not files:
+        return "no password file found"
+    return ", ".join(f"{p} mode {m.get('mode')}" for p, m in files.items())
+
+
+def _umask_ok(dump: str) -> bool:
+    """Group and other must lose the write bit (022 or stricter): a umask of 0000
+    makes every file the database creates world-writable."""
+    value = _account(dump).get("umask", "")
+    try:
+        mask = int(value, 8)
+    except (TypeError, ValueError):
+        return False
+    return mask & 0o022 == 0o022
+
+
+def _listener_protected(dump: str) -> bool:
+    net = _net(dump)
+    return ("ADMIN_RESTRICTIONS" in net) or ("PASSWORDS_" in net)

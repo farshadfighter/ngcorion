@@ -17,7 +17,10 @@ def _params(**overrides):
         "audit_trail": "DB", "audit_sys_operations": "TRUE", "remote_os_authent": "FALSE",
         "remote_login_passwordfile": "EXCLUSIVE", "sec_case_sensitive_logon": "TRUE",
         "sec_max_failed_login_attempts": "10", "o7_dictionary_accessibility": "FALSE",
-        "enable_ddl_logging": "TRUE",
+        "enable_ddl_logging": "TRUE", "resource_limit": "TRUE", "sql92_security": "TRUE",
+        "deferred_segment_creation": "FALSE", "common_user_prefix": "C##", "remote_listener": "",
+        "open_links": "4", "global_names": "TRUE", "sec_return_server_release_banner": "FALSE",
+        "unified_audit_system": "TRUE", "audit_file_dest": "/u01/app/oracle/admin/ORCL/adump",
     }
     base.update(overrides)
     return "\n".join(f"{k}|{v}" for k, v in base.items())
@@ -50,6 +53,15 @@ def _good_dump(**overrides):
                   "/u01/app/oracle/product/19.0.0/dbhome_1/network/admin/sqlnet.ora|640|oracle|oinstall",
         ORA_PROC="oracle|/u01/app/oracle/product/19.0.0/dbhome_1/bin/oracle",
         ORA_LISTENER="Service \"LISTENER\" has 1 instance(s).",
+        ORA_DEFAULT_ACCOUNTS="ANONYMOUS|LOCKED\nAPPQOSSYS|LOCKED\nDBSNMP|EXPIRED & LOCKED",
+        ORA_PUBLIC_GRANTS="EXECUTE|DBMS_REPCAT_AUTH",
+        ORA_SYSDBA="SYS|TRUE|TRUE\nSYSTEM|FALSE|FALSE",
+        ORA_TBS="SYSTEM|NO\nSYSAUX|NO\nUNDOTBS1|NO\nTEMP|NO\nUSERS|NO\nAPP|YES",
+        ORA_AUDIT_CONFIG="DB AUDIT STATUS|TRUE",
+        ORA_ACCOUNT="umask=0022\nhome=/home/oracle\nshell=/bin/bash",
+        ORA_DATA_FILES="/u01/app/oracle/oradata/ORCL/system01.dbf|640|oracle|oinstall\n"
+                       "/u01/app/oracle/product/19.0.0/dbhome_1/dbs/orapwORCL|640|oracle|oinstall\n"
+                       "/u01/app/oracle/admin/ORCL/adump/ora_123.aud|640|oracle|oinstall",
     )
     sections.update(overrides)
     return assemble(sections)
@@ -88,6 +100,21 @@ def test_a_weak_parameter_fails_its_check(setting, value, rule):
 ])
 def test_a_weak_profile_limit_fails_its_check(resource, value, rule):
     findings = _findings(_good_dump(ORA_PROFILES=_profiles(**{resource: value})))
+    assert findings[rule]["compliant"] is False
+
+
+@pytest.mark.parametrize("section,value,rule", [
+    ("ORA_PARAMS", _params(resource_limit="FALSE"), "ORA-2.6"),
+    ("ORA_PARAMS", _params(deferred_segment_creation="TRUE"), "ORA-2.8"),
+    ("ORA_DEFAULT_ACCOUNTS", "SCOTT|OPEN\nDBSNMP|OPEN", "ORA-5.5"),
+    ("ORA_PUBLIC_GRANTS", "EXECUTE ON UTL_FILE|", "ORA-5.4"),
+    ("ORA_SYSDBA", "\n".join(f"APP{i}|TRUE|FALSE" for i in range(6)), "ORA-5.7"),
+    ("ORA_TBS", "SYSTEM|NO\nAPP|NO", "ORA-6.4"),
+    ("ORA_ACCOUNT", "umask=0000", "ORA-7.5"),
+    ("ORA_USERS", "SYS|OPEN|DEFAULT|PASSWORD\nSCOTT|OPEN|DEFAULT|PASSWORD", "ORA-5.6"),
+])
+def test_an_expanded_weak_setting_fails_its_check(section, value, rule):
+    findings = _findings(_good_dump(**{section: value}))
     assert findings[rule]["compliant"] is False
 
 

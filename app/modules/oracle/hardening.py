@@ -77,3 +77,37 @@ TEMPLATES.manual("ORA-7.2", "chmod 640 listener.ora, sqlnet.ora and tnsnames.ora
 TEMPLATES.manual("ORA-8.1", "Set ADMIN_RESTRICTIONS_<listener> = ON in listener.ora and reload the listener.")
 TEMPLATES.manual("ORA-8.2", "Bind the listener to the host's own addresses and firewall port 1521 to the "
                             "application hosts.")
+
+# ── the settings and files the expanded rule set judges ──────────────────
+
+TEMPLATES.manual("ORA-2.6", "Set RESOURCE_LIMIT = TRUE and restart, so the profile limits apply.")
+TEMPLATES.manual("ORA-2.7", "Set SQL92_SECURITY = TRUE in the parameter file and restart.")
+TEMPLATES.manual("ORA-2.8", "Set DEFERRED_SEGMENT_CREATION = FALSE in the parameter file and restart.")
+TEMPLATES.manual("ORA-2.9", "Set COMMON_USER_PREFIX (C##) in the parameter file and restart.")
+TEMPLATES.manual("ORA-2.10", "Unset REMOTE_LISTENER in the parameter file and restart.")
+TEMPLATES.manual("ORA-2.11", "Set OPEN_LINKS to the small number of links the application needs.")
+TEMPLATES.manual("ORA-2.12", "Set GLOBAL_NAMES = TRUE in the parameter file and restart.")
+TEMPLATES.manual("ORA-2.13", "Set SEC_RETURN_SERVER_RELEASE_BANNER = FALSE.")
+TEMPLATES.manual("ORA-3.8", "ALTER PROFILE <name> LIMIT FAILED_LOGIN_ATTEMPTS 10 for every profile.")
+TEMPLATES.manual("ORA-3.9", "ALTER PROFILE <name> LIMIT PASSWORD_LIFE_TIME 365 for every profile.")
+TEMPLATES.manual("ORA-3.10", "ALTER PROFILE <name> LIMIT PASSWORD_VERIFY_FUNCTION "
+                             "ORA12C_VERIFY_FUNCTION for every profile.")
+TEMPLATES.manual("ORA-4.4", "Set UNIFIED_AUDIT_SYSTEM = TRUE and define the audit policies the "
+                            "organisation needs.")
+TEMPLATES.manual("ORA-4.5", "Keep AUDIT_TRAIL in the database, or make AUDIT_FILE_DEST readable only "
+                            "by the oracle account.")
+TEMPLATES.manual("ORA-4.6", "chmod 640 the audit files and their directory.")
+TEMPLATES.manual("ORA-5.4", "REVOKE the powerful privileges granted to PUBLIC and grant them to named "
+                            "roles instead.")
+TEMPLATES.manual("ORA-5.5", "ALTER USER <name> ACCOUNT LOCK for every shipped account the application "
+                            "does not use.")
+TEMPLATES.manual("ORA-5.6", "DROP USER SCOTT, HR, SH, BI, OE, IX, PM CASCADE.")
+TEMPLATES.manual("ORA-5.7", "REVOKE SYSDBA from every account that does not administer the database.")
+TEMPLATES.manual("ORA-6.4", "ALTER TABLESPACE <name> ENCRYPTION ONLINE USING AES256; for the "
+                            "tablespaces that hold application data.")
+TEMPLATES.manual("ORA-7.3", "chmod 640 the data files.")
+TEMPLATES.manual("ORA-7.4", "chmod 640 the password file (orapw<SID>).")
+TEMPLATES.manual("ORA-7.5", "Set umask 022 (or 027) in the oracle account's profile.")
+TEMPLATES.manual("ORA-8.3", "Set PASSWORDS_<listener> or ADMIN_RESTRICTIONS_<listener> = ON in "
+                            "listener.ora.")
+TEMPLATES.manual("ORA-8.4", "Upgrade the listener with the database.")

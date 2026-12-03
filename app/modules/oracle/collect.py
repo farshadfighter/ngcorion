@@ -39,7 +39,10 @@ _PARAM_NAMES = (
     "o7_dictionary_accessibility", "resource_limit", "unified_audit_system",
     "enable_ddl_logging", "sql92_security", "common_user_prefix", "local_listener",
     "encrypt_new_tablespaces", "tde_configuration", "deferred_segment_creation",
-    "db_unique_name", "db_name", "processes", "sessions",
+    "db_unique_name", "db_name", "processes", "sessions", "audit_file_dest",
+    "remote_listener", "sec_protocol_error_trace_action", "sec_return_server_release_banner",
+    "dispatchers", "global_names", "open_links", "open_links_per_instance",
+    "utl_http_error", "java_pool_size", "sga_target", "memory_target",
 )
 _PARAM_LIST = ", ".join(f"'{n}'" for n in _PARAM_NAMES)
 
@@ -67,6 +70,23 @@ SQL_COMMANDS: Dict[str, str] = {
         "WHERE granted_role IN ('DBA', 'SYSDBA', 'SYSOPER', 'SELECT_CATALOG_ROLE', "
         "'EXECUTE_CATALOG_ROLE', 'DELETE_CATALOG_ROLE')"),
     "ORA_WALLET": _sql("SELECT NVL(MAX(wallet_type), 'NOT CONFIGURED') FROM v$encryption_wallet"),
+    # Default accounts Oracle ships: a locked one is a control that was applied.
+    "ORA_DEFAULT_ACCOUNTS": _sql(
+        "SELECT username || '|' || account_status FROM dba_users "
+        "WHERE oracle_maintained = 'Y' ORDER BY username"),
+    # Privileges handed to PUBLIC: the classic privilege-escalation path.
+    "ORA_PUBLIC_GRANTS": _sql(
+        "SELECT privilege || '|' || table_name FROM dba_tab_privs WHERE grantee = 'PUBLIC'"),
+    # Accounts that may connect as SYSDBA or SYSOPER through the password file.
+    "ORA_SYSDBA": _sql(
+        "SELECT username || '|' || sysdba || '|' || sysoper FROM v$pwfile_users"),
+    # Tablespaces that are not encrypted at rest.
+    "ORA_TBS": _sql(
+        "SELECT tablespace_name || '|' || encrypted FROM dba_tablespaces"),
+    # Audit trail settings for unified and traditional auditing.
+    "ORA_AUDIT_CONFIG": _sql(
+        "SELECT param_name || '|' || value FROM dba_audit_mgmt_config_params "
+        "WHERE param_name IN ('DB AUDIT STATUS', 'AUDIT TRAIL', 'DEFAULT AUDIT OPTIONS')"),
 }
 
 _LISTENER = "lsnrctl status 2>/dev/null | head -80; echo END"
@@ -89,8 +109,26 @@ _PROC = (
     "set -- $c; [ \"$(basename \"$1\")\" = oracle ] && echo \"$(stat -c %U $d)|$c\"; done; echo END"
 )
 
+# The oracle account itself: its shell, home and the umask the profile sets.
+_ACCOUNT = (
+    "id oracle 2>/dev/null || echo 'no-oracle-account'; "
+    "echo \"umask=$(su - oracle -c 'umask' 2>/dev/null)\"; "
+    "echo \"home=$(getent passwd oracle | cut -d: -f6)\"; "
+    "echo \"shell=$(getent passwd oracle | cut -d: -f7)\"; echo END"
+)
+
+# Data files and the audit trail's directory: modes and owners.
+_DATA_FILES = (
+    "d=$(psql -V >/dev/null 2>&1; echo); "
+    "for f in $(ls -d /u0*/oradata/* /u01/app/oracle/oradata/* 2>/dev/null | head -40) "
+    "$(find /u01/app/oracle/admin -maxdepth 3 -name '*.aud' 2>/dev/null | head -20) "
+    "/u01/app/oracle/product/*/dbhome_*/dbs/orapw*; do "
+    "[ -e \"$f\" ] && echo \"$f|$(stat -c '%a|%U|%G' \"$f\" 2>/dev/null)\"; done; echo END"
+)
+
 SHELL_COMMANDS: Dict[str, str] = {
     "ORA_LISTENER": _LISTENER, "ORA_NET": _NET, "ORA_FILES": _FILES, "ORA_PROC": _PROC,
+    "ORA_ACCOUNT": _ACCOUNT, "ORA_DATA_FILES": _DATA_FILES,
 }
 
 _PASSWORD_LINE = re.compile(r"^(\s*(?:password|wallet_password|proxy_password)\s*=\s*)(.*)$", re.I | re.M)
