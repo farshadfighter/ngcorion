@@ -27,6 +27,23 @@ User accounts, roles and per-module permissions. Each user has one **role** and,
 
 The "Two-step sign-in" column shows each user's state: on, off, due by …, or required and not set up. Directory accounts carry an AD badge; their role and password come from the domain.
 
+## Asset scope (delegating to a limited operator)
+
+To hand auditing and hardening to someone outside the central team, open "Edit user → Asset
+scope", switch them from "All" to "Limited" and add rules: a single asset, a **static group**, a
+zone, a location or an owner. A dynamic group is refused, because it would grow by itself as new
+assets match it. Check the number of assets each rule covers before saving; "this zone" can be far
+more than expected.
+
+In "Limited" mode the asset list, search, exports, dashboards, alerts and reports show only the
+assets in the scope, and a request for an asset outside it answers "not found". Discovery scans a
+network, not an asset, so define a separate network range (CIDR) for it. A limited operator signs
+in with a **credential profile**, not the device's password; the same tab decides which profiles
+they may use.
+
+> A rule can carry an expiry date (for a contractor). Changing a group's membership does not
+> update the scope by itself; use "Rebuild from the list".
+
 ## Rules the system enforces
 
 - Someone who is not a system administrator cannot create an account with a higher role or grant a permission they lack.

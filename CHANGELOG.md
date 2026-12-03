@@ -24,8 +24,10 @@
 - **The dashboards and the alerts count only what a limited operator may see.** The main dashboard,
   the assets, risk, hardening and audit overviews and the security score now read through the
   scope, so every figure covers the operator's own assets instead of the estate. What cannot be
-  attributed to an asset - licence use, unknown network devices, system-wide alerts, scheduled
-  jobs, approval queues - is left out for them rather than shown as an estate-wide number. An alert
+  attributed to an asset - unknown network devices, system-wide alerts, scheduled jobs, approval
+  queues - is left out for them rather than shown as an estate-wide number. Licence use is the
+  exception and keeps counting the whole estate: a scoped count could hide that the licence is
+  full. An alert
   is visible only when it is about an asset in scope, and acknowledging or resolving one outside
   it answers 404.
 - **A report covers only the assets its builder may see.** The asset filter of a report is

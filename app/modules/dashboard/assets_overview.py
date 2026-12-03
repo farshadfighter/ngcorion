@@ -145,8 +145,10 @@ def overview(db: Session, user: User, now: Optional[datetime] = None) -> Dict:
             "new_30d": int(filtered(db.query(func.count(Asset.id))
                                     .filter(Asset.created_at >= now - timedelta(days=30)), Asset.id, ids).scalar()),
         },
-        # Licence use counts the whole estate: a limited operator is not shown it.
-        "license": usage(db) if ids is None else None,
+        # Licence use counts the whole estate on purpose: scoping it would let a limited
+        # operator (or the administrator reading their screen) believe there is room left
+        # while the licence is in fact full. It is a billing figure, not asset content.
+        "license": usage(db),
         "quality": quality(db, user, ids),
         "coverage": cover,
         **breakdowns(db, ids),
