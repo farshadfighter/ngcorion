@@ -159,6 +159,7 @@ def test_a_static_group_zone_location_and_owner_resolve_to_their_assets(db, user
     owned = _asset(db, owner=person.id)
     grouped = _asset(db)
     group = _static_group(db, [grouped])
+    _limited(db, user)
 
     S.add_grant(db, user.id, "zone", {"zone_name": "DMZ"})
     S.add_grant(db, user.id, "location", {"location_id": site.id})

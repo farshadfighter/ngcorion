@@ -37,8 +37,12 @@ class GrantIn(BaseModel):
     note: Optional[str] = Field(None, max_length=500)
     expires_at: Optional[datetime] = None
 
-    def subject(self) -> dict:
-        return self.model_dump(exclude={"kind", "note", "expires_at"})
+
+def _subject(grant: GrantIn) -> dict:
+    """The subject columns of a rule. A method on the model would be compiled to a
+    plain function in the production image and Pydantic would take it for a field
+    without annotation (tests/test_compile_entry_points.py)."""
+    return grant.model_dump(exclude={"kind", "note", "expires_at"})
 
 
 class ModeIn(BaseModel):
@@ -99,7 +103,7 @@ def add_grant(user_id: int, body: GrantIn, admin: User = Depends(require_admin),
     """Add one rule; the materialised scope is rebuilt at once."""
     _user_or_404(db, user_id)
     try:
-        grant = S.add_grant(db, user_id, body.kind, body.subject(), created_by=admin.id,
+        grant = S.add_grant(db, user_id, body.kind, _subject(body), created_by=admin.id,
                             note=body.note, expires_at=body.expires_at)
     except S.ScopeError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -123,7 +127,7 @@ def preview(user_id: int, body: PreviewIn, _admin: User = Depends(require_admin)
     _user_or_404(db, user_id)
     extra = []
     for g in body.extra:
-        item = g.subject()
+        item = _subject(g)
         item["kind"] = g.kind
         extra.append(item)
     try:
