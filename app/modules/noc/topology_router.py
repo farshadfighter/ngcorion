@@ -17,8 +17,10 @@ from app.models import User
 from app.models.noc import TopologyDiscoverySource, TopologyNeighbor
 from app.models.topology import TopologyLink
 from app.modules.noc import oui, topology_discovery as td
+from app.modules.asset_scope.org_only import require_unlimited
 
-router = APIRouter(prefix="/api/topology/discovery", tags=["Topology"])
+router = APIRouter(
+    dependencies=[Depends(require_unlimited)], prefix="/api/topology/discovery", tags=["Topology"])
 
 # What a neighbour says it is (LLDP / CDP capabilities) -> an icon, most specific first.
 _CAPABILITY_ICONS = [("phone", "ip_phone"), ("wlan_ap", "wireless"), ("router", "router"), ("bridge", "switch"),

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import require_admin, require_permission
-from app.modules.asset_scope.enforcement import require_asset_in_scope
+from app.modules.asset_scope.enforcement import is_limited, require_asset_in_scope, scoped_asset_ids
 from app.models import User, Asset
 from app.modules.noc import poll_all
 from app.modules.noc.service import NocService
@@ -84,8 +84,10 @@ def list_hosts(
     db: Session = Depends(get_db),
 ):
     """Every asset with its last SNMP status - backs both the Dashboard
-    status table and the Host list page."""
-    rows = NocService.list_assets_with_status(db)
+    status table and the Host list page. A limited operator sees only their own assets."""
+    ids = scoped_asset_ids(db, current_user)
+    allowed = None if ids is None else set(ids)
+    rows = [r for r in NocService.list_assets_with_status(db) if allowed is None or r[0].id in allowed]
     return [
         HostSummary(
             asset_id=asset.id,
@@ -212,7 +214,12 @@ async def poll_all_now(
     The sweep runs in the background: a few dozen devices, each with its own SNMP timeout and
     retries, take far longer than an HTTP request should wait. Follow it with
     GET /api/noc/poll-all/status.
+
+    Refused for a limited operator: the sweep covers the whole estate, not their assets.
     """
+    if is_limited(current_user):
+        raise HTTPException(status_code=403,
+                            detail="Polling every host covers the whole organization")
     started_at = await poll_all.start()
     return PollAllResponse(started=started_at is not None, already_running=started_at is None,
                            started_at=started_at)
