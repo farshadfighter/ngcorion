@@ -343,8 +343,23 @@ for _mid, _desc in _MANUAL_CHECKS:
 # ===================================================================
 
 def get_windows_hardening_template(check_id: str) -> Optional[WindowsHardeningTemplate]:
-    """Return the hardening template for the given check ID, or None."""
-    return WINDOWS_HARDENING_TEMPLATES.get(check_id)
+    """Return the hardening template for the given check ID, or None.
+
+    The templates are written against the 2025 section numbers and shared by every
+    supported version: the setting behind a section (a password policy, a user right,
+    a security option) is the same in 2016 through 2025, so `WIN-2016-1.1.1` resolves
+    to the `WIN-2025-1.1.1` fix. A section a version does not carry is not in that
+    version's rule set at all (see _VERSION_DROP in windows/audit/rules.py), so no
+    check ever asks for a fix that does not apply.
+    """
+    template = WINDOWS_HARDENING_TEMPLATES.get(check_id)
+    if template is not None:
+        return template
+    for year in ("2016", "2019", "2022"):
+        prefix = f"WIN-{year}-"
+        if check_id.startswith(prefix):
+            return WINDOWS_HARDENING_TEMPLATES.get("WIN-2025-" + check_id[len(prefix):])
+    return None
 
 
 def get_all_supported_checks() -> Set[str]:

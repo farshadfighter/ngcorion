@@ -37,6 +37,7 @@ from .rules import (
     is_domain_controller,
     _detect_gate,
     _detect_version,
+    benchmark_version_for,
 )
 
 logger = logging.getLogger(__name__)
@@ -251,6 +252,7 @@ class WindowsAuditService:
             #    rule set.
             gate = _detect_gate(clean_dump)
             is_dc = is_domain_controller(clean_dump)
+            benchmark_version = benchmark_version_for(gate)
             logger.info(
                 f"Resolved Windows dump to {gate} "
                 f"(v{_detect_version(clean_dump)}, {'DC' if is_dc else 'member server'})"
@@ -275,6 +277,7 @@ class WindowsAuditService:
 
             # 8. Persist session metrics (the commit that marks it completed)
             session.status = "completed"
+            session.benchmark_version = benchmark_version
             session.completed_at = datetime.now(timezone.utc)
             session.total_checks = summary["total_rules_scored"]
             session.passed_checks = summary["passed_scored"]

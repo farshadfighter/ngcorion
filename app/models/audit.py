@@ -146,6 +146,12 @@ class AuditSession(Base):
     # NEW: Raw SSH output (for evidence)
     turbo_dump = Column(Text, nullable=True)  # Full command outputs
 
+    # The benchmark this session was scored against ("CIS Microsoft Windows Server 2019
+    # Benchmark v3.0.0"). A host whose build no shipped benchmark covers is still scored
+    # (against the newest set), and this column then says so instead of letting the
+    # report imply the host's own version was used.
+    benchmark_version = Column(String(200), nullable=True)
+
     template = relationship("AuditTemplate", back_populates="sessions")
     results = relationship(
         "AuditResult", back_populates="session", cascade="all, delete-orphan"

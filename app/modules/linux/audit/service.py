@@ -53,6 +53,34 @@ class LinuxAuditValidationError(LinuxAuditError):
     pass
 
 
+_LINUX_BENCHMARKS = {
+    "ubuntu_20": "CIS Ubuntu Linux 20.04 LTS Benchmark v2.0.1",
+    "ubuntu_22": "CIS Ubuntu Linux 22.04 LTS Benchmark v1.0.0",
+    "ubuntu_24": "CIS Ubuntu Linux 24.04 LTS Benchmark v1.0.0",
+    "rocky_8": "CIS Rocky Linux 8 Benchmark v2.0.0",
+    "rocky_9": "CIS Rocky Linux 9 Benchmark v2.0.0",
+    "rocky_10": "CIS Rocky Linux 10 Benchmark v2.0.0",
+    "rhel_8": "CIS Red Hat Enterprise Linux 8 Benchmark v3.0.0",
+    "rhel_9": "CIS Red Hat Enterprise Linux 9 Benchmark v3.0.0",
+    "rhel_10": "CIS Red Hat Enterprise Linux 10 Benchmark v1.0.1",
+}
+
+
+def _benchmark_label(profile: str) -> str:
+    """The CIS Linux benchmark a distro profile is scored against.
+
+    An unknown distribution (Debian, SUSE, Kylin, ...) is scored against the shared
+    Linux rules, and the label says so rather than naming a benchmark it was not.
+    """
+    if profile in _LINUX_BENCHMARKS:
+        return _LINUX_BENCHMARKS[profile]
+    family = (profile or "").split("_")[0]
+    for key, name in _LINUX_BENCHMARKS.items():
+        if key.split("_")[0] == family:
+            return name
+    return f"CIS Linux Benchmark (generic rules; distribution profile {profile or 'unknown'})"
+
+
 class LinuxAuditService:
     """Service for executing and managing Linux CIS security audits."""
 
@@ -283,6 +311,7 @@ class LinuxAuditService:
 
             # 10. Update session with results
             session.status = "completed"
+            session.benchmark_version = _benchmark_label(distro_profile)
             session.completed_at = datetime.now(timezone.utc)
             session.total_checks = report["summary"]["total_rules_scored"]
             session.passed_checks = report["summary"]["passed_scored"]

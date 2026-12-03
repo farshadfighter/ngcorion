@@ -75,7 +75,8 @@ TARGETS: Tuple[Target, ...] = (
     Target("sophos", "Sophos Firewall", "Firewall · Sophos guidance", "network", "sophos", "firewall", "SO", "HTTPS API",
            device_type="sophos", keywords=("sophos", "sfos", "xgs", "xg firewall", "firewall", "utm")),
     Target("windows", "Windows Server", "Operating system", "servers", "windows", "windows", "WS", "WinRM",
-           versions=_versions(None, ("windows-2016", "2016"), ("windows-2022", "2022"), ("windows-2025", "2025")),
+           versions=_versions(None, ("windows-2016", "2016"), ("windows-2019", "2019"),
+                              ("windows-2022", "2022"), ("windows-2025", "2025")),
            keywords=("microsoft", "os")),
     Target("linux", "Linux", "Ubuntu · Red Hat · Rocky", "servers", "linux", "linux", "LX", "SSH",
            versions=(

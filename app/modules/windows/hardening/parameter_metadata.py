@@ -114,6 +114,15 @@ def _build_check_parameter_map() -> Dict[str, List[str]]:
             # categorize() classifies them as not auto-fixable.
             continue
         mapping[check_id] = _PARAM_OVERRIDES.get(check_id, [])
+    # The templates are written against the 2025 section numbers and shared by every
+    # supported version (see get_windows_hardening_template), so a 2016/2019/2022 check
+    # carries the same parameters as its 2025 counterpart.
+    for check_id, params in list(mapping.items()):
+        if not check_id.startswith("WIN-2025-"):
+            continue
+        section = check_id[len("WIN-2025-"):]
+        for year in ("2016", "2019", "2022"):
+            mapping.setdefault(f"WIN-{year}-{section}", list(params))
     return mapping
 
 

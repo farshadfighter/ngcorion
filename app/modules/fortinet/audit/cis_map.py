@@ -11,7 +11,7 @@ FortiGateControl.is_manual).
 from typing import List, Dict, Any, Optional
 
 # CIS Benchmark version
-CIS_BENCHMARK_VERSION = "CIS Fortinet FortiGate Benchmark"
+CIS_BENCHMARK_VERSION = "CIS Fortinet FortiGate Benchmark (FortiOS 7.0.x rules)"
 
 # Official CIS FortiGate Benchmark sections mapped to backing control IDs.
 # Each entry: section, recommendation (from the benchmark), type, rule_id.

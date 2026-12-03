@@ -39,6 +39,9 @@ class SharedAuditSessionResponse(BaseModel):
     duration_seconds: Optional[float] = None
     compliance: dict
     connection_error: Optional[str] = None
+    # The benchmark the session was scored against, so a report never implies a host was
+    # measured against its own version's benchmark when it was not.
+    benchmark_version: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -110,6 +113,7 @@ def _build_session_response(db: Session, session: AuditSession) -> dict:
             "by_policy": sum(1 for r in results if r.policy),
         },
         "connection_error": session.connection_error,
+        "benchmark_version": session.benchmark_version,
     }
 
 

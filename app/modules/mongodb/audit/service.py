@@ -240,6 +240,7 @@ class MongoDBSHAuditService:
 
             # 7. Persist session metrics
             session.status = "completed"
+            session.benchmark_version = "CIS MongoDB Benchmark v1.0.0"
             session.completed_at = datetime.now(timezone.utc)
             session.total_checks = summary["total_rules_scored"]
             session.passed_checks = summary["passed_scored"]

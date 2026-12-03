@@ -35,6 +35,24 @@ this file describes what is not (yet).
 | I24 | The address register (IPAM), as a record rather than an allocator: networks (any number, nested, one CIDR each, with VLAN, site, gateway and an optional DHCP pool), addresses attributed to the most specific network, and three findings computed from data the product already has - one address on two assets, an address no network covers, two networks that overlap. The four counts (in the inventory, reserved, in the DHCP pool, not in the inventory) are shown separately because an address inside a DHCP pool is unknown, not free. NGCorion never hands out an address; the page says "not in the inventory", never "free". Deliberately not done: allocation, DHCP server integration | done (2.6.0) |
 | I25 | Hardening has no rollback: a backup is taken before a change but never used to undo it, and a backup is useless when the change itself cuts the access needed to restore it. No hardening family arms a device-side revert timer, verification runs on the same session that applied the change, and the backup checkbox is off by default. Found in testing 2.6.0. Plan: every hardening run inside a dead-man switch (arm, apply unsaved, reconnect, verify, then confirm or revert), a `hardening_runs` row like `backup_restores`, the backup made mandatory, and Cisco's `save_config` moved after verification. Design: `docs/fa/ROLLBACK_PLAN.md`. Phase 1 (Cisco, FortiGate, Linux/Apache/MongoDB) is in place on every hardening path — single check, selected batch and Harden All — with a `hardening_runs` record and `/api/hardening/runs`. Phase 2 done: Windows Server (the `secedit` export is kept on the host and a detached process restores it, which is what makes the text backup restorable at all) and nginx (the host timer over `/etc/nginx`, validated with `nginx -t` before reload). IIS is deliberately **blocked** rather than guarded: its changes are `appcmd` and registry settings that the policy snapshot does not cover. Phase 3: SQL Server takes a replayable `sp_configure` snapshot before the run and replays it on failure (no timer of its own, said plainly); FortiGate's manual fixes are inside the guard too; and the default is now "refused unless guarded", so ESXi, IIS, Active Directory, DHCP, DNS, Docker, Kubernetes, MySQL and Sophos do not run without an explicit acknowledgement. Left: real guard for IIS (`appcmd list config /xml`) and for the remaining families, if a customer needs them | done (2.7.0) |
 
+## 2.9 — benchmark coverage (agreed 2026-12-03)
+
+The product is sold as a CIS audit and hardening platform, so a customer running a
+platform it does not cover finds nothing to audit and concludes the product is
+incomplete. The gaps below were measured from the code on 2.8.0, not estimated.
+
+| # | Gap | State |
+|---|---|---|
+| C1 | Windows Server 2019 was missing from the target picker, and 2016/2022 were the 2025 rule set relabelled (the builders said "CIS data pending"); a 2019 build was mapped to the 2022 gate | done — 2019 has its own gate and rule set; every version emits `WIN-<year>-*` ids; per-version deltas drop a control the version cannot set; an unknown build (2012 R2, 2008 R2) is scored against the newest set and the session records which benchmark it actually used (`audit_sessions.benchmark_version`) |
+| C2 | The benchmark a session was scored against was never recorded | done — `benchmark_version` on the session, set by every family (Windows per version, FortiGate names the host's FortiOS, Linux per distro profile, SQL Server per version, Apache/MongoDB their fixed benchmark), returned by `/api/audit/sessions/{id}` |
+| C3 | FortiGate: the benchmark carried no version number, and the rules are written against FortiOS 7.0.x; 7.2/7.4/7.6 were audited with no indication | done (label names the 7.0.x rules and the host's own version). Remaining: a 7.4/7.6-specific control delta |
+| C4 | Kubernetes rules follow the CIS v1.9 layout (2017); modern clusters changed many checks | open |
+| C5 | Windows hardening covers 10 of 140 checks; the rest are audit-only | open |
+| C6 | Debian, SUSE, AlmaLinux, Kylin and UOS fall back to the generic Linux rules | open |
+| C7 | Docker, nginx, Sophos, IIS, ESXi, MySQL, MongoDB carry no benchmark version number in code | open |
+| C8 | Platforms with no audit at all: Oracle Database, PostgreSQL, Redis, MariaDB, NX-OS, IOS-XR, Juniper, Palo Alto, F5, Check Point, Huawei, H3C, MikroTik, vCenter, Exchange Server, Windows Server 2012/2012 R2 | open |
+| C9 | Organisations cannot add their own benchmark (national requirements) | open |
+
 Bugs reported from testing on the customer test server go before everything else here.
 
 ## Next

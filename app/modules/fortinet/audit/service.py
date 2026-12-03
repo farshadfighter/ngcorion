@@ -902,6 +902,18 @@ _REDACTION_PATTERNS = [
 ]
 
 
+def _benchmark_label(firmware_status) -> str:
+    """The benchmark the audit was scored against, naming the host's own FortiOS version
+    when it is known: the rules follow the FortiOS 7.0.x benchmark, and a 7.4 or 7.6 host
+    must not be reported as if that were its own release's benchmark.
+    """
+    from .cis_map import CIS_BENCHMARK_VERSION
+    version = (firmware_status or {}).get("fortios_version")
+    if not version or str(version) == "0.0.0":
+        return CIS_BENCHMARK_VERSION
+    return f"{CIS_BENCHMARK_VERSION}; host runs FortiOS {version}"
+
+
 class FortinetAuditService:
     """Service for executing and managing FortiGate security audits."""
 
@@ -1411,6 +1423,7 @@ class FortinetAuditService:
             compliance_pct = round(100.0 * passed / scored, 2) if scored else 0.0
 
             session.status = "completed"
+            session.benchmark_version = _benchmark_label(firmware_status)
             session.completed_at = datetime.now(timezone.utc)
             session.total_checks = total
             session.passed_checks = passed

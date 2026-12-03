@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Windows Server 2019 is audited and hardened against its own benchmark, and 2016/2022
+  are no longer the 2025 set relabelled.** 2019 was absent from the target picker and a
+  2019 build was mapped to the 2022 gate; the 2016 and 2022 builders returned the 2025
+  rule set with a different label (the code said "CIS data pending"), so a control the
+  version does not carry was scored non-compliant and a control only that version has was
+  never checked. Each version now has its own gate, its own `WIN-<year>-*` section ids and
+  its own deltas; a setting a version cannot make is dropped rather than scored fail. A
+  build no shipped benchmark covers (2012 R2, 2008 R2) is still scored - against the
+  newest set - but the session records which benchmark it actually used instead of
+  implying it was the host's own.
+- **Every audit session records the benchmark it was scored against.** `audit_sessions`
+  gains `benchmark_version`, set by every family (Windows per version, FortiGate naming
+  the host's own FortiOS release, Linux per distribution profile, SQL Server per version,
+  Apache and MongoDB their fixed benchmark) and returned by the session API. FortiGate's
+  benchmark now names the FortiOS release its rules follow (7.0.x) instead of carrying no
+  version at all.
+
 ## 2.8.0 — 2026-12-03
 
 ### New

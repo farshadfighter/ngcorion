@@ -57,6 +57,17 @@ class MSSQLAuditValidationError(MSSQLAuditError):
 #  Service class                                               #
 # ============================================================ #
 
+def _benchmark_label(gate: str) -> str:
+    """The CIS SQL Server benchmark the gate is scored against."""
+    year = gate.rsplit("_", 1)[-1]
+    names = {
+        "2016": "CIS Microsoft SQL Server 2016 Benchmark v1.4.0",
+        "2019": "CIS Microsoft SQL Server 2019 Benchmark v1.4.0",
+        "2022": "CIS Microsoft SQL Server 2022 Benchmark v1.2.1",
+    }
+    return names.get(year, names["2022"])
+
+
 class MSSQLAuditService:
     """Service for executing and managing SQL Server CIS security audits."""
 
@@ -241,6 +252,7 @@ class MSSQLAuditService:
 
             # 7. Persist session metrics
             session.status = "completed"
+            session.benchmark_version = _benchmark_label(distro)
             session.completed_at = datetime.now(timezone.utc)
             session.total_checks = summary["total_rules_scored"]
             session.passed_checks = summary["passed_scored"]

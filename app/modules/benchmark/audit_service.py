@@ -99,6 +99,7 @@ class BenchmarkAuditService:
             self._insert_results(db, session.id, report["findings"])
 
             session.status = "completed"
+            session.benchmark_version = spec.benchmark
             session.completed_at = datetime.now(timezone.utc)
             session.total_checks = summary["total_rules_scored"]
             session.passed_checks = summary["passed_scored"]

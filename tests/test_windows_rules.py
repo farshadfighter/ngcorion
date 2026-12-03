@@ -95,16 +95,22 @@ class TestRuleSets:
         assert len({r.id for r in rules}) == len(rules)
         assert all(r.id == f"WIN-2025-{r.section}" for r in rules)
 
-    @pytest.mark.parametrize("builder, gate", [
-        (build_win2022_cis_rules, "win_2022"), (build_win2016_cis_rules, "win_2016"),
+    @pytest.mark.parametrize("builder, gate, year", [
+        (build_win2022_cis_rules, "win_2022", "2022"),
+        (build_win2016_cis_rules, "win_2016", "2016"),
     ])
-    def test_older_versions_fall_back_to_the_2025_superset(self, rules, builder, gate):
+    def test_each_version_carries_its_own_section_numbers(self, builder, gate, year):
+        """A 2016 host is scored against WIN-2016-*: the set is that version's, not the
+        2025 set relabelled (see tests/test_windows_version_gates.py)."""
         older = builder()
-        assert [r.id for r in older] == [r.id for r in rules]
+        assert older
+        assert all(r.id == f"WIN-{year}-{r.section}" for r in older)
         assert all(r.versions == [gate] for r in older)
 
     def test_default_entry_point_and_dispatch(self, rules):
         assert [r.id for r in build_all_windows_cis_rules()] == [r.id for r in rules]
+        # An unknown gate still gets a scored set (the newest); the session records which
+        # benchmark that was, so it is never presented as the host's own.
         assert len(build_windows_cis_rules_for_version("no-such-gate")) == len(rules)
 
     def test_rule_attributes(self, rules):
@@ -150,11 +156,11 @@ class TestRuleSets:
 class TestDetection:
     @pytest.mark.parametrize("os_version, year, gate", [
         ({"BuildNumber": "14393"}, "2016", "win_2016"),
-        ({"BuildNumber": "17763"}, "2022", "win_2022"),
+        ({"BuildNumber": "17763"}, "2019", "win_2019"),
         ({"BuildNumber": "20348"}, "2022", "win_2022"),
         ({"BuildNumber": "26100"}, "2025", "win_2025"),
-        ({"BuildNumber": "1", "Caption": "Microsoft Windows Server 2019 Datacenter"}, "2019", "win_2022"),
-        ({"BuildNumber": "1", "Caption": "Something else"}, "unknown", "win_2025"),
+        ({"BuildNumber": "1", "Caption": "Microsoft Windows Server 2019 Datacenter"}, "2019", "win_2019"),
+        ({"BuildNumber": "1", "Caption": "Something else"}, "unknown", "win_unknown"),
     ])
     def test_version_and_gate(self, os_version, year, gate):
         d = dump(OS_VERSION=json.dumps(os_version))
@@ -517,8 +523,10 @@ class TestHardening:
         assert get_windows_verify_statements("NOPE") == []
 
     def test_parameter_map_is_consistent(self):
+        """Every mapped check resolves to a template: a 2016/2019/2022 id resolves to its
+        2025 counterpart, which is the one template shared by all supported versions."""
         for check_id, params in WINDOWS_CHECK_PARAMETER_MAP.items():
-            assert check_id in WINDOWS_HARDENING_TEMPLATES, check_id
+            assert get_windows_hardening_template(check_id) is not None, check_id
             for p in params:
                 assert p in WINDOWS_PARAMETER_REGISTRY, f"{check_id} -> {p}"
 

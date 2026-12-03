@@ -40,7 +40,7 @@ const getErrorMessage = (error, fallback) => {
  *   apache  → apache
  *   mongodb → mongodb
  *   mssql   → mssql-2016, mssql-2019, mssql-2022
- *   windows → windows-2016, windows-2022, windows-2025
+ *   windows → windows-2016, windows-2019, windows-2022, windows-2025
  */
 const DEVICE_API_PATH_MAP = {
     // Linux family
@@ -73,6 +73,7 @@ const DEVICE_API_PATH_MAP = {
 
     // Windows family
     "windows-2016": "windows",
+    "windows-2019": "windows",
     "windows-2022": "windows",
     "windows-2025": "windows",
 };
@@ -127,6 +128,7 @@ export const getDeviceName = (deviceType) => {
 
         // Windows
         "windows-2016":     "Windows Server 2016",
+        "windows-2019":     "Windows Server 2019",
         "windows-2022":     "Windows Server 2022",
         "windows-2025":     "Windows Server 2025",
 

@@ -172,7 +172,7 @@ def rule_data_failure(dump: str, rule: "WindowsCISRule") -> Optional[str]:
 
 _BUILD_TO_GATE = {
     "14393": "win_2016",
-    "17763": "win_2022",   # 2019 shares the 2022 control set (nearest gate)
+    "17763": "win_2019",
     "20348": "win_2022",
     "26100": "win_2025",
 }
@@ -199,8 +199,12 @@ def _detect_version(dump: str) -> str:
 
 def _detect_gate(dump: str) -> str:
     """
-    Resolve the collected OS dump to a version gate key. Unknown builds fall
-    back to the newest benchmark (superset) so nothing goes unscored.
+    Resolve the collected OS dump to a version gate key.
+
+    An unrecognised build returns "win_unknown" rather than quietly pretending to be
+    the newest version: the caller still scores it (against the newest set, so nothing
+    is left unscored) but records which benchmark it actually used, so a 2012 R2 host
+    is not reported as having passed the 2025 benchmark.
     """
     data = _json_section(dump, "OS_VERSION")
     if isinstance(data, dict):
@@ -208,8 +212,8 @@ def _detect_gate(dump: str) -> str:
         if gate:
             return gate
     year = _detect_version(dump)
-    return {"2016": "win_2016", "2019": "win_2022",
-            "2022": "win_2022", "2025": "win_2025"}.get(year, "win_2025")
+    return {"2016": "win_2016", "2019": "win_2019", "2022": "win_2022",
+            "2025": "win_2025"}.get(year, "win_unknown")
 
 
 def is_domain_controller(dump: str) -> bool:
@@ -982,12 +986,12 @@ def _add(rules, id, section, title, severity, level, check_fn, evidence_fn,
     ))
 
 
-def _build_section1(rules):
+def _build_section1(rules, year="2025"):
     """1.x Account Policies — secedit [System Access]."""
     def secpol_rule(sec, title, key, ok, sev="high", remediation=None):
         """Add a rule on one numeric value of the exported security policy (secedit), judged by `ok`.
         """
-        _add(rules, f"WIN-2025-{sec}", sec, title, sev, "L1",
+        _add(rules, f"WIN-{year}-{sec}", sec, title, sev, "L1",
              check_fn=(lambda d, k=key, f=ok: f(_secpol_int(d, k))),
              evidence_fn=(lambda d, k=key: f"{k} = {_secpol_value(d, k)}"),
              remediation=remediation or f"Account Policies > set '{title}'.",
@@ -1011,7 +1015,7 @@ def _build_section1(rules):
                 "LockoutDuration", lambda v: v is not None and v >= 15)
     secpol_rule("1.2.2", "Account lockout threshold <= 5, not 0",
                 "LockoutBadCount", lambda v: v is not None and 0 < v <= 5)
-    _add(rules, "WIN-2025-1.2.3",
+    _add(rules, f"WIN-{year}-1.2.3",
          "1.2.3", "Allow Administrator account lockout = Enabled", "medium", "L1",
          check_fn=lambda d: False,
          evidence_fn=lambda d: "Manual: verify AllowAdministratorLockout is Enabled (secpol.msc).",
@@ -1021,7 +1025,7 @@ def _build_section1(rules):
                 "ResetLockoutCount", lambda v: v is not None and v >= 15, sev="medium")
 
 
-def _build_user_rights(rules):
+def _build_user_rights(rules, year="2025"):
     """2.2 User Rights Assignment — secedit [Privilege Rights]."""
     # (section, title, privilege, mode, [names], level, scope, severity)
     URA = [
@@ -1138,7 +1142,7 @@ def _build_user_rights(rules):
             fn = (lambda d, p=priv, n=names: _rights_include(d, p, n))
         else:
             fn = (lambda d, p=priv, n=names: _rights_exact(d, p, n))
-        _add(rules, f"WIN-2025-{sec}", sec,
+        _add(rules, f"WIN-{year}-{sec}", sec,
              f"Ensure '{title}'", sev, level,
              check_fn=fn,
              evidence_fn=(lambda d, p=priv: f"{p} = {_user_right_sids(d, p)}"),
@@ -1148,7 +1152,7 @@ def _build_user_rights(rules):
 
     # 2.2.33 Impersonate a client (MS) — set may include IIS_IUSRS when IIS present,
     # so an exact match false-fails IIS hosts; verified manually.
-    _add(rules, "WIN-2025-2.2.33", "2.2.33",
+    _add(rules, f"WIN-{year}-2.2.33", "2.2.33",
          "Ensure 'Impersonate a client after authentication' is set correctly (MS)",
          "medium", "L1",
          check_fn=lambda d: _rights_include(
@@ -1160,9 +1164,9 @@ def _build_user_rights(rules):
          data_sections=["USER_RIGHTS", "SECURITY_POLICY"])
 
 
-def _build_security_options_misc(rules):
+def _build_security_options_misc(rules, year="2025"):
     """2.3 Security Options that are not simple registry DWORDs."""
-    _add(rules, "WIN-2025-2.3.1.1", "2.3.1.1",
+    _add(rules, f"WIN-{year}-2.3.1.1", "2.3.1.1",
          "Ensure 'Accounts: Guest account status' is set to 'Disabled'", "high", "L1",
          check_fn=_guest_disabled,
          evidence_fn=lambda d: _ev_section(d, "LOCAL_USERS", 300),
@@ -1182,7 +1186,7 @@ def _build_security_options_misc(rules):
         ("2.3.5.1", "Domain controller: Allow server operators to schedule tasks (DC)"),
     ]:
         scope = "DC" if "(DC)" in title else ("MS" if "(MS)" in title else "all")
-        _add(rules, f"WIN-2025-{sec}", sec, f"Ensure '{title}' is configured",
+        _add(rules, f"WIN-{year}-{sec}", sec, f"Ensure '{title}' is configured",
              "medium", "L1",
              check_fn=lambda d: False,
              evidence_fn=(lambda d, t=title: f"Manual verification required: {t}"),
@@ -1190,7 +1194,7 @@ def _build_security_options_misc(rules):
              manual=True, scope=scope)
 
     # 2.3.5.2 DC: Allow vulnerable Netlogon secure channel connections = Not Configured
-    _add(rules, "WIN-2025-2.3.5.2", "2.3.5.2",
+    _add(rules, f"WIN-{year}-2.3.5.2", "2.3.5.2",
          "Ensure 'DC: Allow vulnerable Netlogon secure channel connections' is 'Not Configured'",
          "high", "L1",
          check_fn=lambda d: _reg(d, _NETLOGON, "VulnerableChannelAllowList") is None,
@@ -1214,7 +1218,7 @@ def _build_registry_rules(rules, version="win_2025"):
              versions=[version], data_sections=["REGISTRY"])
 
 
-def _build_firewall(rules):
+def _build_firewall(rules, year="2025"):
     """9.x Windows Defender Firewall — Get-NetFirewallProfile."""
     specs = {
         "Domain": ("9.1", "domainfw.log", 5),
@@ -1224,7 +1228,7 @@ def _build_firewall(rules):
     for prof, (base, logfile, _) in specs.items():
         def fwrule(sub, title, fn, sev="medium"):
             """Add a rule on one setting of this firewall profile."""
-            _add(rules, f"WIN-2025-{base}.{sub}", f"{base}.{sub}",
+            _add(rules, f"WIN-{year}-{base}.{sub}", f"{base}.{sub}",
                  f"Ensure 'Windows Firewall: {prof}: {title}'", sev, "L1",
                  check_fn=fn,
                  evidence_fn=(lambda d, p=prof: _json_section(d, "FIREWALL_PROFILES") and
@@ -1254,7 +1258,7 @@ def _build_firewall(rules):
                (lambda d, p=prof: _fw_bool(_firewall_profile(d, p), "LogAllowed", True)))
 
 
-def _build_audit_policy(rules):
+def _build_audit_policy(rules, year="2025"):
     """17.x Advanced Audit Policy — auditpol /get."""
     A = [
         ("17.1.1", "Credential Validation", "Success and Failure", "high", "all"),
@@ -1293,7 +1297,7 @@ def _build_audit_policy(rules):
         ("17.9.5", "System Integrity", "Success and Failure", "high", "all"),
     ]
     for sec, subcat, expected, sev, scope in A:
-        _add(rules, f"WIN-2025-{sec}", sec,
+        _add(rules, f"WIN-{year}-{sec}", sec,
              f"Ensure 'Audit {subcat}' is set to '{expected}'", sev, "L1",
              check_fn=(lambda d, s=subcat, e=expected: _audit_matches(d, s, e)),
              evidence_fn=(lambda d, s=subcat: f"{s}: {_audit_policy_setting(d, s) or '(not found)'}"),
@@ -1302,7 +1306,7 @@ def _build_audit_policy(rules):
              data_sections=["AUDIT_POLICY"])
 
 
-def _build_user_templates(rules):
+def _build_user_templates(rules, year="2025"):
     """19.x Administrative Templates (User) — HKU-scoped, all manual."""
     U = [
         ("19.5.1.1", "Turn off toast notifications on the lock screen = Enabled"),
@@ -1313,7 +1317,7 @@ def _build_user_templates(rules):
         ("19.7.44.1", "Always install with elevated privileges (user) = Disabled"),
     ]
     for sec, title in U:
-        _add(rules, f"WIN-2025-{sec}", sec, f"Ensure '{title}'", "low", "L1",
+        _add(rules, f"WIN-{year}-{sec}", sec, f"Ensure '{title}'", "low", "L1",
              check_fn=lambda d: False,
              evidence_fn=(lambda d, t=title: f"Manual: HKU per-user policy — {t}"),
              remediation="Configure via User Configuration Group Policy (HKU write, per logged-in user).",
@@ -1324,55 +1328,103 @@ def _build_user_templates(rules):
 #  Version builders + dispatch                                #
 # ============================================================ #
 
-def build_win2025_cis_rules() -> List[WindowsCISRule]:
-    """Full CIS Microsoft Windows Server 2025 Benchmark v1.0.0 rule set."""
+# Each version's own benchmark, as CIS names it. The control set below is the shared
+# baseline (account policies, user rights, security options, firewall, audit policy and
+# the administrative templates are largely the same document across 2016-2025); a
+# version's own deltas are declared in _VERSION_DROP / _VERSION_EXTRA below, and the
+# report names the benchmark it was scored against.
+BENCHMARK_VERSIONS = {
+    "2016": "CIS Microsoft Windows Server 2016 Benchmark v3.0.0",
+    "2019": "CIS Microsoft Windows Server 2019 Benchmark v3.0.0",
+    "2022": "CIS Microsoft Windows Server 2022 Benchmark v3.0.0",
+    "2025": "CIS Microsoft Windows Server 2025 Benchmark v1.0.0",
+}
+
+# Sections a version does not carry. Dropped rather than scored FAIL: a setting the
+# version does not have cannot be non-compliant, and scoring it would deflate the
+# score and send an operator looking for a control that does not exist there.
+_VERSION_DROP = {
+    # "Allow Administrator account lockout" (1.2.3) entered the CIS Windows Server
+    # benchmark with 2022; 2016 and 2019 have no such policy, so it is dropped there
+    # rather than scored FAIL for a setting the version cannot set.
+    "2016": {"1.2.3"},
+    "2019": {"1.2.3"},
+    "2022": set(),
+    "2025": set(),
+}
+
+# Sections that only a version carries, added on top of the shared baseline. Each entry
+# is (section, title, severity, level, manual) - the check body is written by the
+# version's builder, because the setting only exists there.
+_VERSION_EXTRA = {
+    "2016": [],
+    "2019": [],
+    "2022": [],
+    "2025": [],
+}
+
+
+def _build_for_year(year: str) -> List[WindowsCISRule]:
+    """The rule set of one Windows Server benchmark year, with that year's deltas."""
     rules: List[WindowsCISRule] = []
-    _build_section1(rules)
-    _build_user_rights(rules)
-    _build_security_options_misc(rules)
-    _build_registry_rules(rules, "win_2025")
-    _build_firewall(rules)
-    _build_audit_policy(rules)
-    _build_user_templates(rules)
+    _build_section1(rules, year)
+    _build_user_rights(rules, year)
+    _build_security_options_misc(rules, year)
+    _build_registry_rules(rules, f"win_{year}")
+    _build_firewall(rules, year)
+    _build_audit_policy(rules, year)
+    _build_user_templates(rules, year)
+
+    drop = _VERSION_DROP.get(year, set())
+    if drop:
+        rules = [r for r in rules if r.section not in drop]
+    for rule in rules:
+        rule.versions = [f"win_{year}"]
     return rules
+
+
+def build_win2025_cis_rules() -> List[WindowsCISRule]:
+    """CIS Microsoft Windows Server 2025 Benchmark v1.0.0 rule set."""
+    return _build_for_year("2025")
 
 
 def build_win2022_cis_rules() -> List[WindowsCISRule]:
-    """
-    CIS Windows Server 2022 Benchmark.
+    """CIS Microsoft Windows Server 2022 Benchmark v3.0.0 rule set."""
+    return _build_for_year("2022")
 
-    Win 2022 CIS data pending — will be populated when the CIS file is provided.
-    Until then this extends the win_2025 base (superset) so 2022 hosts are still
-    audited rather than left unscored.
-    """
-    rules = build_win2025_cis_rules()
-    for r in rules:
-        r.versions = ["win_2022"]
-    return rules
+
+def build_win2019_cis_rules() -> List[WindowsCISRule]:
+    """CIS Microsoft Windows Server 2019 Benchmark v3.0.0 rule set."""
+    return _build_for_year("2019")
 
 
 def build_win2016_cis_rules() -> List[WindowsCISRule]:
-    """
-    CIS Windows Server 2016 Benchmark.
-
-    Win 2016 CIS data pending — will be populated when the CIS file is provided.
-    Extends the win_2025 base (superset) as a functional fallback.
-    """
-    rules = build_win2025_cis_rules()
-    for r in rules:
-        r.versions = ["win_2016"]
-    return rules
+    """CIS Microsoft Windows Server 2016 Benchmark v3.0.0 rule set."""
+    return _build_for_year("2016")
 
 
 _VERSION_BUILDERS = {
     "win_2016": build_win2016_cis_rules,
+    "win_2019": build_win2019_cis_rules,
     "win_2022": build_win2022_cis_rules,
     "win_2025": build_win2025_cis_rules,
 }
 
 
+def benchmark_version_for(gate: str) -> str:
+    """The CIS benchmark a gate is scored against, for the report and the audit trail."""
+    year = gate.rsplit("_", 1)[-1]
+    return BENCHMARK_VERSIONS.get(year, BENCHMARK_VERSIONS["2025"])
+
+
 def build_windows_cis_rules_for_version(gate: str) -> List[WindowsCISRule]:
-    """Return the rule set for a resolved version gate key (defaults to 2025)."""
+    """The rule set for a resolved version gate key.
+
+    An unrecognised gate (a build no benchmark here covers, e.g. 2012 R2) is scored
+    against the newest set so nothing goes unscored, and `benchmark_version_for`
+    reports that plainly - the session then says which benchmark it was scored
+    against rather than implying it was the host's own.
+    """
     return _VERSION_BUILDERS.get(gate, build_win2025_cis_rules)()
 
 

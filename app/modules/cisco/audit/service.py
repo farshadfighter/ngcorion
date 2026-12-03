@@ -256,6 +256,7 @@ class AuditService:
 
             # 7. Update session with results
             session.status = "completed"
+            session.benchmark_version = CIS_BENCHMARK_VERSION
             session.completed_at = datetime.now(timezone.utc)
             session.total_checks = report["summary"]["total_rules_scored"]
             session.passed_checks = report["summary"]["passed_scored"]
@@ -640,6 +641,7 @@ class AuditService:
 
             # 7. Update session with results
             session.status = "completed"
+            session.benchmark_version = CIS_BENCHMARK_VERSION
             session.completed_at = datetime.now(timezone.utc)
             session.total_checks = report["summary"]["total_rules_scored"]
             session.passed_checks = report["summary"]["passed_scored"]
