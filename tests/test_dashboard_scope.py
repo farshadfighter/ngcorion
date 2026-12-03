@@ -141,3 +141,44 @@ def test_an_unlimited_user_keeps_every_alert(monkeypatch):
     R = _router(monkeypatch, None)
     alert = _Alert(asset_id=5)
     assert R._own_alert(_AlertDB(alert), 1, _User()) is alert
+
+
+# ----------------------------------------------------------------------
+# Reports
+# ----------------------------------------------------------------------
+
+def test_a_report_covers_only_the_scope_of_the_person_it_is_built_for(monkeypatch):
+    """service.build passes the report's owner, so a scheduled report is scoped exactly
+    like one run by hand."""
+    from app.modules.reports import scope as RS
+    monkeypatch.setattr(RS, "scoped_asset_ids", lambda db, user: [4, 5])
+
+    class _Q:
+        def __init__(self):
+            self.filters = 0
+
+        def options(self, *a):
+            return self
+
+        def filter(self, expr):
+            self.filters += 1
+            return self
+
+        def order_by(self, *a):
+            return self
+
+        def all(self):
+            return []
+
+    class _DB:
+        def query(self, *a):
+            self.q = _Q()
+            return self.q
+
+    db = _DB()
+    RS.assets(db, {"mode": "all"}, object())
+    assert db.q.filters == 1
+
+    db = _DB()
+    RS.assets(db, {"mode": "all"}, None)
+    assert db.q.filters == 0

@@ -28,6 +28,10 @@
   jobs, approval queues - is left out for them rather than shown as an estate-wide number. An alert
   is visible only when it is about an asset in scope, and acknowledging or resolving one outside
   it answers 404.
+- **A report covers only the assets its builder may see.** The asset filter of a report is
+  intersected with the scope of the person it is built for, so a scheduled report is scoped like
+  one run by hand, and the builder's filter options list only the types, sites, owners, zones and
+  assets that appear in that scope.
 
 ## 2.7.1 — 2026-12-02
 

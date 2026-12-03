@@ -253,7 +253,7 @@ def build(db: Session, report: Report, now: Optional[datetime] = None) -> Dict:
     except periods.PeriodError as exc:
         raise ReportError(str(exc)) from exc
     compare = bool(params.get("compare", True))
-    assets = scope.assets(db, params.get("scope") or {})
+    assets = scope.assets(db, params.get("scope") or {}, user)
     report.period_start, report.period_end = period.start, period.end
 
     perms = {}

@@ -109,8 +109,9 @@ def catalog(user: User = Depends(_read), db: Session = Depends(get_db)):
 
 
 @router.get("/scope-options")
-def scope_options(_user: User = Depends(_read), db: Session = Depends(get_db)):
-    return scope_mod.options(db)
+def scope_options(user: User = Depends(_read), db: Session = Depends(get_db)):
+    """The builder's filter options, limited to the caller's scope for a limited operator."""
+    return scope_mod.options(db, user)
 
 
 # ── building ─────────────────────────────────────────────────────────────
