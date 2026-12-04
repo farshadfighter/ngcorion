@@ -444,6 +444,20 @@ def get_apache_audit_commands(distro_id: str = "ubuntu") -> List[Dict[str, Any]]
             "key": "http_protocol_rewrite",
             "section": "5.9"
         },
+        # 5.11 - Access to .git files restricted
+        {
+            "cmd": f"grep -rE -A3 'FilesMatch[^>]*\\.git|DirectoryMatch[^>]*\\.git' {paths['config_dir']}/ 2>/dev/null | grep -vE '^[[:space:]]*#' | head -20 || echo 'not configured'",
+            "sudo": True,
+            "key": "git_files_protection",
+            "section": "5.11"
+        },
+        # 5.12 - Access to .svn files restricted
+        {
+            "cmd": f"grep -rE -A3 'FilesMatch[^>]*\\.svn|DirectoryMatch[^>]*\\.svn' {paths['config_dir']}/ 2>/dev/null | grep -vE '^[[:space:]]*#' | head -20 || echo 'not configured'",
+            "sudo": True,
+            "key": "svn_files_protection",
+            "section": "5.12"
+        },
         # 5.10 - Access to .ht* files restricted
         {
             "cmd": f"grep -rE -A3 'FilesMatch[^>]*\\.ht' {paths['config_dir']}/ 2>/dev/null | grep -vE '^[[:space:]]*#' | head -20 || echo 'not configured'",
@@ -451,33 +465,33 @@ def get_apache_audit_commands(distro_id: str = "ubuntu") -> List[Dict[str, Any]]
             "key": "ht_files_protection",
             "section": "5.10"
         },
-        # 5.11 - Inappropriate file extensions restricted
+        # 5.13 - Inappropriate file extensions restricted
         {
             "cmd": f"grep -rE -A3 '<FilesMatch' {paths['config_dir']}/ 2>/dev/null | head -40 || echo 'not configured'",
             "sudo": True,
             "key": "file_extension_restrictions",
-            "section": "5.11"
+            "section": "5.13"
         },
-        # 5.12 - IP address based requests disallowed
+        # 5.14 - IP address based requests disallowed
         {
             "cmd": f"grep -rE 'RewriteCond.*HTTP_HOST' {paths['config_dir']}/ 2>/dev/null | grep -vE '(^|:)[[:space:]]*#' | head -10 || echo 'not configured'",
             "sudo": True,
             "key": "ip_based_restriction",
-            "section": "5.12"
+            "section": "5.14"
         },
-        # 5.13 - Listen directives with explicit IP addresses
+        # 5.15 - Listen directives with explicit IP addresses
         {
             "cmd": f"grep -rE '^\\s*Listen' {paths['config_dir']}/ 2>/dev/null | grep -vE '(^|:)[[:space:]]*#' | head -10 || echo 'not configured'",
             "sudo": True,
             "key": "listen_directives",
-            "section": "5.13"
+            "section": "5.15"
         },
-        # 5.14 - Browser framing restricted
+        # 5.16 - Browser framing restricted
         {
             "cmd": f"grep -rE 'X-Frame-Options|frame-ancestors' {paths['config_dir']}/ 2>/dev/null | grep -vE '(^|:)[[:space:]]*#' || echo 'not configured'",
             "sudo": True,
             "key": "xfo_header",
-            "section": "5.14"
+            "section": "5.16"
         },
     ])
 
@@ -524,19 +538,6 @@ def get_apache_audit_commands(distro_id: str = "ubuntu") -> List[Dict[str, Any]]
             "section": "6.5"
         },
         # 6.6 - ModSecurity installed and enabled
-        {
-            "cmd": f"{paths['ctl_binary']} -M 2>/dev/null | grep -i security2 || echo 'not loaded'",
-            "sudo": True,
-            "key": "modsecurity_module",
-            "section": "6.6"
-        },
-        # 6.7 - OWASP ModSecurity Core Rule Set
-        {
-            "cmd": f"grep -rEli 'owasp|coreruleset|crs-setup' {paths['config_dir']}/ /etc/modsecurity /etc/httpd/modsecurity.d 2>/dev/null | head -10 || echo 'not found'",
-            "sudo": True,
-            "key": "modsecurity_crs",
-            "section": "6.7"
-        },
     ])
 
     # ==================== SECTION 7: SSL/TLS CONFIGURATION ====================

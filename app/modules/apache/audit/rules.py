@@ -481,9 +481,9 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L2-2.9", cis_section="2.9",
+        id="APACHE-L1-2.9", cis_section="2.9",
         title="Ensure the basic and digest authentication modules are disabled",
-        severity="medium", level="L2",
+        severity="medium", level="L1",
         rationale="Basic and Digest authentication transmit weakly protected credentials and are superseded by stronger mechanisms.",
         remediation="Disable the modules: a2dismod auth_basic auth_digest (Debian) or comment out the LoadModule lines (RHEL)",
         check=lambda d, p: _check_module_disabled(d, "auth_basic_module") and _check_module_disabled(d, "auth_digest_module"),
@@ -730,9 +730,9 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L1-5.2", cis_section="5.2",
+        id="APACHE-L2-5.2", cis_section="5.2",
         title="Ensure Options for the web root directory are restricted",
-        severity="medium", level="L1",
+        severity="medium", level="L2",
         rationale="Indexes, Includes and ExecCGI on the web root expose listings and enable server-side execution.",
         remediation="In the web root <Directory> block set 'Options None' or explicitly remove risky options (-Indexes -Includes -ExecCGI)",
         check=lambda d, p: _docroot_options_minimized(d),
@@ -740,9 +740,9 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L1-5.3", cis_section="5.3",
+        id="APACHE-L2-5.3", cis_section="5.3",
         title="Ensure Options for other directories are minimized",
-        severity="medium", level="L1",
+        severity="medium", level="L2",
         rationale="Every directory granting All/Includes/ExecCGI is a potential execution or disclosure vector.",
         remediation="Review all Options directives and remove All, Includes and ExecCGI wherever they are not strictly required",
         check=lambda d, p: _options_restricted(
@@ -765,9 +765,9 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L1-5.5", cis_section="5.5",
+        id="APACHE-L2-5.5", cis_section="5.5",
         title="Ensure the default CGI content printenv script is removed",
-        severity="high", level="L1",
+        severity="high", level="L2",
         rationale="printenv echoes environment variables, disclosing paths, versions and possibly secrets.",
         remediation="Delete the sample script: rm -f /usr/lib/cgi-bin/printenv /var/www/cgi-bin/printenv",
         check=lambda d, p: "printenv" not in _get_output(d, "test_cgi_files"),
@@ -775,9 +775,9 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L1-5.6", cis_section="5.6",
+        id="APACHE-L2-5.6", cis_section="5.6",
         title="Ensure the default CGI content test-cgi script is removed",
-        severity="high", level="L1",
+        severity="high", level="L2",
         rationale="test-cgi discloses server environment details useful for attack planning.",
         remediation="Delete the sample script: rm -f /usr/lib/cgi-bin/test-cgi /var/www/cgi-bin/test-cgi",
         check=lambda d, p: "test-cgi" not in _get_output(d, "test_cgi_files"),
@@ -785,9 +785,9 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L1-5.7", cis_section="5.7",
+        id="APACHE-L2-5.7", cis_section="5.7",
         title="Ensure HTTP request methods are restricted",
-        severity="medium", level="L1",
+        severity="medium", level="L2",
         rationale="Allowing only GET/POST/HEAD (and OPTIONS where needed) blocks abuse of PUT, DELETE and other methods.",
         remediation=(
             "Wrap content directories with:\n<LimitExcept GET POST OPTIONS>\n"
@@ -842,8 +842,44 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-5.11", cis_section="5.11",
+        title="Ensure access to .git files is restricted",
+        severity="high", level="L1",
+        rationale="A .git directory in the document root exposes the full source history, including secrets that were removed later.",
+        remediation=(
+            "Add:\n<DirectoryMatch \"\\.git\">\n    Require all denied\n</DirectoryMatch>"
+        ),
+        check=lambda d, p: (
+            ".git" in _get_output(d, "git_files_protection")
+            and bool(re.search(
+                r'require all denied|deny from all',
+                _get_output(d, "git_files_protection"), re.IGNORECASE
+            ))
+        ),
+        evidence=lambda d, p: f".git protection: {_ev(d, 'git_files_protection')}"
+    ))
+
+    rules.append(ApacheCISRule(
+        id="APACHE-L1-5.12", cis_section="5.12",
+        title="Ensure access to .svn files is restricted",
+        severity="high", level="L1",
+        rationale="A .svn directory in the document root exposes source and its history.",
+        remediation=(
+            "Add:\n<DirectoryMatch \"\\.svn\">\n    Require all denied\n</DirectoryMatch>"
+        ),
+        check=lambda d, p: (
+            ".svn" in _get_output(d, "svn_files_protection")
+            and bool(re.search(
+                r'require all denied|deny from all',
+                _get_output(d, "svn_files_protection"), re.IGNORECASE
+            ))
+        ),
+        evidence=lambda d, p: f".svn protection: {_ev(d, 'svn_files_protection')}"
+    ))
+
+    rules.append(ApacheCISRule(
+        id="APACHE-L2-5.13", cis_section="5.13",
         title="Ensure access to inappropriate file extensions is restricted",
-        severity="medium", level="L1",
+        severity="medium", level="L2",
         rationale="Backup, source and config files (.bak, .old, .inc, .sql...) left in the docroot leak code and credentials.",
         remediation=(
             "Add a deny rule for risky extensions, e.g.:\n"
@@ -861,9 +897,9 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L1-5.12", cis_section="5.12",
+        id="APACHE-L2-5.14", cis_section="5.14",
         title="Ensure IP address based requests are disallowed",
-        severity="low", level="L1",
+        severity="low", level="L2",
         rationale="Requests addressed to the bare IP bypass name-based virtual hosting and are typical of scanners.",
         remediation=(
             "Enable mod_rewrite and add:\nRewriteEngine On\n"
@@ -877,7 +913,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L2-5.13", cis_section="5.13",
+        id="APACHE-L2-5.15", cis_section="5.15",
         title="Ensure the IP addresses for listening for requests are specified",
         severity="low", level="L2",
         rationale="Binding to specific addresses prevents the server from unintentionally answering on new interfaces.",
@@ -887,13 +923,37 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L1-5.14", cis_section="5.14",
+        id="APACHE-L2-5.16", cis_section="5.16",
         title="Ensure browser framing is restricted",
-        severity="medium", level="L1",
+        severity="medium", level="L2",
         rationale="Without X-Frame-Options/frame-ancestors the site can be embedded and clickjacked.",
         remediation="Add 'Header always set X-Frame-Options \"SAMEORIGIN\"' (or a CSP frame-ancestors policy)",
         check=lambda d, p: _security_header(d, "xfo_header"),
         evidence=lambda d, p: f"Framing headers: {_ev(d, 'xfo_header', 300)}"
+    ))
+
+    rules.append(ApacheCISRule(
+        id="APACHE-L2-5.17", cis_section="5.17",
+        title="Ensure the HTTP Referrer-Policy header is set appropriately",
+        severity="low", level="L2",
+        rationale="A Referrer-Policy limits how much URL information leaks to third parties.",
+        remediation="Add 'Header always set Referrer-Policy \"strict-origin-when-cross-origin\"'",
+        check=lambda d, p: bool(re.search(
+            r'Referrer-Policy\s+\S+', _get_output(d, "referrer_policy_header"), re.IGNORECASE
+        )),
+        evidence=lambda d, p: f"Referrer-Policy: {_ev(d, 'referrer_policy_header', 200)}"
+    ))
+
+    rules.append(ApacheCISRule(
+        id="APACHE-L2-5.18", cis_section="5.18",
+        title="Ensure the HTTP Permissions-Policy header is set appropriately",
+        severity="low", level="L2",
+        rationale="A Permissions-Policy denies browser features the application does not need.",
+        remediation="Add 'Header always set Permissions-Policy \"geolocation=(), microphone=(), camera=()\"'",
+        check=lambda d, p: bool(re.search(
+            r'Permissions-Policy\s+\S+', _get_output(d, "permissions_policy_header"), re.IGNORECASE
+        )),
+        evidence=lambda d, p: f"Permissions-Policy: {_ev(d, 'permissions_policy_header', 200)}"
     ))
 
     # ============ SECTION 6: LOGGING, MONITORING AND MAINTENANCE ============
@@ -915,9 +975,9 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L1-6.2", cis_section="6.2",
+        id="APACHE-L2-6.2", cis_section="6.2",
         title="Ensure a syslog facility is configured for error logging",
-        severity="low", level="L1",
+        severity="low", level="L2",
         rationale="Shipping errors to syslog preserves evidence off-host even if the server is compromised.",
         remediation="Add 'ErrorLog syslog:local1' (alongside central log collection) to the configuration",
         check=lambda d, p: not _not_configured(_get_output(d, "error_log_syslog")),
@@ -970,16 +1030,6 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
         evidence=lambda d, p: f"ModSecurity module: {_ev(d, 'modsecurity_module', 200)}"
     ))
 
-    rules.append(ApacheCISRule(
-        id="APACHE-L2-6.7", cis_section="6.7",
-        title="Ensure the OWASP ModSecurity Core Rule Set is installed and enabled",
-        severity="medium", level="L2",
-        rationale="Without a rule set ModSecurity blocks nothing; the OWASP CRS provides baseline attack detection.",
-        remediation="Install the CRS: apt-get install modsecurity-crs (Debian) or dnf install mod_security_crs (RHEL) and include it in the ModSecurity config",
-        check=lambda d, p: "not found" not in _get_output(d, "modsecurity_crs").lower()
-                          and bool(_get_output(d, "modsecurity_crs").strip()),
-        evidence=lambda d, p: f"CRS references: {_ev(d, 'modsecurity_crs', 300)}"
-    ))
 
     # ============ SECTION 7: SSL/TLS CONFIGURATION ============
 
@@ -1082,9 +1132,9 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L1-7.10", cis_section="7.10",
+        id="APACHE-L2-7.10", cis_section="7.10",
         title="Ensure OCSP stapling is enabled",
-        severity="low", level="L1",
+        severity="low", level="L2",
         rationale="Stapling delivers certificate revocation status without leaking client browsing to the CA.",
         remediation=(
             "Add:\nSSLUseStapling On\n"
@@ -1098,9 +1148,9 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L1-7.11", cis_section="7.11",
+        id="APACHE-L2-7.11", cis_section="7.11",
         title="Ensure HTTP Strict Transport Security (HSTS) is enabled",
-        severity="medium", level="L1",
+        severity="medium", level="L2",
         rationale="HSTS forces browsers to use HTTPS, defeating SSL-stripping downgrade attacks.",
         remediation="Add 'Header always set Strict-Transport-Security \"max-age=31536000; includeSubDomains\"'",
         check=lambda d, p: "strict-transport-security" in _get_output(d, "hsts_header").lower(),
@@ -1146,9 +1196,9 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L1-8.3", cis_section="8.3",
+        id="APACHE-L2-8.3", cis_section="8.3",
         title="Ensure all default Apache content is removed",
-        severity="medium", level="L1",
+        severity="medium", level="L2",
         rationale="Icons, manuals and welcome pages fingerprint the installation and occasionally carry vulnerabilities.",
         remediation="Remove or un-alias default content (manual, icons, welcome page) from all enabled configurations",
         check=lambda d, p: _default_content_removed(d),
@@ -1159,9 +1209,9 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L1-8.4", cis_section="8.4",
+        id="APACHE-L2-8.4", cis_section="8.4",
         title="Ensure ETag response header fields do not include Inodes",
-        severity="low", level="L1",
+        severity="low", level="L2",
         rationale="Inode-based ETags leak filesystem details and allow cross-server correlation of files.",
         remediation="Set 'FileETag None' (or 'FileETag MTime Size') in the Apache configuration",
         check=lambda d, p: not bool(re.search(
@@ -1243,9 +1293,9 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     # ============ SECTION 10: REQUEST LIMITS ============
 
     rules.append(ApacheCISRule(
-        id="APACHE-L1-10.1", cis_section="10.1",
+        id="APACHE-L2-10.1", cis_section="10.1",
         title="Ensure the LimitRequestLine directive is set to 512 or less",
-        severity="low", level="L1",
+        severity="low", level="L2",
         rationale="Oversized request lines are a common vector for buffer abuse and evasion (default is 8190).",
         remediation="Set 'LimitRequestLine 512' in the Apache configuration",
         check=lambda d, p: _directive_max_ok(d, "request_limits", "LimitRequestLine", 512),
@@ -1253,9 +1303,9 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L1-10.2", cis_section="10.2",
+        id="APACHE-L2-10.2", cis_section="10.2",
         title="Ensure the LimitRequestFields directive is set to 100 or less",
-        severity="low", level="L1",
+        severity="low", level="L2",
         rationale="Capping header count limits header-flood memory abuse; the default of 100 is acceptable.",
         remediation="Set 'LimitRequestFields 100' (or less)",
         check=lambda d, p: _directive_max_ok(
@@ -1265,9 +1315,9 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L1-10.3", cis_section="10.3",
+        id="APACHE-L2-10.3", cis_section="10.3",
         title="Ensure the LimitRequestFieldsize directive is set to 1024 or less",
-        severity="low", level="L1",
+        severity="low", level="L2",
         rationale="Restricting individual header size (default 8190) limits memory abuse per request.",
         remediation="Set 'LimitRequestFieldSize 1024' in the Apache configuration",
         check=lambda d, p: _directive_max_ok(d, "request_limits", "LimitRequestFieldSize", 1024),
@@ -1275,9 +1325,9 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
     ))
 
     rules.append(ApacheCISRule(
-        id="APACHE-L1-10.4", cis_section="10.4",
+        id="APACHE-L2-10.4", cis_section="10.4",
         title="Ensure the LimitRequestBody directive is set to 102400 or less",
-        severity="low", level="L1",
+        severity="low", level="L2",
         rationale="An unlimited request body (the default) allows resource-exhaustion uploads.",
         remediation="Set 'LimitRequestBody 102400' (raise only for endpoints that genuinely need uploads)",
         check=lambda d, p: _directive_max_ok(d, "request_limits", "LimitRequestBody", 102400),

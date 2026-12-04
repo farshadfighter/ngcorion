@@ -92,6 +92,24 @@ APACHE_PARAMETER_REGISTRY: Dict[str, ParameterMetadata] = {
         required=True,
         placeholder="/etc/ssl/private/server.key"
     ),
+    "REFERRER_POLICY": ParameterMetadata(
+        name="REFERRER_POLICY",
+        input_type="text",
+        label="Referrer-Policy Header",
+        description="Referrer-Policy response header value (CIS 5.17).",
+        required=False,
+        default="strict-origin-when-cross-origin",
+        placeholder="strict-origin-when-cross-origin",
+    ),
+    "PERMISSIONS_POLICY": ParameterMetadata(
+        name="PERMISSIONS_POLICY",
+        input_type="text",
+        label="Permissions-Policy Header",
+        description="Permissions-Policy response header value (CIS 5.18).",
+        required=False,
+        default="geolocation=(), microphone=(), camera=()",
+        placeholder="geolocation=(), microphone=(), camera=()",
+    ),
     "RESTRICTED_EXTENSIONS": ParameterMetadata(
         name="RESTRICTED_EXTENSIONS",
         input_type="text",
@@ -128,7 +146,7 @@ APACHE_CHECK_PARAMETER_MAP: Dict[str, List[str]] = {
     "APACHE-L1-2.6": [],                    # Disable proxy
     "APACHE-L1-2.7": [],                    # Disable userdir
     "APACHE-L1-2.8": [],                    # Disable info
-    "APACHE-L2-2.9": [],                    # Disable basic/digest auth
+    "APACHE-L1-2.9": [],                    # Disable basic/digest auth
 
     # Section 3: Permissions and ownership (no params)
     "APACHE-L1-3.2": [],                    # Invalid shell
@@ -146,15 +164,19 @@ APACHE_CHECK_PARAMETER_MAP: Dict[str, List[str]] = {
 
     # Section 5: Features, content and options
     "APACHE-L1-5.1": [],                    # Options None for root dir
-    "APACHE-L1-5.2": [],                    # Web root options restricted
+    "APACHE-L2-5.2": [],                    # Web root options restricted
     "APACHE-L1-5.4": [],                    # Remove default HTML content
-    "APACHE-L1-5.5": [],                    # Remove printenv
-    "APACHE-L1-5.6": [],                    # Remove test-cgi
+    "APACHE-L2-5.5": [],                    # Remove printenv
+    "APACHE-L2-5.6": [],                    # Remove test-cgi
     "APACHE-L1-5.8": [],                    # Disable TRACE
     "APACHE-L1-5.10": [],                   # Restrict .ht* files
-    "APACHE-L1-5.11": ["RESTRICTED_EXTENSIONS"],  # Restrict extensions (has default)
-    "APACHE-L2-5.13": ["LISTEN_IP"],        # Explicit Listen IPs (required)
-    "APACHE-L1-5.14": ["X_FRAME_OPTIONS"],  # Framing (has default)
+    "APACHE-L1-5.11": [],                   # Restrict .git directories
+    "APACHE-L1-5.12": [],                   # Restrict .svn directories
+    "APACHE-L2-5.13": ["RESTRICTED_EXTENSIONS"],  # Restrict extensions (has default)
+    "APACHE-L2-5.15": ["LISTEN_IP"],        # Explicit Listen IPs (required)
+    "APACHE-L2-5.16": ["X_FRAME_OPTIONS"],  # Framing (has default)
+    "APACHE-L2-5.17": ["REFERRER_POLICY"],  # Referrer-Policy (has default)
+    "APACHE-L2-5.18": ["PERMISSIONS_POLICY"],  # Permissions-Policy (has default)
 
     # Section 6: Logging, monitoring, maintenance
     "APACHE-L1-6.1": [],                    # Error log + level
@@ -162,7 +184,6 @@ APACHE_CHECK_PARAMETER_MAP: Dict[str, List[str]] = {
     "APACHE-L1-6.4": [],                    # Log rotation
     "APACHE-L1-6.5": [],                    # Apply patches
     "APACHE-L2-6.6": [],                    # ModSecurity
-    "APACHE-L2-6.7": [],                    # OWASP CRS
 
     # Section 7: SSL/TLS
     "APACHE-L1-7.1": [],                            # Enable mod_ssl
@@ -173,15 +194,15 @@ APACHE_CHECK_PARAMETER_MAP: Dict[str, List[str]] = {
     "APACHE-L1-7.6": [],                            # Insecure renegotiation off
     "APACHE-L1-7.7": [],                            # SSL compression off
     "APACHE-L1-7.8": ["SSL_CIPHER_SUITE"],          # Medium ciphers (has default)
-    "APACHE-L1-7.10": [],                           # OCSP stapling
-    "APACHE-L1-7.11": ["HSTS_MAX_AGE"],             # HSTS (has default)
+    "APACHE-L2-7.10": [],                           # OCSP stapling
+    "APACHE-L2-7.11": ["HSTS_MAX_AGE"],             # HSTS (has default)
     "APACHE-L2-7.12": ["SSL_CIPHER_SUITE"],         # Forward secrecy (has default)
 
     # Section 8: Information leakage
     "APACHE-L1-8.1": [],                    # ServerTokens Prod
     "APACHE-L1-8.2": [],                    # ServerSignature Off
-    "APACHE-L1-8.3": [],                    # Remove default content
-    "APACHE-L1-8.4": [],                    # FileETag None
+    "APACHE-L2-8.3": [],                    # Remove default content
+    "APACHE-L2-8.4": [],                    # FileETag None
 
     # Section 9: DoS mitigations
     "APACHE-L1-9.1": [],                    # Timeout 10
@@ -192,10 +213,10 @@ APACHE_CHECK_PARAMETER_MAP: Dict[str, List[str]] = {
     "APACHE-L1-9.6": [],                    # Body read timeout
 
     # Section 10: Request limits
-    "APACHE-L1-10.1": [],                   # LimitRequestLine 512
-    "APACHE-L1-10.2": [],                   # LimitRequestFields 100
-    "APACHE-L1-10.3": [],                   # LimitRequestFieldSize 1024
-    "APACHE-L1-10.4": [],                   # LimitRequestBody 102400
+    "APACHE-L2-10.1": [],                   # LimitRequestLine 512
+    "APACHE-L2-10.2": [],                   # LimitRequestFields 100
+    "APACHE-L2-10.3": [],                   # LimitRequestFieldSize 1024
+    "APACHE-L2-10.4": [],                   # LimitRequestBody 102400
 
     # Section 11: SELinux (RHEL)
     "APACHE-L2-11.1": [],                   # Enforcing mode

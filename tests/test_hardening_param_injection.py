@@ -325,7 +325,7 @@ class TestMongoDBInjection:
             get_mongodb_template_commands,
         )
         with pytest.raises(ParameterSecurityError):
-            get_mongodb_template_commands("MONGO-L1-004", {"KEYFILE_PATH": payload})
+            get_mongodb_template_commands("MONGO-L2-004", {"KEYFILE_PATH": payload})
 
     @pytest.mark.parametrize("payload", [
         "mongod; rm -rf /",
@@ -398,7 +398,7 @@ class TestMongoDBInjection:
             get_mongodb_template_commands,
         )
         commands = get_mongodb_template_commands(
-            "MONGO-L1-004", {"KEYFILE_PATH": "/etc/mongodb/keyfile"}
+            "MONGO-L2-004", {"KEYFILE_PATH": "/etc/mongodb/keyfile"}
         )
         assert any("/etc/mongodb/keyfile" in c for c in commands)
 
@@ -407,7 +407,7 @@ class TestMongoDBInjection:
             get_mongodb_template_commands,
         )
         with pytest.raises(ParameterSecurityError):
-            get_mongodb_template_commands("MONGO-L2-020", {"MONGO_PORT": "27017; rm -rf /"})
+            get_mongodb_template_commands("MONGO-L1-020", {"MONGO_PORT": "27017; rm -rf /"})
 
 
 class TestApacheInjection:
@@ -449,7 +449,7 @@ class TestApacheInjection:
         )
         value = "bak|old|orig|save|inc|sql|ini|log|sh"
         commands = get_apache_template_commands_for_distro(
-            "APACHE-L1-5.11", "ubuntu", {"RESTRICTED_EXTENSIONS": value}
+            "APACHE-L2-5.13", "ubuntu", {"RESTRICTED_EXTENSIONS": value}
         )
         assert any(value in c for c in commands)
 
@@ -459,7 +459,7 @@ class TestApacheInjection:
         )
         with pytest.raises(ParameterSecurityError):
             get_apache_template_commands_for_distro(
-                "APACHE-L1-5.14", "ubuntu", {"X_FRAME_OPTIONS": "evil\" ; rm -rf / #"}
+                "APACHE-L2-5.16", "ubuntu", {"X_FRAME_OPTIONS": "evil\" ; rm -rf / #"}
             )
 
     def test_listen_ip_rejects_shell_breakout(self):
@@ -468,7 +468,7 @@ class TestApacheInjection:
         )
         with pytest.raises(ParameterSecurityError):
             get_apache_template_commands_for_distro(
-                "APACHE-L2-5.13", "ubuntu", {"LISTEN_IP": "10.0.0.5`id`"}
+                "APACHE-L2-5.15", "ubuntu", {"LISTEN_IP": "10.0.0.5`id`"}
             )
 
 

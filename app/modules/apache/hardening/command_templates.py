@@ -318,7 +318,7 @@ _register(_module_template(
 ))
 
 _register(_module_template(
-    "APACHE-L2-2.9", "Disable the basic and digest authentication modules",
+    "APACHE-L1-2.9", "Disable the basic and digest authentication modules",
     "auth_basic auth_digest", ["auth_basic_module", "auth_digest_module"],
     "auth_basic_module",
 ))
@@ -469,7 +469,7 @@ _register(ApacheHardeningTemplate(
 ))
 
 _register(ApacheHardeningTemplate(
-    check_id="APACHE-L1-5.2",
+    check_id="APACHE-L2-5.2",
     description="Restrict Options for the web root directory",
     commands_debian=[
         _DEB_BACKUP,
@@ -512,7 +512,7 @@ _register(ApacheHardeningTemplate(
 ))
 
 _register(ApacheHardeningTemplate(
-    check_id="APACHE-L1-5.5",
+    check_id="APACHE-L2-5.5",
     description="Remove the default printenv CGI script",
     commands_debian=[_DEB_BACKUP, "rm -f /usr/lib/cgi-bin/printenv /var/www/cgi-bin/printenv"],
     commands_rhel=[_RH_BACKUP, "rm -f /var/www/cgi-bin/printenv /usr/lib/cgi-bin/printenv"],
@@ -522,7 +522,7 @@ _register(ApacheHardeningTemplate(
 ))
 
 _register(ApacheHardeningTemplate(
-    check_id="APACHE-L1-5.6",
+    check_id="APACHE-L2-5.6",
     description="Remove the default test-cgi script",
     commands_debian=[_DEB_BACKUP, "rm -f /usr/lib/cgi-bin/test-cgi /var/www/cgi-bin/test-cgi"],
     commands_rhel=[_RH_BACKUP, "rm -f /var/www/cgi-bin/test-cgi /usr/lib/cgi-bin/test-cgi"],
@@ -547,6 +547,36 @@ _register(ApacheHardeningTemplate(
 ))
 
 _register(ApacheHardeningTemplate(
+    check_id="APACHE-L1-5.11",
+    description="Deny access to .git directories",
+    commands_debian=[
+        _DEB_BACKUP,
+        "printf '\n<DirectoryMatch \"\\\\.git\">\\n    Require all denied\\n</DirectoryMatch>\\n' >> /etc/apache2/apache2.conf",
+    ],
+    commands_rhel=[
+        _RH_BACKUP,
+        "printf '\n<DirectoryMatch \"\\\\.git\">\\n    Require all denied\\n</DirectoryMatch>\\n' >> /etc/httpd/conf/httpd.conf",
+    ],
+    verify_commands_debian=[f"{_DEB_T} && grep -rqE 'DirectoryMatch.*\\\\.git' /etc/apache2/ && echo 'PASS' || echo 'FAIL'"],
+    verify_commands_rhel=[f"{_RH_T} && grep -rqE 'DirectoryMatch.*\\\\.git' /etc/httpd/ && echo 'PASS' || echo 'FAIL'"],
+))
+
+_register(ApacheHardeningTemplate(
+    check_id="APACHE-L1-5.12",
+    description="Deny access to .svn directories",
+    commands_debian=[
+        _DEB_BACKUP,
+        "printf '\n<DirectoryMatch \"\\\\.svn\">\\n    Require all denied\\n</DirectoryMatch>\\n' >> /etc/apache2/apache2.conf",
+    ],
+    commands_rhel=[
+        _RH_BACKUP,
+        "printf '\n<DirectoryMatch \"\\\\.svn\">\\n    Require all denied\\n</DirectoryMatch>\\n' >> /etc/httpd/conf/httpd.conf",
+    ],
+    verify_commands_debian=[f"{_DEB_T} && grep -rqE 'DirectoryMatch.*\\\\.svn' /etc/apache2/ && echo 'PASS' || echo 'FAIL'"],
+    verify_commands_rhel=[f"{_RH_T} && grep -rqE 'DirectoryMatch.*\\\\.svn' /etc/httpd/ && echo 'PASS' || echo 'FAIL'"],
+))
+
+_register(ApacheHardeningTemplate(
     check_id="APACHE-L1-5.10",
     description="Restrict access to .ht* files",
     commands_debian=[
@@ -562,7 +592,7 @@ _register(ApacheHardeningTemplate(
 ))
 
 _register(ApacheHardeningTemplate(
-    check_id="APACHE-L1-5.11",
+    check_id="APACHE-L2-5.13",
     description="Restrict access to inappropriate file extensions ({RESTRICTED_EXTENSIONS})",
     commands_debian=[
         _DEB_SEC_BACKUP,
@@ -578,7 +608,7 @@ _register(ApacheHardeningTemplate(
 ))
 
 _register(ApacheHardeningTemplate(
-    check_id="APACHE-L2-5.13",
+    check_id="APACHE-L2-5.15",
     description="Bind listeners to a specific IP address ({LISTEN_IP})",
     commands_debian=[
         f"cp -f {_D['ports_conf'] if 'ports_conf' in _D else '/etc/apache2/ports.conf'} /etc/apache2/ports.conf.bak.cis 2>/dev/null || true",
@@ -593,7 +623,7 @@ _register(ApacheHardeningTemplate(
 ))
 
 _register(ApacheHardeningTemplate(
-    check_id="APACHE-L1-5.14",
+    check_id="APACHE-L2-5.16",
     description="Restrict browser framing with X-Frame-Options ({X_FRAME_OPTIONS})",
     commands_debian=[
         _DEB_SEC_BACKUP,
@@ -607,6 +637,38 @@ _register(ApacheHardeningTemplate(
     ],
     verify_commands_debian=[f"{_DEB_T} && grep -q 'X-Frame-Options' {_DEB_SEC} && echo 'PASS' || echo 'FAIL'"],
     verify_commands_rhel=[f"{_RH_T} && grep -q 'X-Frame-Options' {_RH_SEC} && echo 'PASS' || echo 'FAIL'"],
+))
+
+_register(ApacheHardeningTemplate(
+    check_id="APACHE-L2-5.17",
+    description="Set the Referrer-Policy response header ({REFERRER_POLICY})",
+    commands_debian=[
+        _DEB_BACKUP,
+        "a2enmod headers >/dev/null 2>&1 || true",
+        "grep -q 'Referrer-Policy' /etc/apache2/conf-enabled/security.conf 2>/dev/null || printf 'Header always set Referrer-Policy \"{REFERRER_POLICY}\"\\n' >> /etc/apache2/conf-enabled/security.conf",
+    ],
+    commands_rhel=[
+        _RH_BACKUP,
+        "grep -q 'Referrer-Policy' /etc/httpd/conf/httpd.conf || printf 'Header always set Referrer-Policy \"{REFERRER_POLICY}\"\\n' >> /etc/httpd/conf/httpd.conf",
+    ],
+    verify_commands_debian=[f"{_DEB_T} && grep -rq 'Referrer-Policy' /etc/apache2/ && echo 'PASS' || echo 'FAIL'"],
+    verify_commands_rhel=[f"{_RH_T} && grep -rq 'Referrer-Policy' /etc/httpd/ && echo 'PASS' || echo 'FAIL'"],
+))
+
+_register(ApacheHardeningTemplate(
+    check_id="APACHE-L2-5.18",
+    description="Set the Permissions-Policy response header ({PERMISSIONS_POLICY})",
+    commands_debian=[
+        _DEB_BACKUP,
+        "a2enmod headers >/dev/null 2>&1 || true",
+        "grep -q 'Permissions-Policy' /etc/apache2/conf-enabled/security.conf 2>/dev/null || printf 'Header always set Permissions-Policy \"{PERMISSIONS_POLICY}\"\\n' >> /etc/apache2/conf-enabled/security.conf",
+    ],
+    commands_rhel=[
+        _RH_BACKUP,
+        "grep -q 'Permissions-Policy' /etc/httpd/conf/httpd.conf || printf 'Header always set Permissions-Policy \"{PERMISSIONS_POLICY}\"\\n' >> /etc/httpd/conf/httpd.conf",
+    ],
+    verify_commands_debian=[f"{_DEB_T} && grep -rq 'Permissions-Policy' /etc/apache2/ && echo 'PASS' || echo 'FAIL'"],
+    verify_commands_rhel=[f"{_RH_T} && grep -rq 'Permissions-Policy' /etc/httpd/ && echo 'PASS' || echo 'FAIL'"],
 ))
 
 
@@ -692,21 +754,6 @@ _register(ApacheHardeningTemplate(
     verify_commands_rhel=[f"{_RH_T} && httpd -M 2>/dev/null | grep -q security2 && echo 'PASS' || echo 'FAIL'"],
 ))
 
-_register(ApacheHardeningTemplate(
-    check_id="APACHE-L2-6.7",
-    description="Install and enable the OWASP ModSecurity Core Rule Set",
-    commands_debian=[
-        _DEB_BACKUP,
-        "apt-get install -y modsecurity-crs 2>&1 | tail -3",
-        "test -f /etc/modsecurity/modsecurity.conf || cp /etc/modsecurity/modsecurity.conf-recommended /etc/modsecurity/modsecurity.conf 2>/dev/null || true",
-    ],
-    commands_rhel=[
-        _RH_BACKUP,
-        "dnf install -y mod_security_crs 2>&1 | tail -3",
-    ],
-    verify_commands_debian=[f"{_DEB_T} && ls /usr/share/modsecurity-crs 2>/dev/null | grep -q . && echo 'PASS' || echo 'FAIL'"],
-    verify_commands_rhel=[f"{_RH_T} && rpm -q mod_security_crs >/dev/null 2>&1 && echo 'PASS' || echo 'FAIL'"],
-))
 
 
 # ==================== SECTION 7: SSL/TLS CONFIGURATION ====================
@@ -830,7 +877,7 @@ _register(ApacheHardeningTemplate(
 ))
 
 _register(ApacheHardeningTemplate(
-    check_id="APACHE-L1-7.10",
+    check_id="APACHE-L2-7.10",
     description="Enable OCSP stapling",
     commands_debian=[
         _DEB_SSL_BACKUP,
@@ -847,7 +894,7 @@ _register(ApacheHardeningTemplate(
 ))
 
 _register(ApacheHardeningTemplate(
-    check_id="APACHE-L1-7.11",
+    check_id="APACHE-L2-7.11",
     description="Enable HTTP Strict Transport Security ({HSTS_MAX_AGE}s)",
     commands_debian=[
         _DEB_SEC_BACKUP,
@@ -899,7 +946,7 @@ _register(ApacheHardeningTemplate(
 ))
 
 _register(ApacheHardeningTemplate(
-    check_id="APACHE-L1-8.3",
+    check_id="APACHE-L2-8.3",
     description="Remove all default Apache content",
     commands_debian=list(_DEFAULT_CONTENT_DEB),
     commands_rhel=list(_DEFAULT_CONTENT_RHEL),
@@ -909,7 +956,7 @@ _register(ApacheHardeningTemplate(
 ))
 
 _register(ApacheHardeningTemplate(
-    check_id="APACHE-L1-8.4",
+    check_id="APACHE-L2-8.4",
     description="Ensure ETag headers do not expose inodes (FileETag None)",
     commands_debian=[_DEB_BACKUP, _directive_cmds(_DEB_MAIN, "FileETag", "None")],
     commands_rhel=[_RH_BACKUP, _directive_cmds(_RH_MAIN, "FileETag", "None")],
@@ -985,22 +1032,22 @@ _register(_reqtimeout_template(
 # ==================== SECTION 10: REQUEST LIMITS ====================
 
 _register(_simple_directive_template(
-    "APACHE-L1-10.1", "Set LimitRequestLine to 512",
+    "APACHE-L2-10.1", "Set LimitRequestLine to 512",
     "LimitRequestLine", "512", r"^\s*LimitRequestLine 512$",
 ))
 
 _register(_simple_directive_template(
-    "APACHE-L1-10.2", "Set LimitRequestFields to 100",
+    "APACHE-L2-10.2", "Set LimitRequestFields to 100",
     "LimitRequestFields", "100", r"^\s*LimitRequestFields 100$",
 ))
 
 _register(_simple_directive_template(
-    "APACHE-L1-10.3", "Set LimitRequestFieldSize to 1024",
+    "APACHE-L2-10.3", "Set LimitRequestFieldSize to 1024",
     "LimitRequestFieldSize", "1024", r"^\s*LimitRequestFieldSize 1024$",
 ))
 
 _register(_simple_directive_template(
-    "APACHE-L1-10.4", "Set LimitRequestBody to 102400",
+    "APACHE-L2-10.4", "Set LimitRequestBody to 102400",
     "LimitRequestBody", "102400", r"^\s*LimitRequestBody 102400$",
 ))
 
