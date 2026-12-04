@@ -56,6 +56,16 @@ def _good_dump(**overrides):
         EX_ROLES=json.dumps(["admin1", "admin2"]),
         EX_REGISTRY=_registry(),
         EX_SMB=json.dumps({"RequireSecuritySignature": True, "EnableSecuritySignature": True}),
+        EX_MOBILE=json.dumps([{"Name": "Default", "AllowNonProvisionableDevices": False,
+                               "PasswordEnabled": True, "MinPasswordLength": 8,
+                               "RequireDeviceEncryption": True, "AllowSimplePassword": False,
+                               "PasswordExpiration": "90.00:00:00"}]),
+        EX_OWA_FEAT=json.dumps([{"Name": "Default", "DirectFileAccessOnPublicComputersEnabled": False,
+                                 "DirectFileAccessOnPrivateComputersEnabled": True}]),
+        EX_TRANSPORT_RULES=json.dumps([{"Name": "Block exe", "State": "Enabled", "Priority": 0}]),
+        EX_ACCEPTED=json.dumps([{"DomainName": "example.com", "DomainType": "Authoritative"}]),
+        EX_JOURNAL=json.dumps(0),
+        EX_DKIM=json.dumps([{"Domain": "example.com", "Enabled": True, "Status": "Valid"}]),
     )
     sections.update(overrides)
     return assemble(sections)
@@ -83,6 +93,27 @@ def test_a_compliant_server_passes_every_automatic_check():
     ("EX_SMB", json.dumps({"RequireSecuritySignature": False, "EnableSecuritySignature": False}), "EXCH-6.1"),
 ])
 def test_a_weak_setting_fails_its_check(section, value, rule):
+    findings = _findings(_good_dump(**{section: value}))
+    assert findings[rule]["compliant"] is False
+
+
+@pytest.mark.parametrize("section,value,rule", [
+    ("EX_OWA_FEAT", json.dumps([{"Name": "Default",
+                                 "DirectFileAccessOnPublicComputersEnabled": True}]), "EXCH-3.5"),
+    ("EX_MOBILE", json.dumps([{"Name": "Default", "PasswordEnabled": False,
+                               "RequireDeviceEncryption": True, "AllowNonProvisionableDevices": False,
+                               "PasswordExpiration": "90.00:00:00"}]), "EXCH-3.6"),
+    ("EX_MOBILE", json.dumps([{"Name": "Default", "PasswordEnabled": True,
+                               "RequireDeviceEncryption": False, "AllowNonProvisionableDevices": False,
+                               "PasswordExpiration": "90.00:00:00"}]), "EXCH-3.7"),
+    ("EX_MOBILE", json.dumps([{"Name": "Default", "PasswordEnabled": True,
+                               "RequireDeviceEncryption": True, "AllowNonProvisionableDevices": True,
+                               "PasswordExpiration": "90.00:00:00"}]), "EXCH-3.8"),
+    ("EX_TRANSPORT_RULES", json.dumps([{"Name": "Old", "State": "Disabled"}]), "EXCH-4.4"),
+    ("EX_ACCEPTED", json.dumps([{"DomainName": "other.com", "DomainType": "ExternalRelay"}]), "EXCH-4.5"),
+    ("EX_DKIM", json.dumps([{"Domain": "example.com", "Enabled": False}]), "EXCH-6.2"),
+])
+def test_an_expanded_weak_setting_fails_its_check(section, value, rule):
     findings = _findings(_good_dump(**{section: value}))
     assert findings[rule]["compliant"] is False
 

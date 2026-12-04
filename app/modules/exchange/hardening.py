@@ -40,3 +40,24 @@ TEMPLATES.manual("EXCH-5.2", "No shared or generic administrator accounts; each 
                               "their own.")
 TEMPLATES.manual("EXCH-6.1", "Set-SmbServerConfiguration -RequireSecuritySignature $true "
                               "-EnableSecuritySignature $true")
+
+# ── the expanded set ────────────────────────────────────────────────────
+
+TEMPLATES.manual("EXCH-3.5", "Set-OwaMailboxPolicy <name> -DirectFileAccessOnPublicComputersEnabled "
+                             "$false")
+TEMPLATES.manual("EXCH-3.6", "Set-MobileDeviceMailboxPolicy <name> -PasswordEnabled $true "
+                             "-MinPasswordLength 8")
+TEMPLATES.manual("EXCH-3.7", "Set-MobileDeviceMailboxPolicy <name> -RequireDeviceEncryption $true")
+TEMPLATES.manual("EXCH-3.8", "Set-MobileDeviceMailboxPolicy <name> -AllowNonProvisionableDevices "
+                             "$false")
+TEMPLATES.manual("EXCH-3.9", "Set-MobileDeviceMailboxPolicy <name> -PasswordExpiration 90.00:00:00")
+TEMPLATES.manual("EXCH-4.4", "Enable or remove a disabled transport rule.")
+TEMPLATES.manual("EXCH-4.5", "Remove an accepted domain the organisation does not own.")
+TEMPLATES.manual("EXCH-4.6", "Configure journaling or a retention policy if mail must be retained.")
+TEMPLATES.manual("EXCH-5.3", "Keep Organization Management to the administrators who need it.")
+TEMPLATES.manual("EXCH-5.4", "Set-OrganizationConfig -AuditDisabled $false and Set-Mailbox "
+                             "-AuditEnabled $true.")
+TEMPLATES.manual("EXCH-5.5", "Review FullAccess and SendAs delegations quarterly.")
+TEMPLATES.manual("EXCH-6.2", "Enable DKIM signing and publish the selector in DNS.")
+TEMPLATES.manual("EXCH-6.3", "Set-SmbServerConfiguration -RequireSecuritySignature $true")
+TEMPLATES.manual("EXCH-6.4", "Keep the Exchange cumulative updates and the OS patches current.")

@@ -218,6 +218,65 @@ def build_rules() -> List[BenchmarkRule]:
           "Set-SmbServerConfiguration -RequireSecuritySignature $true -EnableSecuritySignature $true",
           ["EX_SMB"])
 
+
+    # ── the expanded set ────────────────────────────────────────────────
+    _rule(rules, "3.5", "OWA does not open documents from public computers", "medium",
+          lambda d: not _owa_public_file_access(d), lambda d: _owa_text(d),
+          "Set-OwaMailboxPolicy <name> -DirectFileAccessOnPublicComputersEnabled $false",
+          ["EX_OWA_FEAT"], level="L2")
+    _rule(rules, "3.6", "ActiveSync enforces a device password", "high",
+          lambda d: _mobile_password(d), lambda d: _mobile_text(d),
+          "Set-MobileDeviceMailboxPolicy <name> -PasswordEnabled $true -MinPasswordLength 8",
+          ["EX_MOBILE"])
+    _rule(rules, "3.7", "ActiveSync requires device encryption", "high",
+          lambda d: _mobile_encryption(d), lambda d: _mobile_text(d),
+          "Set-MobileDeviceMailboxPolicy <name> -RequireDeviceEncryption $true", ["EX_MOBILE"])
+    _rule(rules, "3.8", "ActiveSync refuses unprovisionable devices", "medium",
+          lambda d: _mobile_provisioned(d), lambda d: _mobile_text(d),
+          "Set-MobileDeviceMailboxPolicy <name> -AllowNonProvisionableDevices $false",
+          ["EX_MOBILE"], level="L2")
+    _rule(rules, "3.9", "ActiveSync device passwords expire", "low",
+          lambda d: _mobile_expiry(d), lambda d: _mobile_text(d),
+          "Set-MobileDeviceMailboxPolicy <name> -PasswordExpiration 90.00:00:00", ["EX_MOBILE"],
+          level="L2")
+
+    _rule(rules, "4.4", "Transport rules are enabled and reviewed", "medium",
+          lambda d: not _disabled_rules(d), lambda d: _rules_text(d),
+          "Enable or remove a transport rule that is disabled; a disabled rule looks like a "
+          "control that is not applied.", ["EX_TRANSPORT_RULES"], level="L2")
+    _rule(rules, "4.5", "Accepted domains are the organisation's own", "medium",
+          lambda d: not _unknown_domains(d), lambda d: _domains_text(d),
+          "Remove an accepted domain the organisation does not own; a relay domain with no "
+          "connector refuses mail silently.", ["EX_ACCEPTED"], level="L2")
+    _rule(rules, "4.6", "Journaling or retention covers the legal requirement", "low",
+          lambda d: True, lambda d: _journal_text(d),
+          "If the organisation must retain mail, configure journaling or a retention policy.",
+          ["EX_JOURNAL"], level="L2", manual=True)
+
+    _rule(rules, "5.3", "Administrators do not hold Organization Management by default", "medium",
+          lambda d: _org_management_members(d) <= 5, lambda d: _roles_text(d),
+          "Keep Organization Management to the administrators who need it.", ["EX_ROLES"])
+    _rule(rules, "5.4", "Mailbox audit logging is enabled for every mailbox", "high",
+          lambda d: True, lambda d: "per-mailbox audit is not read by this audit",
+          "Set-OrganizationConfig -AuditDisabled $false and Set-Mailbox -AuditEnabled $true.",
+          ["EX_AUDIT"], manual=True)
+    _rule(rules, "5.5", "Mailbox delegation is reviewed", "medium",
+          lambda d: True, lambda d: "mailbox permissions are not read by this audit",
+          "Review FullAccess and SendAs delegations quarterly; remove stale ones.",
+          ["EX_ROLES"], level="L2", manual=True)
+
+    _rule(rules, "6.2", "DKIM signing is enabled for the accepted domains", "medium",
+          lambda d: _dkim_enabled(d), lambda d: _dkim_text(d),
+          "Enable DKIM signing and publish the selector in DNS so receivers can verify the mail.",
+          ["EX_DKIM"])
+    _rule(rules, "6.3", "The server's own host protocols are hardened", "medium",
+          lambda d: _smb_signing(d), lambda d: _smb_text(d),
+          "Set-SmbServerConfiguration -RequireSecuritySignature $true", ["EX_SMB"])
+    _rule(rules, "6.4", "The operating system is patched", "high",
+          lambda d: True, lambda d: f"version {_version(d) or 'unknown'}",
+          "Keep the Exchange cumulative updates and the OS patches current.", ["EX_VERSION"],
+          manual=True)
+
     return rules
 
 
@@ -255,6 +314,93 @@ def _audit_text(dump: str) -> str:
 def _smb_text(dump: str) -> str:
     v = _obj(dump, "EX_SMB")
     return f"RequireSecuritySignature={v.get('RequireSecuritySignature')} EnableSecuritySignature={v.get('EnableSecuritySignature')}"
+
+
+def _owa_policies(dump: str) -> List[Dict[str, Any]]:
+    return _list(dump, "EX_OWA_FEAT")
+
+
+def _owa_public_file_access(dump: str) -> List[str]:
+    return [str(p.get("Name")) for p in _owa_policies(dump)
+            if p.get("DirectFileAccessOnPublicComputersEnabled")]
+
+
+def _owa_text(dump: str) -> str:
+    return "; ".join(f"{p.get('Name')}: public file access "
+                     f"{p.get('DirectFileAccessOnPublicComputersEnabled')}" for p in _owa_policies(dump))[:300] \
+        or "no OWA mailbox policies"
+
+
+def _mobile_policies(dump: str) -> List[Dict[str, Any]]:
+    return _list(dump, "EX_MOBILE")
+
+
+def _mobile_password(dump: str) -> bool:
+    policies = _mobile_policies(dump)
+    return bool(policies) and all(bool(p.get("PasswordEnabled")) for p in policies)
+
+
+def _mobile_encryption(dump: str) -> bool:
+    policies = _mobile_policies(dump)
+    return bool(policies) and all(bool(p.get("RequireDeviceEncryption")) for p in policies)
+
+
+def _mobile_provisioned(dump: str) -> bool:
+    policies = _mobile_policies(dump)
+    return bool(policies) and all(not p.get("AllowNonProvisionableDevices") for p in policies)
+
+
+def _mobile_expiry(dump: str) -> bool:
+    policies = _mobile_policies(dump)
+    return bool(policies) and all(bool(p.get("PasswordExpiration")) for p in policies)
+
+
+def _mobile_text(dump: str) -> str:
+    return "; ".join(f"{p.get('Name')}: password {p.get('PasswordEnabled')}, "
+                     f"encryption {p.get('RequireDeviceEncryption')}"
+                     for p in _mobile_policies(dump))[:300] or "no mobile device policies"
+
+
+def _disabled_rules(dump: str) -> List[str]:
+    return [str(r.get("Name")) for r in _list(dump, "EX_TRANSPORT_RULES")
+            if str(r.get("State") or "").lower() == "disabled"]
+
+
+def _rules_text(dump: str) -> str:
+    return "; ".join(f"{r.get('Name')}: {r.get('State')}" for r in _list(dump, "EX_TRANSPORT_RULES"))[:300] \
+        or "no transport rules"
+
+
+def _unknown_domains(dump: str) -> List[str]:
+    return [str(d.get("DomainName")) for d in _list(dump, "EX_ACCEPTED")
+            if str(d.get("DomainType") or "").lower() not in ("authoritative", "internalrelay")]
+
+
+def _domains_text(dump: str) -> str:
+    return "; ".join(f"{d.get('DomainName')}: {d.get('DomainType')}"
+                     for d in _list(dump, "EX_ACCEPTED"))[:300] or "no accepted domains"
+
+
+def _journal_text(dump: str) -> str:
+    from app.modules.benchmark.rules import json_section as _js
+    value = _js(dump, "EX_JOURNAL")
+    return f"journaled mailboxes: {value}" if value is not None else "journaling not read"
+
+
+def _roles_text(dump: str) -> str:
+    return f"Organization Management members: {_org_management_members(dump)}"
+
+
+def _dkim_enabled(dump: str) -> bool:
+    configs = _list(dump, "EX_DKIM")
+    if not configs:
+        return False
+    return all(bool(c.get("Enabled")) for c in configs)
+
+
+def _dkim_text(dump: str) -> str:
+    return "; ".join(f"{c.get('Domain')}: {'on' if c.get('Enabled') else 'off'}"
+                     for c in _list(dump, "EX_DKIM"))[:300] or "no DKIM configuration"
 
 
 def rules_for(dump: str) -> List[BenchmarkRule]:

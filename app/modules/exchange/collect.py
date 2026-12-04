@@ -67,6 +67,23 @@ COMMANDS: Dict[str, str] = {
     "EX_REGISTRY": registry_script(EX_REGISTRY_PROPS),
     "EX_SMB": guarded("Get-SmbServerConfiguration | Select-Object RequireSecuritySignature, "
                       "EnableSecuritySignature | ConvertTo-Json -Compress"),
+    "EX_MOBILE": guarded(_EX + "Get-MobileDeviceMailboxPolicy | Select-Object Name, "
+                                "AllowNonProvisionableDevices, PasswordEnabled, "
+                                "MinPasswordLength, RequireDeviceEncryption, AllowSimplePassword, "
+                                "PasswordExpiration | ConvertTo-Json -Depth 3 -Compress"),
+    "EX_OWA_FEAT": guarded(_EX + "Get-OwaMailboxPolicy | Select-Object Name, DirectFileAccessOnPublicComputersEnabled, "
+                                  "DirectFileAccessOnPrivateComputersEnabled, "
+                                  "WebReadyDocumentViewingOnPublicComputersEnabled | "
+                                  "ConvertTo-Json -Depth 3 -Compress"),
+    "EX_TRANSPORT_RULES": guarded(_EX + "Get-TransportRule | Select-Object Name, State, Priority | "
+                                        "ConvertTo-Json -Depth 3 -Compress"),
+    "EX_ACCEPTED": guarded(_EX + "Get-AcceptedDomain | Select-Object DomainName, DomainType | "
+                                 "ConvertTo-Json -Depth 3 -Compress"),
+    "EX_JOURNAL": guarded(_EX + "Get-Mailbox | Where-Object { $_.JournalArchiveAddress } | "
+                                "Measure-Object | Select-Object -ExpandProperty Count | "
+                                "ConvertTo-Json -Compress"),
+    "EX_DKIM": guarded(_EX + "Get-DkimSigningConfig | Select-Object Domain, Enabled, Status | "
+                             "ConvertTo-Json -Depth 3 -Compress"),
 }
 
 
