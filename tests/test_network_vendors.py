@@ -87,35 +87,110 @@ def _panos_profiles(**changes):
 
 GOOD = {
     "junos": dict(
-        JUNOS_VERSION="Junos: 21.4R3.15",
-        JUNOS_SERVICES="set system services ssh\nset system services ssh root-login deny\n"
-                       "set system services ssh protocol-version v2\n"
-                       "set system services ssh no-tcp-forwarding\n"
-                       "set system services ssh max-sessions 5\n"
-                       "set system login idle-timeout 10",
-        JUNOS_LOGIN="set system login user ops authentication encrypted-password <configured>\n"
-                    "set system login password minimum-length 12\n"
+        JUNOS_VERSION="Junos: 21.4R3.15\nModel: mx204",
+        JUNOS_INTERFACES="set interfaces ge-0/0/0 description uplink\n"
+                         "set interfaces ge-0/0/0 unit 0 family inet address 10.0.0.1/30\n"
+                         "set interfaces lo0 unit 0 family inet address 10.0.0.254/32\n"
+                         "set interfaces lo0 unit 0 family inet filter input protect-re",
+        JUNOS_PROTOCOLS="set protocols bgp group ibgp type internal\n"
+                        "set protocols bgp group ibgp neighbor 10.0.0.2 authentication-key <configured>\n"
+                        "set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 authentication "
+                        "ipsec sa ospf-sa\n"
+                        "set protocols isis interface ge-0/0/0.0 hello-authentication-type sha-1\n"
+                        "set protocols isis interface ge-0/0/0.0 hello-authentication-key <configured>\n"
+                        "set protocols rip group lan neighbor ge-0/0/0.0 authentication-type md5\n"
+                        "set protocols rip group lan neighbor ge-0/0/0.0 check-zero",
+        JUNOS_SNMP="set snmp community readonly authorization read-only\n"
+                   "set snmp community readonly clients 10.0.0.0/8\n"
+                   "set snmp client-list mgmt 10.0.0.0/8\n"
+                   "set snmp client-list mgmt default restrict\n"
+                   "set snmp v3 usm local-engine user monitor authentication-sha "
+                   "authentication-password <configured>\n"
+                   "set snmp v3 usm local-engine user monitor privacy-aes128 "
+                   "privacy-password <configured>\n"
+                   "set snmp interface fxp0.0",
+        JUNOS_SYSTEM="set system authentication-order radius\n"
+                     "set system authentication-order password\n"
+                     "set system diag-port-authentication encrypted-password <configured>\n"
+                     "set system time-zone UTC\n"
+                     "set system host-name edge-rtr-1\n"
+                     "set system default-address-selection\n"
+                     "set system no-redirects\n"
+                     "set system no-redirects-ipv6",
+        JUNOS_LOGIN="set system login user ops class noc\n"
+                    "set system login class noc permissions view\n"
+                    "set system login class noc idle-timeout 10\n"
+                    "set system login class noc deny-commands \"start shell\"\n"
                     "set system login retry-options tries-before-disconnect 3\n"
-                    "set system login message Authorized access only",
-        JUNOS_AUTH="set system authentication-order tacplus\nset system authentication-order password",
-        JUNOS_SNMP="set snmp v3 usm local-engine user monitor authentication-sha authentication-password x",
-        JUNOS_SYSLOG="set system syslog host 10.0.0.5 any notice",
-        JUNOS_NTP="set system ntp server 10.0.0.5\nset system ntp authentication-key 1 type md5 value x",
+                    "set system login retry-options backoff-threshold 2\n"
+                    "set system login retry-options backoff-factor 5\n"
+                    "set system login retry-options minimum-time 20\n"
+                    "set system login retry-options lockout-period 30\n"
+                    "set system login message \"Authorized access only\"\n"
+                    "set system login password change-type character-sets\n"
+                    "set system login password minimum-changes 4\n"
+                    "set system login password minimum-length 10\n"
+                    "set system login password format sha512",
+        JUNOS_NTP="set system ntp server 10.0.0.5 key 1\n"
+                  "set system ntp server 10.0.0.6 key 2\n"
+                  "set system ntp boot-server 10.0.0.5\n"
+                  "set system ntp authentication-key 1 type sha1 value <configured>\n"
+                  "set system ntp authentication-key 2 type sha1 value <configured>",
+        JUNOS_SYSLOG="set system syslog host 10.0.0.9 any informational\n"
+                     "set system syslog host 10.0.0.10 any informational\n"
+                     "set system syslog file messages any any\n"
+                     "set system syslog file messages firewall any\n"
+                     "set system syslog file messages authorization any\n"
+                     "set system syslog file messages interactive-commands any",
+        JUNOS_SERVICES="set system services ssh root-login deny\n"
+                       "set system services ssh max-sessions 5\n"
+                       "set system services ssh rate-limit 10\n"
+                       "set system services ssh ciphers [ aes128-gcm@openssh.com "
+                       "aes256-gcm@openssh.com ]\n"
+                       "set system services ssh macs [ hmac-sha2-256 hmac-sha2-512 ]\n"
+                       "set system services ssh key-exchange [ ecdh-sha2-nistp256 "
+                       "ecdh-sha2-nistp384 ecdh-sha2-nistp521 ]\n"
+                       "set system services ssh hostkey-algorithm no-ssh-dss\n"
+                       "set system services ssh hostkey-algorithm no-ssh-rsa\n"
+                       "set system services ssh hostkey-algorithm no-ssh-ed25519\n"
+                       "set system services web-management https pki-local-certificate "
+                       "corp-cert idle-timeout 10 session-limit 5 interface fxp0.0\n"
+                       "set system services netconf rate-limit 10\n"
+                       "set system services netconf connection-limit 5\n"
+                       "set system services xnm-ssl connection-limit 5\n"
+                       "set system services xnm-ssl rate-limit 10\n"
+                       "set system services rest https server-certificate corp-cert "
+                       "mutual-authentication corp-ca cipher-list [ aes-128-gcm "
+                       "aes-256-gcm ] addresses 10.0.0.1 connection-limit 5",
+        JUNOS_ACCOUNTING="set system accounting destination tacplus server 10.0.0.7 secret "
+                         "<configured>\n"
+                         "set system accounting events login\n"
+                         "set system accounting events change-log\n"
+                         "set system accounting events interactive-commands",
+        JUNOS_ARCHIVAL="set system archival configuration transfer-on-commit\n"
+                       "set system archival configuration archive-sites \"scp://backup@10.0.0.20/\"",
+        JUNOS_RADIUS="set system radius-server 10.0.0.7 secret <configured> source-address "
+                     "10.0.0.1\n"
+                     "set system radius-options password-protocol mschap-v2",
+        JUNOS_TACPLUS="set system tacplus-server 10.0.0.8 secret <configured> source-address "
+                      "10.0.0.1",
         JUNOS_ROOT="set system root-authentication encrypted-password <configured>",
-        JUNOS_FIREWALL="set interfaces lo0 unit 0 family inet filter input mgmt-filter",
-        JUNOS_LLDP="(no output)",
-        JUNOS_COMMIT="set system commit archive",
-        JUNOS_DISABLED="set interfaces ge-0/0/1 disable",
-        JUNOS_SESSIONS="ops pts/0 10.0.0.9",
-        JUNOS_PROTOCOLS="set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 authentication-key x\n"
-                        "set system internet-options tcp-drop-synfin-set",
-        JUNOS_SCREEN="set security screen ids-option untrust-screen icmp ping-death",
-        JUNOS_TRAP="set snmp trap-group mgmt targets 10.0.0.5\n"
-                   "set snmp v3 usm local-engine user monitor authentication-sha authentication-password x",
-        JUNOS_ARCHIVE="set system syslog archive size 10m files 10",
-        JUNOS_CLASS="set system login class ops permissions view",
-        JUNOS_RADIUS="set system tacplus-server 10.0.0.7 secret x",
-        JUNOS_ZONES="set security zones security-zone trust interfaces ge-0/0/0.0",
+        JUNOS_PORTS="set system ports auxiliary disable\n"
+                    "set system ports console disabled\n"
+                    "set system ports console log-out-on-disconnect",
+        JUNOS_INTERNET="set system internet-options icmpv4-rate-limit packet-rate 20\n"
+                       "set system internet-options icmpv6-rate-limit packet-rate 20\n"
+                       "set system internet-options no-ip-source-quench\n"
+                       "set system internet-options tcp-drop-synfin-set\n"
+                       "set system internet-options no-tcp-reset drop-all-tcp\n"
+                       "set system internet-options no-multicast-echo\n"
+                       "set system internet-options no-ping-record-route\n"
+                       "set system internet-options no-ping-time-stamp",
+        JUNOS_FIREWALL="set firewall filter protect-re term mgmt from source-address 10.0.0.0/8\n"
+                       "set firewall filter protect-re term mgmt then accept",
+        JUNOS_SECURITY="set security zones security-zone trust interfaces ge-0/0/0.0",
+        JUNOS_CHASSIS="set chassis fpc 0 pic 0 console authentication encrypted-password "
+                      "<configured>",
     ),
     "panos": dict(
         PANOS_VERSION="sw-version: 10.2.4\nmodel: PA-3220",
@@ -272,13 +347,21 @@ GOOD = {
 }
 
 WEAK = {
-    "junos": [({"JUNOS_SERVICES": "set system services telnet"}, "JUNOS-2.2"),
-              ({"JUNOS_SERVICES": "set system services ssh"}, "JUNOS-2.5"),
-              ({"JUNOS_SERVICES": "set system services ftp"}, "JUNOS-2.8"),
-              ({"JUNOS_TRAP": "(no output)"}, "JUNOS-5.4"),
-              ({"JUNOS_RADIUS": "(no output)"}, "JUNOS-3.5"),
-              ({"JUNOS_SNMP": "set snmp community public authorization read-only"}, "JUNOS-5.1"),
-              ({"JUNOS_LOGIN": "set system login user ops authentication encrypted-password x"}, "JUNOS-3.3")],
+    "junos": [({"JUNOS_SNMP": "set snmp community public authorization read-only"}, "JUNOS-5.1"),
+              ({"JUNOS_SNMP": "set snmp community ro authorization read-write"}, "JUNOS-5.2"),
+              ({"JUNOS_SERVICES": "set system services ssh root-login allow"}, "JUNOS-6.10.1.5"),
+              ({"JUNOS_SERVICES": "set system services telnet"}, "JUNOS-6.10.6"),
+              ({"JUNOS_SERVICES": "set system services ftp"}, "JUNOS-6.10.8"),
+              ({"JUNOS_LOGIN": "set system login password minimum-length 6"}, "JUNOS-6.6.11"),
+              ({"JUNOS_LOGIN": "set system login password format md5"}, "JUNOS-6.6.12"),
+              ({"JUNOS_SYSTEM": "set system time-zone Europe/Berlin"}, "JUNOS-6.18"),
+              ({"JUNOS_NTP": "set system ntp server 10.0.0.5 key 1\n"
+                             "set system ntp server 10.0.0.6 key 1"}, "JUNOS-6.7.6"),
+              ({"JUNOS_INTERNET": "set system internet-options icmpv4-rate-limit packet-rate 20"},
+               "JUNOS-6.5.4"),
+              ({"JUNOS_ARCHIVAL": "set system archival configuration archive-sites \"ftp://x/\""},
+               "JUNOS-6.2.3"),
+              ({"JUNOS_SYSLOG": "set system syslog host 10.0.0.9 any informational"}, "JUNOS-6.12.2")],
     "panos": [({"PANOS_DEVICE": _panos_device(banner=None)}, "PANOS-1.1.2"),
               ({"PANOS_DEVICE": _panos_device(**{"permitted-ip": None})}, "PANOS-1.2.1"),
               ({"PANOS_DEVICE": _panos_device(**{"disable-http": None})}, "PANOS-1.2.3"),

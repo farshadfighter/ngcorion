@@ -1,71 +1,102 @@
 """
 Read-only collection for a Juniper Junos audit.
 
-Every configuration slice is read with `| display set`, which prints one flat
-`set ...` line per setting: the hierarchy is not needed to judge a control, and
-the flat form is what the rules read. Nothing secret is collected: an account's
-`encrypted-password` or SSH key is never printed (only that authentication is
-configured), and an SNMP community is never read (its absence is the check).
+The configuration is read once with `display set` and split into the hierarchies
+the CIS Juniper OS Benchmark audits. Nothing secret is collected: an encrypted
+password, an authentication key, a shared secret and a community string keep
+their type (or their presence) but never their value.
 
 Sections
-  JUNOS_VERSION   show version (Junos release and model)
-  JUNOS_SERVICES  system services (ssh, telnet, web-management)
-  JUNOS_LOGIN     login users and password policy
-  JUNOS_AUTH      authentication-order
-  JUNOS_SNMP      snmp
-  JUNOS_SYSLOG    system syslog
-  JUNOS_NTP       system ntp
-  JUNOS_ROOT      root-authentication
-  JUNOS_FIREWALL  firewall filters and their application
-  JUNOS_LLDP      protocols lldp
-  JUNOS_COMMIT    system commit (archive, synchronize)
-  JUNOS_DISABLED  interfaces that are disabled
-  JUNOS_SESSIONS  show system users
+  JUNOS_VERSION    show version (release and model)
+  JUNOS_INTERFACES set interfaces ...
+  JUNOS_PROTOCOLS  set protocols ...
+  JUNOS_SNMP       set snmp ...
+  JUNOS_SYSTEM     set system ... (everything under system)
+  JUNOS_LOGIN      set system login ...
+  JUNOS_NTP        set system ntp ...
+  JUNOS_SYSLOG     set system syslog ...
+  JUNOS_SERVICES   set system services ...
+  JUNOS_ACCOUNTING set system accounting ...
+  JUNOS_ARCHIVAL   set system archival ...
+  JUNOS_RADIUS     set system radius-server / radius-options ...
+  JUNOS_TACPLUS    set system tacplus-server ...
+  JUNOS_ROOT       set system root-authentication ...
+  JUNOS_PORTS      set system ports ...
+  JUNOS_INTERNET   set system internet-options ...
+  JUNOS_FIREWALL   set firewall ...
+  JUNOS_SECURITY   set security ...
+  JUNOS_CHASSIS    set chassis ...
 """
 
 import re
-from typing import Dict
+from typing import Dict, Iterable
 
 from app.modules.benchmark.rules import assemble
 
-COMMANDS: Dict[str, str] = {
-    "JUNOS_VERSION": "show version",
-    "JUNOS_SERVICES": 'show configuration | display set | match "^set system services"',
-    "JUNOS_LOGIN": 'show configuration | display set | match "^set system login"',
-    "JUNOS_AUTH": 'show configuration | display set | match "^set system authentication-order"',
-    "JUNOS_SNMP": 'show configuration | display set | match "^set snmp"',
-    "JUNOS_SYSLOG": 'show configuration | display set | match "^set system syslog"',
-    "JUNOS_NTP": 'show configuration | display set | match "^set system ntp"',
-    "JUNOS_ROOT": 'show configuration | display set | match "^set system root-authentication"',
-    "JUNOS_FIREWALL": 'show configuration | display set | match "^set firewall"',
-    "JUNOS_LLDP": 'show configuration | display set | match "^set protocols lldp"',
-    "JUNOS_COMMIT": 'show configuration | display set | match "^set system commit"',
-    "JUNOS_DISABLED": 'show configuration | display set | match "disable$"',
-    "JUNOS_SESSIONS": "show system users",
-    "JUNOS_PROTOCOLS": 'show configuration | display set | match "^set system internet-options|^set protocols"',
-    "JUNOS_SCREEN": 'show configuration | display set | match "^set security screen"',
-    "JUNOS_TRAP": 'show configuration | display set | match "^set snmp trap-group|^set snmp v3"',
-    "JUNOS_ARCHIVE": 'show configuration | display set | match "^set system archival|^set system syslog archive"',
-    "JUNOS_CLASS": 'show configuration | display set | match "^set system login class"',
-    "JUNOS_RADIUS": 'show configuration | display set | match "^set system radius-server|^set system tacplus-server"',
-    "JUNOS_ZONES": 'show configuration | display set | match "^set security zones"',
+CONFIG_COMMAND = "show configuration | display set"
+VERSION_SECTION = "JUNOS_VERSION"
+
+SECTIONS: Dict[str, Iterable[str]] = {
+    "JUNOS_INTERFACES": ("set interfaces ",),
+    "JUNOS_PROTOCOLS": ("set protocols ",),
+    "JUNOS_SNMP": ("set snmp ",),
+    "JUNOS_SYSTEM": ("set system ",),
+    "JUNOS_LOGIN": ("set system login ",),
+    "JUNOS_NTP": ("set system ntp ",),
+    "JUNOS_SYSLOG": ("set system syslog ",),
+    "JUNOS_SERVICES": ("set system services ",),
+    "JUNOS_ACCOUNTING": ("set system accounting ",),
+    "JUNOS_ARCHIVAL": ("set system archival ",),
+    "JUNOS_RADIUS": ("set system radius-server ", "set system radius-options "),
+    "JUNOS_TACPLUS": ("set system tacplus-server ",),
+    "JUNOS_ROOT": ("set system root-authentication ",),
+    "JUNOS_PORTS": ("set system ports ",),
+    "JUNOS_INTERNET": ("set system internet-options ",),
+    "JUNOS_FIREWALL": ("set firewall ",),
+    "JUNOS_SECURITY": ("set security ",),
+    "JUNOS_CHASSIS": ("set chassis ",),
 }
 
-# "set system login user ops uid 2001" - the uid and any authentication value are
-# dropped; that the user exists is all a rule needs.
-_LOGIN_SECRET = re.compile(
-    r"^(set system login user \S+ authentication) .*$", re.M)
+# A password, key or secret value is never kept; its type and presence are.
+_PASSWORD = re.compile(r"(encrypted-password)\s+\S+", re.I)
+_NTP_KEY = re.compile(r"(authentication-key\s+\d+\s+type\s+\S+\s+value)\s+\S+", re.I)
+_KEY_VALUE = re.compile(r"(\bauthentication-key)\s+\"?([^\s\"]+)\"?(?!\s+type)", re.I)
+_SECRET = re.compile(r"(\bsecret)\s+\"?[^\s\"]+\"?", re.I)
+_COMMUNITY = re.compile(r"(\bcommunity)\s+(\S+)", re.I)
+
+# The community names the benchmark's 5.1 control asks about by name. Every
+# other community string is a credential and is masked.
+COMMON_COMMUNITIES = frozenset({"public", "private", "admin", "monitor", "security"})
+
+
+def _community(m: "re.Match") -> str:
+    name = m.group(2).strip('"')
+    if name.lower() in COMMON_COMMUNITIES:
+        return m.group(0)
+    return f"{m.group(1)} <configured>"
 
 
 def redact(dump: str) -> str:
-    """Keep that an account has authentication configured, never the hash or key."""
-    return _LOGIN_SECRET.sub(lambda m: f"{m.group(1)} <configured>", dump)
+    """Mask every credential value while keeping what the checks read: that an
+    encrypted password exists, the type of an NTP authentication key, and
+    whether a community is one of the common names the benchmark names."""
+    out = _PASSWORD.sub(lambda m: f"{m.group(1)} <configured>", dump)
+    out = _NTP_KEY.sub(lambda m: f"{m.group(1)} <configured>", out)
+    out = _KEY_VALUE.sub(lambda m: f"{m.group(1)} <configured>", out)
+    out = _SECRET.sub(lambda m: f"{m.group(1)} <configured>", out)
+    return _COMMUNITY.sub(_community, out)
+
+
+def slice_config(config: str, prefixes: Iterable[str]) -> str:
+    kept = [line for line in (config or "").splitlines()
+            if line.strip() and line.startswith(tuple(prefixes))]
+    return "\n".join(kept) if kept else "(no output)"
 
 
 def collect(conn) -> str:
-    version = conn.run(COMMANDS["JUNOS_VERSION"])
+    version = conn.run("show version")
+    config = conn.run(CONFIG_COMMAND)
     out = {"JUNOS_VERSION": version}
-    for name, command in COMMANDS.items():
-        if name != "JUNOS_VERSION":
-            out[name] = conn.run(command)
+    for name, prefixes in SECTIONS.items():
+        out[name] = slice_config(config, prefixes)
     return assemble(out)

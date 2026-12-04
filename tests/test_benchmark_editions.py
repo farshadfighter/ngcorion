@@ -72,7 +72,8 @@ def test_a_newer_host_is_named_in_the_label():
 # ── the families that declare editions ───────────────────────────────────
 
 def test_the_families_that_declare_editions():
-    assert set(WITH_EDITIONS) == {"mysql", "mariadb", "postgresql", "redis", "oracle", "esxi"}
+    assert set(WITH_EDITIONS) == {"mysql", "mariadb", "postgresql", "redis", "oracle", "esxi",
+                                  "panos"}
 
 
 @pytest.mark.parametrize("key", WITH_EDITIONS)
@@ -104,8 +105,8 @@ def test_the_release_reader_understands_the_module_dump(key):
         if name == "COMMANDS" or name.endswith("_COMMANDS"):
             if isinstance(value, dict):
                 commands.update(value)
-    assert commands, key
-    dump = assemble({next(iter(commands)): "8.0.36"})
+    version_section = getattr(collect, "VERSION_SECTION", None) or next(iter(commands))
+    dump = assemble({version_section: "8.0.36"})
     release = spec.release_of(dump)
     assert isinstance(release, tuple) and len(release) == 3
 

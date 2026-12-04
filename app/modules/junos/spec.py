@@ -14,16 +14,15 @@ from .hardening import TEMPLATES
 
 def _backup(conn) -> str:
     """The configuration slices a hardening run would change, as they are now."""
+    config = C.redact(conn.run(C.CONFIG_COMMAND))
     parts = ["##### Configuration before hardening #####"]
-    for name, command in C.COMMANDS.items():
-        if name in ("JUNOS_VERSION", "JUNOS_SESSIONS"):
-            continue
-        parts.append(f"# {command}\n" + C.redact(conn.run(command)))
+    for name, prefixes in C.SECTIONS.items():
+        parts.append(f"# {name}\n" + C.slice_config(config, prefixes))
     return "\n".join(parts) + "\n"
 
 
 def collect_software(conn) -> Optional[dict]:
-    raw = conn.run(C.COMMANDS["JUNOS_VERSION"])
+    raw = conn.run("show version")
     m = re.search(r"Junos:\s+(\S+)", raw)
     if not m:
         return None
