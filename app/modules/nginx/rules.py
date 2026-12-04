@@ -534,7 +534,7 @@ def build_rules() -> List[BenchmarkRule]:
     _per_scope(r, "4.1.6", "Ensure custom Diffie-Hellman parameters are used", "medium",
                lambda b: None if effective_value(b, "ssl_dhparam") else "ssl_dhparam not set",
                "HTTPS servers with ssl_dhparam", "openssl dhparam -out /etc/nginx/dhparam.pem 2048; ssl_dhparam ...;",
-               scope="ssl", level="L2", empty_note="no HTTPS servers")
+               scope="ssl", empty_note="no HTTPS servers")
     _per_scope(r, "4.1.7", "Ensure Online Certificate Status Protocol (OCSP) stapling is enabled", "low",
                lambda b: ", ".join(f"{n} {effective_value(b, n) or 'off (default)'}"
                                    for n in ("ssl_stapling", "ssl_stapling_verify") if effective_value(b, n) != "on") or None,
@@ -549,19 +549,18 @@ def build_rules() -> List[BenchmarkRule]:
                  'add_header Strict-Transport-Security "max-age=31536000" always;', scope="ssl")
     _manual(r, "4.1.9", "Ensure upstream server traffic is authenticated with a client certificate", "medium",
             "proxy_ssl_certificate and proxy_ssl_certificate_key for HTTPS upstreams.",
-            lambda d: "proxy_ssl_certificate: " + _names(x.args[0] for x in cfg(d).all("proxy_ssl_certificate") if x.args),
-            level="L2")
+            lambda d: "proxy_ssl_certificate: " + _names(x.args[0] for x in cfg(d).all("proxy_ssl_certificate") if x.args))
     _manual(r, "4.1.10", "Ensure the upstream traffic server certificate is trusted", "medium",
             "proxy_ssl_verify on; proxy_ssl_trusted_certificate <CA bundle>;",
             lambda d: "proxy_ssl_verify on in: " + _names(f"{x.file}:{x.line}" for x in cfg(d).all("proxy_ssl_verify")
                                                          if x.args[:1] == ["on"]), level="L2")
     _manual(r, "4.1.11", "Ensure your domain is preloaded", "low",
-            "Add includeSubDomains; preload to HSTS and submit the domain to hstspreload.org.", level="L2")
+            "Add includeSubDomains; preload to HSTS and submit the domain to hstspreload.org.")
     _per_scope(r, "4.1.12", "Ensure session resumption is disabled to enable perfect forward security", "medium",
                lambda b: None if effective_value(b, "ssl_session_tickets", "on") == "off"
                else f"ssl_session_tickets {effective_value(b, 'ssl_session_tickets') or 'on (default)'}",
                "HTTPS servers with session tickets off", "ssl_session_tickets off;", scope="ssl",
-               empty_note="no HTTPS servers")
+               empty_note="no HTTPS servers", level="L2")
     _per_scope(r, "4.1.13", "Ensure HTTP/2.0 is used", "low",
                lambda b: None if (effective_value(b, "http2") == "on"
                                   or any("http2" in p for _k, p in listens(b))) else "HTTP/2 not enabled",
@@ -575,7 +574,8 @@ def build_rules() -> List[BenchmarkRule]:
     # 5 Request filtering and limits ──────────────────────────────────────
     _manual(r, "5.1.1", "Ensure allow and deny filters limit access to specific IP addresses", "medium",
             "Restrict administrative locations with allow <network>; deny all;",
-            lambda d: "locations with allow/deny: " + _names(label for label, b in scopes(d) if b.direct("deny")))
+            lambda d: "locations with allow/deny: " + _names(label for label, b in scopes(d) if b.direct("deny")),
+            level="L2")
     _manual(r, "5.1.2", "Ensure only approved HTTP methods are allowed", "medium",
             "if ($request_method !~ ^(GET|HEAD|POST)$) { return 444; } or limit_except in each location.",
             lambda d: "servers restricting methods: " + _names(
@@ -616,7 +616,8 @@ def build_rules() -> List[BenchmarkRule]:
                  "add_header Content-Security-Policy \"default-src 'self'\" always;", level="L2")
     _header_rule(r, "5.3.3", "Ensure the Referrer Policy is enabled and configured properly", "low", "Referrer-Policy",
                  lambda v: v.strip("\"'").lower() in SAFE_REFERRER,
-                 "servers and locations sending a strict Referrer-Policy", 'add_header Referrer-Policy "no-referrer";')
+                 "servers and locations sending a strict Referrer-Policy", 'add_header Referrer-Policy "no-referrer";',
+                 level="L2")
 
     # 6 Mandatory access control ──────────────────────────────────────────
     def mac(d):
