@@ -41,6 +41,11 @@ COMMANDS: Dict[str, str] = {
     "GAIA_SNMP": GREP.format("^set snmp"),
     "GAIA_MESSAGE": GREP.format("^set message|^set banner"),
     "GAIA_IFACES": GREP.format("^set interface"),
+    "GAIA_RADIUS": GREP.format("^set aaa radius|^set aaa tacacs|^set aaa ldap"),
+    "GAIA_ROLES": GREP.format("^set role"),
+    "GAIA_LOGS": GREP.format("^set syslog|^set audit"),
+    "GAIA_BACKUP": GREP.format("^add backup|^set backup"),
+    "GAIA_UPDATE": GREP.format("^set download|^set installer|^set cpupdate"),
 }
 
 _PASSWORD = re.compile(r"^(set user \S+ password)\s+\S+", re.M)
