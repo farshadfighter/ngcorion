@@ -37,6 +37,13 @@ COMMANDS: Dict[str, str] = {
     "BIGIP_MGMT": "tmsh list sys management-ip",
     "BIGIP_INTERFACES": "tmsh list net interface",
     "BIGIP_ROOT": "tmsh list sys db systemauth.disablerootlogin",
+    "BIGIP_BANNER": "tmsh list sys global-settings",
+    "BIGIP_AUTH": "tmsh list auth remote-user auth source",
+    "BIGIP_DB": "tmsh list sys db | grep -E 'sshd|httpd|remote-role|systemauth|tmui' ",
+    "BIGIP_NTP2": "tmsh list sys ntp",
+    "BIGIP_DNS": "tmsh list sys dns",
+    "BIGIP_PROVISION": "tmsh list sys provision",
+    "BIGIP_SNMP2": "tmsh list sys snmp",
 }
 
 _PASSWORD = re.compile(r"^(\s*encrypted-password)\s+\S+", re.M)

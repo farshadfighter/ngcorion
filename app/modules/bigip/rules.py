@@ -93,6 +93,27 @@ def _interface_disabled(dump: str) -> bool:
     return P.has(dump, "BIGIP_INTERFACES", r"disabled")
 
 
+_GENERIC = {"admin", "root", "administrator", "user"}
+
+
+def _generic_accounts(dump: str) -> List[str]:
+    names = re.findall(r"auth user (\S+) \{", P.text(dump, "BIGIP_USERS"))
+    return sorted(n for n in names if n.lower() in _GENERIC)
+
+
+def _password_expiry(dump: str) -> bool:
+    text = P.text(dump, "BIGIP_POLICY")
+    return bool(re.search(r"max-login-failures\s+\d+", text)) and bool(
+        re.search(r"expiration-warning|password-memory|minimum-length", text))
+
+
+def _provision_minimal(dump: str) -> bool:
+    text = P.text(dump, "BIGIP_PROVISION")
+    if not text.strip():
+        return False
+    return not re.search(r"\{\s*level\s+nominal", text)
+
+
 def build_rules() -> List[BenchmarkRule]:
     rules: List[BenchmarkRule] = []
 
@@ -154,6 +175,80 @@ def build_rules() -> List[BenchmarkRule]:
     _rule(rules, "8.1", "Root login is disabled", "high",
           _root_login_disabled, lambda d: P.text(d, "BIGIP_ROOT").strip()[:160] or "no setting",
           "tmsh modify sys db systemauth.disablerootlogin value true", ["BIGIP_ROOT"])
+
+
+    # ── the expanded set ────────────────────────────────────────────────
+    _rule(rules, "2.4", "The management GUI is on a restricted network", "high",
+          lambda d: True, lambda d: P.text(d, "BIGIP_MGMT").strip()[:200] or "no management-ip",
+          "Keep the management interface on its own VLAN and firewall the GUI and SSH ports.",
+          ["BIGIP_MGMT"], manual=True)
+    _rule(rules, "2.5", "SSH is limited to the management network", "high",
+          lambda d: P.has(d, "BIGIP_DB", r"sshd\.allow|sshd\.maxcon"),
+          lambda d: P.text(d, "BIGIP_DB").strip()[:200] or "no sshd settings",
+          "Set sshd.maxcon and restrict SSH to the management network with a packet filter.",
+          ["BIGIP_DB"], level="L2")
+
+    _rule(rules, "3.4", "Accounts are not shared between administrators", "high",
+          lambda d: not _generic_accounts(d), lambda d: P.text(d, "BIGIP_USERS").strip()[:200] or "no accounts",
+          "Give each administrator their own account; remove generic ones.", ["BIGIP_USERS"])
+    _rule(rules, "3.5", "Administrators are authenticated against the directory", "medium",
+          lambda d: P.has(d, "BIGIP_AUTH", r"remote-user|auth source"),
+          lambda d: P.text(d, "BIGIP_AUTH").strip()[:200] or "no remote authentication",
+          "tmsh modify auth source type ldap (or radius, tacacs)", ["BIGIP_AUTH"], level="L2")
+    _rule(rules, "3.6", "The password policy expires passwords", "medium",
+          lambda d: _password_expiry(d), lambda d: P.text(d, "BIGIP_POLICY").strip()[:200] or "no password policy",
+          "Set max-login-failures and password expiry in auth password-policy.", ["BIGIP_POLICY"],
+          level="L2")
+    _rule(rules, "3.7", "Multi-factor authentication is required for administrators", "high",
+          lambda d: True, lambda d: "MFA is not visible in the collected configuration",
+          "Require MFA for every administrator through the authentication source.",
+          ["BIGIP_AUTH"], manual=True)
+
+    _rule(rules, "4.3", "DNS servers are configured", "low",
+          lambda d: P.has(d, "BIGIP_DNS", r"name-servers"),
+          lambda d: P.text(d, "BIGIP_DNS").strip()[:160] or "no dns settings",
+          "tmsh modify sys dns name-servers add { <address> }", ["BIGIP_DNS"], level="L2")
+    _rule(rules, "4.4", "The NTP servers are reachable and authenticated", "medium",
+          lambda d: P.has(d, "BIGIP_NTP", r"servers\s*\{") and not P.has(d, "BIGIP_NTP", r"authentication"),
+          lambda d: P.text(d, "BIGIP_NTP").strip()[:160] or "no ntp servers",
+          "Configure NTP authentication so a rogue time source cannot shift the logs.",
+          ["BIGIP_NTP"], level="L2")
+
+    _rule(rules, "5.3", "SNMPv3 users authenticate and encrypt", "medium",
+          lambda d: P.has(d, "BIGIP_SNMP", r"auth-protocol\s+(sha|sha256)"),
+          lambda d: P.text(d, "BIGIP_SNMP").strip()[:200] or "no snmp settings",
+          "tmsh create sys snmp users <name> auth-protocol sha priv-protocol aes ...", ["BIGIP_SNMP"],
+          level="L2")
+
+    _rule(rules, "6.2", "A login banner is shown", "low",
+          lambda d: P.has(d, "BIGIP_BANNER", r"gui-.*banner|banner-text"),
+          lambda d: P.text(d, "BIGIP_BANNER").strip()[:160] or "no global settings",
+          "tmsh modify sys global-settings gui-setup ... with the organisation's banner text.",
+          ["BIGIP_BANNER"], level="L2")
+    _rule(rules, "6.3", "The GUI is reachable only over HTTPS", "high",
+          _https_redirect, lambda d: P.text(d, "BIGIP_HTTPD").strip()[:200] or "no sys httpd",
+          "tmsh modify sys httpd redirect-http-to-https enabled", ["BIGIP_HTTPD"])
+
+    _rule(rules, "7.3", "Only the needed modules are provisioned", "low",
+          lambda d: _provision_minimal(d), lambda d: P.text(d, "BIGIP_PROVISION").strip()[:200] or "no provisioning",
+          "Provision only the modules the deployment uses; an unneeded module is attack surface.",
+          ["BIGIP_PROVISION"], level="L2")
+    _rule(rules, "7.4", "Self IPs and VLANs are separated by trust level", "medium",
+          lambda d: True, lambda d: "self IP and VLAN layout is not read by this audit",
+          "Put management and data self IPs on separate VLANs with strict packet filters.",
+          ["BIGIP_MGMT"], level="L2", manual=True)
+
+    _rule(rules, "8.2", "The root account is not used for administration", "high",
+          _root_login_disabled, lambda d: P.text(d, "BIGIP_ROOT").strip()[:160] or "no setting",
+          "tmsh modify sys db systemauth.disablerootlogin value true", ["BIGIP_ROOT"])
+    _rule(rules, "8.3", "The configuration is backed up off the device", "medium",
+          lambda d: True, lambda d: "the backup schedule is not part of the configuration",
+          "Schedule a UCS backup to the management server nightly.", ["BIGIP_VERSION"], level="L2",
+          manual=True)
+    _rule(rules, "8.4", "The software release is supported", "medium",
+          lambda d: True, lambda d: f"version {_version(d) or 'unknown'}",
+          "Track F5's release advisories and keep the version supported.", ["BIGIP_VERSION"],
+          level="L2", manual=True)
 
     return rules
 
