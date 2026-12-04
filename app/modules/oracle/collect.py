@@ -43,6 +43,8 @@ _PARAM_NAMES = (
     "remote_listener", "sec_protocol_error_trace_action", "sec_return_server_release_banner",
     "dispatchers", "global_names", "open_links", "open_links_per_instance",
     "utl_http_error", "java_pool_size", "sga_target", "memory_target",
+    "background_core_dump", "shadow_core_dump", "allow_group_access_to_sga", "os_roles",
+    "remote_os_roles", "sec_protocol_error_further_action",
 )
 _PARAM_LIST = ", ".join(f"'{n}'" for n in _PARAM_NAMES)
 
@@ -56,15 +58,46 @@ SQL_COMMANDS: Dict[str, str] = {
     "ORA_PARAMS": _sql(f"SELECT name || '|' || value FROM v$parameter WHERE name IN ({_PARAM_LIST})"),
     "ORA_USERS": _sql(
         "SELECT username || '|' || account_status || '|' || profile || '|' || "
-        "authentication_type || '|' || NVL(default_tablespace, '-') FROM dba_users"),
+        "authentication_type || '|' || NVL(default_tablespace, '-') || '|' || oracle_maintained "
+        "FROM dba_users"),
     "ORA_PROFILES": _sql(
         "SELECT profile || '|' || resource_name || '|' || limit FROM dba_profiles "
         "WHERE resource_name IN ('FAILED_LOGIN_ATTEMPTS', 'PASSWORD_LIFE_TIME', 'PASSWORD_REUSE_MAX', "
         "'PASSWORD_REUSE_TIME', 'PASSWORD_VERIFY_FUNCTION', 'PASSWORD_LOCK_TIME', 'PASSWORD_GRACE_TIME', "
-        "'SESSIONS_PER_USER', 'IDLE_TIME')"),
+        "'SESSIONS_PER_USER', 'IDLE_TIME', 'PASSWORD_ROLLOVER_TIME', 'INACTIVE_ACCOUNT_TIME')"),
     "ORA_PRIVS": _sql(
-        "SELECT grantee || '|' || privilege || '|' || admin_option FROM dba_sys_privs "
-        "WHERE admin_option = 'YES'"),
+        "SELECT grantee || '|' || privilege || '|' || admin_option FROM dba_sys_privs"),
+    "ORA_ROLE_PRIVS": _sql(
+        "SELECT grantee || '|' || granted_role || '|' || admin_option FROM dba_role_privs"),
+    # Which roles Oracle ships and which the organisation created.
+    "ORA_ROLES_INFO": _sql("SELECT role || '|' || oracle_maintained FROM dba_roles"),
+    # Accounts Oracle ships (oracle_maintained) and the ones still on a default password.
+    "ORA_DEFPWD": _sql("SELECT username FROM dba_users_with_defpwd"),
+    "ORA_PASSWORD_VERSIONS": _sql("SELECT username || '|' || password_versions FROM dba_users"),
+    "ORA_PWFILE_INFO": _sql("SELECT inst_id || '|' || format FROM gv$passwordfile_info"),
+    "ORA_PWFILE_USERS": _sql(
+        "SELECT inst_id || '|' || username || '|' || sysdba || '|' || sysoper FROM gv$pwfile_users"),
+    "ORA_DB_LINKS": _sql(
+        "SELECT owner || '|' || db_link || '|' || NVL(host, '-') || '|' || "
+        "CASE WHEN password IS NULL THEN 'NO' ELSE 'YES' END FROM dba_db_links"),
+    # Unified audit policies and how they are enabled.
+    "ORA_AUDIT_POLICIES": _sql(
+        "SELECT policy_name || '|' || audit_option || '|' || audit_option_type || '|' || "
+        "NVL(object_schema, '-') || '|' || NVL(object_name, '-') FROM audit_unified_policies"),
+    "ORA_AUDIT_ENABLED": _sql(
+        "SELECT policy_name || '|' || enabled_option || '|' || entity_name || '|' || success || '|' || "
+        "failure FROM audit_unified_enabled_policies"),
+    "ORA_DIRECTORIES": _sql(
+        "SELECT owner || '|' || directory_name || '|' || directory_path FROM dba_directories"),
+    "ORA_PROXIES": _sql("SELECT client || '|' || proxy FROM dba_proxies"),
+    # Privileges on the sensitive SYS tables.
+    "ORA_TAB_PRIVS": _sql(
+        "SELECT grantee || '|' || owner || '|' || table_name || '|' || privilege FROM dba_tab_privs "
+        "WHERE owner = 'SYS'"),
+    # Underscore parameters that are not at their default value.
+    "ORA_UNDERSCORE": _sql(
+        "SELECT name || '|' || value || '|' || default_value FROM v$parameter "
+        "WHERE name LIKE '\\_%' ESCAPE '\\'"),
     "ORA_ROLES": _sql(
         "SELECT grantee || '|' || granted_role || '|' || admin_option FROM dba_role_privs "
         "WHERE granted_role IN ('DBA', 'SYSDBA', 'SYSOPER', 'SELECT_CATALOG_ROLE', "
@@ -104,6 +137,13 @@ _FILES = (
     "[ -n \"$f\" ] && [ -e \"$f\" ] && echo \"$f|$(stat -c '%a|%U|%G' \"$f\" 2>/dev/null)\"; done; echo END"
 )
 
+# extproc.ora: whether the external procedure agent is enabled at all.
+_EXTPROC = (
+    "for f in \"$ORACLE_HOME/hs/admin/extproc.ora\" \"$ORACLE_HOME/bin/extproc\" "
+    "\"$ORACLE_HOME/network/admin/extproc.ora\"; do "
+    "[ -f \"$f\" ] && { echo \"###FILE:$f\"; cat \"$f\"; }; done; echo END"
+)
+
 _PROC = (
     "for d in /proc/[0-9]*; do c=$(tr '\\0' ' ' < $d/cmdline 2>/dev/null); [ -n \"$c\" ] || continue; "
     "set -- $c; [ \"$(basename \"$1\")\" = oracle ] && echo \"$(stat -c %U $d)|$c\"; done; echo END"
@@ -128,7 +168,7 @@ _DATA_FILES = (
 
 SHELL_COMMANDS: Dict[str, str] = {
     "ORA_LISTENER": _LISTENER, "ORA_NET": _NET, "ORA_FILES": _FILES, "ORA_PROC": _PROC,
-    "ORA_ACCOUNT": _ACCOUNT, "ORA_DATA_FILES": _DATA_FILES,
+    "ORA_ACCOUNT": _ACCOUNT, "ORA_DATA_FILES": _DATA_FILES, "ORA_EXTPROC": _EXTPROC,
 }
 
 _PASSWORD_LINE = re.compile(r"^(\s*(?:password|wallet_password|proxy_password)\s*=\s*)(.*)$", re.I | re.M)

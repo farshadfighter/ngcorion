@@ -43,7 +43,7 @@ _RULES: List[Tuple[str, str]] = [
                        r"credential|\bscram|\bmfa\b|multi-?factor|two-?factor|\btotp|token-auth|"
                        r"\bhashing|crypt\b|yescrypt|sha-?512|\baaa\b|tacacs|radius|\bldap|anonymous (?:bind|access|"
                        r"logon|sid)|empty password|blank password|certificate binding|smart ?card|"
-                       r"account lockout|reversible encryption|\bpki\b|client cert|minimum (?:length|uppercase|lowercase|numeric|special)|login via|unix (?:domain )?socket|tcp/ip socket|session key"),
+                       r"account lockout|reversible encryption|\bpki\b|client cert|password file|minimum (?:length|uppercase|lowercase|numeric|special)|login via|unix (?:domain )?socket|tcp/ip socket|session key"),
     ("accounts", r"access is limited|access is restricted|allowusers|allowgroups|trustworthy|machineaccountquota|external trusts|authorization for|\bdefiner\b|invoker|minimize access|access to (?:secrets|create|the cluster)|force shutdown|back up files|restore files|shut down the system|change the system time|create (?:a )?(?:pagefile|token|symbolic|global|permanent)|load and unload|manage auditing|modify (?:an object|firmware)|profile (?:single|system)|replace a process|generate security audits|increase (?:a process|scheduling)|lock pages|perform volume|synchronize directory|enable computer|add workstations|adjust memory|access this computer|access credential manager|trusted caller|bypass traverse|\baccount|\busers?\b|user's|\buid\b|\bgid\b|\bgroups?\b|\broot\b|\badmin(?:istrator)?s?\b|"
                  r"privileg|\bsudo|\bsu\b|\bwheel|\bgrant\b|grant option|\brole|rbac|super_?priv|\bsa\b login|"
                  r"guest|service account|\bsysadmin|least privilege|\bowner(?:ship)? (?:of|is) (?:the )?database|"
@@ -51,7 +51,7 @@ _RULES: List[Tuple[str, str]] = [
                  r"take ownership|impersonat|elevat|\buac\b|user account control|home director|dot ?files|"
                  r"\.netrc|\.rhosts|\.forward\b|shadow group|duplicate (?:uid|gid|user|group)|inactive|"
                  r"default (?:user|account|password)|enable secret|username|delegat|trusted for|"
-                 r"cluster-?admin|anonymous|\bdba\b|public role|\bpublic\b.*permission|set_user"),
+                 r"cluster-?admin|anonymous|\bdba\b|public role|\bpublic\b.*permission|set_user|os_roles|remote_os_roles|sec_max_failed_login|failed_login_attempts|sec_case_sensitive_logon|sec_protocol_error|allow_group_access_to_sga|mle_prog_languages|resource_limit|oracle_maintained|revoked from unauthorized|revoked on 'sensitive'"),
     ("remote_access", r"\bssh|sshd|\brdp\b|remote desktop|terminal serv|\bwinrm|\btelnet|\bvty\b|\bline vty|"
                       r"remote (?:access|administration|management|registry|assistance|shell)|"
                       r"management (?:interface|service|access|port|plane)|admin(?:istrative)? (?:access|"
@@ -67,7 +67,7 @@ _RULES: List[Tuple[str, str]] = [
                 r"object|privilege|system|detailed|ds|other|security|special|user|sensitive|file|"
                 r"registry|removable|credential|kerberos|directory|group|computer|logoff|account)|\b)|"
                 r"\blog(?:s|ging|ged|file|rotate)?\b(?! ?on\b| ?off\b)|syslog|rsyslog|journald|journal\b|event ?log|"
-                r"\bevent (?:record|capture)|eventrecordqps|access log|error log|\btrap|\bsiem|debug_print|\blog_[a-z_]+|"
+                r"\bevent (?:record|capture)|eventrecordqps|access log|error log|\btrap|\bsiem|debug_print|\blog_[a-z_]+|auditable system actions|'logon' and 'logoff'|critical packages|export activities|sys\* privileges|"
                 r"logon events|record events|archiv(?:e|ing) log|log retention|log size|maximum log"),
     ("time", r"\bntp\b|\bntpd|chrony|timesyncd|time ?synchroni|time source|time server|clock|\bw32time|"
              r"time zone|time-?zone|timezone|time stamp|timestamp"),
@@ -93,7 +93,7 @@ _RULES: List[Tuple[str, str]] = [
                           r"(?:traffic|access from|connections)|bind(?:s|-address)? to|listen(?:s|ing)? (?:only|on)|"
                           r"authorized ports|trusted (?:hosts?|network)|\bzone transfer|recursion|"
                           r"allow-transfer|network ?polic|\bwan\b|segment|vlan|\bdmz|"
-                          r"hostbasedauthentication|bindaddress|local ?host only|loopback|bound to (?:an?|one or more) (?:specific )?ip|specific ip address"),
+                          r"hostbasedauthentication|bindaddress|local ?host only|loopback|bound to (?:an?|one or more) (?:specific )?ip|specific ip address|remote_listener|public database link"),
     ("network_hardening", r"directed broadcast|source ?routing|domain-name|control-plane|address-family|autonomous-system|af-interface|eigrp|\bospf|\bbgp|\brouting|key chain|mac address change|forged transmits|promiscuous|userland proxy|non-standard port|cached records|\bport\b.*(?:default|standard)|\bipv4\b|ip ?forward|forwarding|redirect|source[- ]rout|router advertisement|"
                           r"\bicmp|syn ?cookie|tcp_syncookies|rp_filter|reverse path|martian|"
                           r"suspicious packet|\bipv6\b|\bsnmp|community|\blldp\b|\bcdp\b|\bdns\b|\bdnssec|"
@@ -110,12 +110,12 @@ _RULES: List[Tuple[str, str]] = [
                r"crypto|protocol|algorithm)|\bdes\b|\b3des|\brc4|\bmd5|\bsha-?1\b|diffie|\bdh\b param|"
                r"\becdhe|\bfips|crypto|static keys|ssl-?verify|verify[_ ]server[_ ]cert|require[_ ]secure"
                r"[_ ]transport|sslmode|\bipsec|\bvpn\b|ike\b|\bpsk\b|private key|key size|key length|"
-               r"\bocsp|stapling|\bssl_|\bsession ticket|post-quantum|replication traffic|\bencrypt"),
+               r"\bocsp|stapling|\bssl_|\bsession ticket|post-quantum|replication traffic|accept_md5_certs|accept_sha1_certs|allowed_weak_cert|logon_version|encryption_client|encryption_server|encryption_types|crypto_checksum|ssl_cert_revocation|\bencrypt"),
     ("data_protection", r"hashing algorithm|password hash|point-in-time recovery|tombstone|command history|\bhistory\b|\bmysql_history|password(?:s)? (?:in|on) the command|at rest|\btde\b|transparent data encryption|encrypt(?:ed|ion)? (?:at rest|data|"
                         r"database|backup|disk|volume|storage|swap|secrets)|\bbitlocker|\bluks|"
                         r"backup|keyring|\bsecret|stored (?:password|credential)|storage of passwords|"
                         r"clear ?text|plain ?text|\bnetrc|\bpassword-encryption|service password-encryption|"
-                        r"masking|data leak|core dump|crash dump|pagefile|swap file|hibernat|"
+                        r"masking|data leak|core dump|core_dump|crash dump|pagefile|swap file|hibernat|"
                         r"\bkms\b|key management|etcd.*encrypt|encryption-provider|\bvault|disaster recovery|archive (?:on commit|site)|scp archive|row level security|volatile key destruction|backed up"),
     ("web_hardening", r"default html|html content|\boptions for|\boptions directive|modsecurity|core rule set|non-ascii|\burls?\b|error and index|index\.html|scoreboard|source ip information|x-content-type-options|x-frame-options|content-security-policy|referrer-policy|"
                       r"\bheader|framing|\bclickjack|double-encoded|request filter|request smuggl|"

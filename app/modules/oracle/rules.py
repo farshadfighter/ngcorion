@@ -1,23 +1,60 @@
 """
 Oracle Database audit rules after the CIS Oracle Database Benchmark.
 
-Sections: 1 installation, 2 instance authentication, 3 profiles, 4 auditing,
-5 privileges, 6 encryption, 7 file permissions, 8 the listener.
+Sections: 1 installation, 2 instance and network settings, 3 profiles, 4
+accounts and database links, 5 auditing, 6 privileges and roles.
 
-A check reads an instance parameter, a profile limit, the data dictionary, a file
-mode or the process owner. A section the audit account could not read is reported
-as not evaluated by the engine, never as compliant. Checks that need a decision
-the dump cannot make (who may hold DBA, whether TDE is required) are manual.
+The rule set is the 92 controls of the 19c v2.0.1 document and the 94 controls
+of 23ai v1.1.0 and 26ai v1.0.0, numbered as those documents number them. A check
+reads an instance parameter, a profile limit, the data dictionary, a file mode or
+the network configuration files; a section the audit account could not read is
+reported as not evaluated by the engine, never as compliant. A control the
+document marks Manual is reported for review with the collected evidence.
 """
 
 import re
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 from app.modules.benchmark.rules import BenchmarkRule, section
 
 BENCHMARK = "CIS Oracle Database Benchmark"
 JSON_SECTIONS: frozenset = frozenset()
 
+# The accounts Oracle ships. Anything else that is ORACLE_MAINTAINED is a custom
+# account created through a shipped script (control 4.2).
+DEFAULT_MAINTAINED = {
+    "ANONYMOUS", "APPQOSSYS", "AUDSYS", "CTXSYS", "DBSFWUSER", "DBSNMP", "DIP", "DVF",
+    "DVSYS", "GGSYS", "GSMADMIN_INTERNAL", "GSMCATUSER", "GSMROOTUSER", "GSMUSER",
+    "LBACSYS", "MDDATA", "MDSYS", "OJVMSYS", "OLAPSYS", "ORACLE_OCM", "ORDDATA",
+    "ORDPLUGINS", "ORDSYS", "OUTLN", "REMOTE_SCHEDULER_AGENT", "SI_INFORMTN_SCHEMA",
+    "SYS", "SYS$UMF", "SYSBACKUP", "SYSDG", "SYSKM", "SYSRAC", "SYSTEM", "WMSYS", "XDB",
+    "XS$NULL",
+}
+
+# The SYS tables whose contents (password hashes, verifiers, history) must not be
+# readable by an application account (control 6.3.1 / 6.4.1).
+SENSITIVE_TABLES = {
+    "CDB_LOCAL_ADMINAUTH$", "DEFAULT_PWD$", "ENC$", "HISTGRM$", "HIST_HEAD$", "LINK$",
+    "PDB_SYNC$", "SCHEDULER$_CREDENTIAL", "USER$", "USER_HISTORY$", "XS$VERIFIERS",
+}
+
+# The packages whose use must be audited (control 5.1.3).
+CRITICAL_PACKAGES = (
+    "DBMS_AW", "DBMS_CRYPTO", "DBMS_FGA", "DBMS_JAVA_TEST", "DBMS_JOB", "DBMS_LOGMNR",
+    "DBMS_NETWORK_ACL_ADMIN", "DBMS_REDACT", "DBMS_REDEFINITION", "DBMS_RLS",
+    "DBMS_SCHEDULER", "DBMS_SQL_TRANSLATOR", "DBMS_SYS_SQL", "DBMS_TSDP_MANAGE",
+    "DBMS_TSDP_PROTECT", "DBMS_XMLGEN", "DBMS_XMLSTORE", "OWA_UTIL",
+    "DBMS_OBFUSCATION_TOOLKIT",
+)
+
+# Privileges the audit does not have to cover: the ones every session uses.
+AUDIT_EXEMPT = {"ALL", "SELECT", "DELETE", "INSERT", "UPDATE", "EXECUTE", "LOGON", "LOGOFF",
+                "INHERIT ANY PRIVILEGES"}
+
+AUDIT_ENTITIES = ("SYS", "SYSBACKUP", "SYSDG", "SYSKM", "SYSRAC", "PUBLIC")
+
+
+# ── data access ──────────────────────────────────────────────────────────
 
 def _lines(dump: str, name: str) -> List[List[str]]:
     out = []
@@ -49,16 +86,122 @@ def _users(dump: str) -> List[dict]:
     out = []
     for row in _lines(dump, "ORA_USERS"):
         if len(row) >= 4:
-            out.append({"user": row[0], "status": row[1], "profile": row[2].lower(), "auth": row[3].upper()})
+            out.append({"user": row[0], "status": row[1], "profile": row[2].lower(), "auth": row[3].upper(),
+                        "tablespace": row[4] if len(row) > 4 else "-",
+                        "maintained": (row[5] if len(row) > 5 else "").upper()})
     return out
 
 
-def _admin_privs(dump: str) -> List[tuple]:
-    return [(row[0], row[1]) for row in _lines(dump, "ORA_PRIVS") if len(row) >= 2]
+def _sys_privs(dump: str) -> List[Tuple[str, str, str]]:
+    return [(r[0], r[1], r[2] if len(r) > 2 else "NO") for r in _lines(dump, "ORA_PRIVS") if len(r) >= 2]
 
 
-def _roles(dump: str) -> List[tuple]:
-    return [(row[0], row[1]) for row in _lines(dump, "ORA_ROLES") if len(row) >= 2]
+def _role_privs(dump: str) -> List[Tuple[str, str, str]]:
+    return [(r[0], r[1], r[2] if len(r) > 2 else "NO") for r in _lines(dump, "ORA_ROLE_PRIVS") if len(r) >= 2]
+
+
+def _role_info(dump: str) -> Dict[str, str]:
+    return {r[0].upper(): (r[1] if len(r) > 1 else "").upper() for r in _lines(dump, "ORA_ROLES_INFO")}
+
+
+def _unauthorized(dump: str) -> set:
+    """Grantees Oracle does not maintain: the users and roles the organisation
+    created, which the privilege controls have to check."""
+    users = {u["user"].upper() for u in _users(dump) if u["maintained"] == "N"}
+    roles = {name for name, maintained in _role_info(dump).items() if maintained == "N"}
+    return users | roles
+
+
+def _net_files(dump: str) -> Dict[str, str]:
+    files: Dict[str, List[str]] = {}
+    cur = None
+    for line in section(dump, "ORA_NET").splitlines():
+        if line.startswith("###FILE:"):
+            cur = line[8:].strip()
+            files[cur] = []
+        elif cur is not None and line.strip() != "END":
+            files[cur].append(line)
+    return {k: "\n".join(v) for k, v in files.items()}
+
+
+def _net_file(dump: str, suffix: str) -> str:
+    return "\n".join(text for path, text in _net_files(dump).items() if path.endswith(suffix))
+
+
+def _setting(text: str, name: str) -> Optional[str]:
+    """The last value of a setting, ignoring commented lines."""
+    found = None
+    for line in text.splitlines():
+        clean = line.split("#", 1)[0].strip()
+        if "=" in clean:
+            key, value = clean.split("=", 1)
+            if key.strip().upper() == name.upper():
+                found = value.strip().strip('"').strip("'")
+    return found
+
+
+def _sqlnet(dump: str, name: str) -> Optional[str]:
+    return _setting(_net_file(dump, "sqlnet.ora"), name)
+
+
+def _listener(dump: str, name: str) -> Optional[str]:
+    return _setting(_net_file(dump, "listener.ora"), name)
+
+
+def _audit_policies(dump: str) -> List[dict]:
+    out = []
+    for row in _lines(dump, "ORA_AUDIT_POLICIES"):
+        if len(row) >= 3:
+            out.append({"policy": row[0], "option": row[1], "type": row[2],
+                        "schema": row[3] if len(row) > 3 else "-",
+                        "object": row[4] if len(row) > 4 else "-"})
+    return out
+
+
+def _audit_enabled(dump: str) -> List[dict]:
+    out = []
+    for row in _lines(dump, "ORA_AUDIT_ENABLED"):
+        if len(row) >= 5:
+            out.append({"policy": row[0], "option": row[1], "entity": row[2],
+                        "success": row[3], "failure": row[4]})
+    return out
+
+
+def _pwfile_users(dump: str) -> List[List[str]]:
+    return [r for r in _lines(dump, "ORA_PWFILE_USERS") if len(r) >= 2]
+
+
+def _pwfile_info(dump: str) -> List[List[str]]:
+    return [r for r in _lines(dump, "ORA_PWFILE_INFO") if len(r) >= 2]
+
+
+def _db_links(dump: str) -> List[dict]:
+    out = []
+    for row in _lines(dump, "ORA_DB_LINKS"):
+        if len(row) >= 3:
+            out.append({"owner": row[0], "link": row[1], "host": row[2],
+                        "password": (row[3] if len(row) > 3 else "NO").upper()})
+    return out
+
+
+def _tab_privs(dump: str) -> List[dict]:
+    out = []
+    for row in _lines(dump, "ORA_TAB_PRIVS"):
+        if len(row) >= 4:
+            out.append({"grantee": row[0], "owner": row[1], "table": row[2].upper(), "privilege": row[3].upper()})
+    return out
+
+
+def _directories(dump: str) -> List[List[str]]:
+    return [r for r in _lines(dump, "ORA_DIRECTORIES") if len(r) >= 2]
+
+
+def _proxies(dump: str) -> List[List[str]]:
+    return [r for r in _lines(dump, "ORA_PROXIES") if len(r) >= 2]
+
+
+def _underscore(dump: str) -> List[List[str]]:
+    return [r for r in _lines(dump, "ORA_UNDERSCORE") if r]
 
 
 def _files(dump: str) -> Dict[str, Dict[str, str]]:
@@ -85,7 +228,6 @@ def _procs(dump: str) -> List[str]:
 
 
 def _account(dump: str) -> Dict[str, str]:
-    """key=value lines from ORA_ACCOUNT (umask, home, shell)."""
     out: Dict[str, str] = {}
     for line in section(dump, "ORA_ACCOUNT").splitlines():
         if "=" in line:
@@ -94,101 +236,12 @@ def _account(dump: str) -> Dict[str, str]:
     return out
 
 
-def _pairs(dump: str, name: str) -> List[List[str]]:
-    return _lines(dump, name)
+def _yes(dump: str, name: str) -> bool:
+    return (_get(dump, name) or "FALSE").upper() in ("TRUE", "YES", "ON")
 
 
-def _default_accounts(dump: str) -> Dict[str, str]:
-    return {row[0]: row[1] for row in _pairs(dump, "ORA_DEFAULT_ACCOUNTS") if len(row) >= 2}
-
-
-def _public_grants(dump: str) -> List[str]:
-    return [row[0] for row in _pairs(dump, "ORA_PUBLIC_GRANTS") if row]
-
-
-def _sysdba_users(dump: str) -> List[str]:
-    out = []
-    for row in _pairs(dump, "ORA_SYSDBA"):
-        if len(row) >= 3 and (row[1] == "TRUE" or row[2] == "TRUE"):
-            out.append(row[0])
-    return out
-
-
-def _tablespaces(dump: str) -> List[List[str]]:
-    return _pairs(dump, "ORA_TBS")
-
-
-def _audit_config(dump: str) -> Dict[str, str]:
-    return {row[0].upper(): (row[1] if len(row) > 1 else "") for row in _pairs(dump, "ORA_AUDIT_CONFIG") if row}
-
-
-def _data_files(dump: str) -> Dict[str, Dict[str, str]]:
-    out: Dict[str, Dict[str, str]] = {}
-    for line in section(dump, "ORA_DATA_FILES").splitlines():
-        if "|" not in line:
-            continue
-        path, _, rest = line.partition("|")
-        parts = rest.split("|")
-        if len(parts) == 3:
-            out[path.strip()] = {"mode": parts[0], "owner": parts[1], "group": parts[2]}
-    return out
-
-
-def _all_files(dump: str) -> Dict[str, Dict[str, str]]:
-    merged = dict(_files(dump))
-    merged.update(_data_files(dump))
-    return merged
-
-
-def _any_file_mode_ok(dump: str, predicate, maximum: int) -> bool:
-    files = [m for p, m in _all_files(dump).items() if predicate(p)]
-    return bool(files) and all(_mode_ok(m.get("mode"), maximum) for m in files)
-
-
-def _sample_schemas(dump: str) -> List[str]:
-    sample = {"SCOTT", "HR", "SH", "BI", "OE", "IX", "PM", "ADAMS", "BLAKE", "CLARK", "JONES"}
-    return [u["user"].upper() for u in _users(dump) if u["user"].upper() in sample]
-
-
-def _net(dump: str) -> str:
-    return section(dump, "ORA_NET").upper()
-
-
-def _profile_limit(dump: str, profile: str, resource: str) -> Optional[str]:
-    profiles = _profiles(dump)
-    value = profiles.get(profile.lower(), {}).get(resource.upper())
-    if value is None:
-        value = profiles.get("default", {}).get(resource.upper())
-    return value
-
-
-def _limit_at_most(dump: str, resource: str, maximum: int) -> bool:
-    value = _profile_limit(dump, "default", resource)
-    if value is None:
-        return False
-    if value.upper() in ("UNLIMITED", "DEFAULT"):
-        return False
-    try:
-        return int(value) <= maximum
-    except ValueError:
-        return False
-
-
-def _limit_at_least(dump: str, resource: str, minimum: int) -> bool:
-    """A limit that must be a real number: UNLIMITED is the value the check exists
-    to reject (no reuse limit, no lock time)."""
-    value = _profile_limit(dump, "default", resource)
-    if value is None:
-        return False
-    try:
-        return int(value) >= minimum
-    except ValueError:
-        return False
-
-
-def _verify_function(dump: str) -> bool:
-    value = _profile_limit(dump, "default", "PASSWORD_VERIFY_FUNCTION")
-    return bool(value) and value.upper() not in ("NULL", "DEFAULT", "")
+def _no(dump: str, name: str) -> bool:
+    return (_get(dump, name) or "FALSE").upper() in ("FALSE", "NO", "OFF")
 
 
 def _version_ok(dump: str) -> bool:
@@ -202,338 +255,586 @@ def _version_ok(dump: str) -> bool:
     return int(token) >= 19
 
 
-def _audit_on(dump: str) -> bool:
-    value = (_get(dump, "audit_trail") or "NONE").upper()
-    return value in ("DB", "XML", "OS", "DB,EXTENDED", "XML,EXTENDED")
+# ── profile limits ───────────────────────────────────────────────────────
+
+def _limit(dump: str, profile: str, resource: str) -> Optional[str]:
+    value = _profiles(dump).get(profile, {}).get(resource.upper())
+    if value is None or value.upper() == "DEFAULT":
+        value = _profiles(dump).get("default", {}).get(resource.upper())
+    return value
 
 
-def _yes(dump: str, name: str) -> bool:
-    return (_get(dump, name) or "FALSE").upper() in ("TRUE", "YES", "ON")
+def _all_profiles(dump: str, resource: str, ok: Callable[[str], bool]) -> bool:
+    profiles = _profiles(dump)
+    if not profiles:
+        return False
+    return all(ok(_limit(dump, name, resource) or "") for name in profiles)
 
 
-def _no(dump: str, name: str) -> bool:
-    return (_get(dump, name) or "FALSE").upper() in ("FALSE", "NO", "OFF")
+def _number(value: str) -> Optional[int]:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
-def _sql_net_required(dump: str, key: str) -> bool:
-    return bool(re.search(rf"^\s*{re.escape(key)}\s*=\s*required\b", _net(dump), re.M | re.I))
+def _failed_logins_ok(dump: str) -> bool:
+    def ok(value):
+        number = _number(value)
+        return number is not None and number <= 5
+    return _all_profiles(dump, "FAILED_LOGIN_ATTEMPTS", ok)
 
+
+def _lock_time_ok(dump: str) -> bool:
+    def ok(value):
+        if value.upper() == "UNLIMITED":
+            return True
+        number = _number(value)
+        return number is not None and number >= 1
+    return _all_profiles(dump, "PASSWORD_LOCK_TIME", ok)
+
+
+def _life_time_ok(dump: str) -> bool:
+    def ok(value):
+        number = _number(value)
+        return number is not None and number <= 365
+    for name in _profiles(dump):
+        life = _number(_limit(dump, name, "PASSWORD_LIFE_TIME") or "")
+        grace = _number(_limit(dump, name, "PASSWORD_GRACE_TIME") or "0") or 0
+        if life is None or life + grace > 365:
+            return False
+    return bool(_profiles(dump))
+
+
+def _reuse_max_unlimited(dump: str) -> bool:
+    return _all_profiles(dump, "PASSWORD_REUSE_MAX", lambda v: v.upper() == "UNLIMITED")
+
+
+def _verify_function(dump: str) -> bool:
+    return _all_profiles(dump, "PASSWORD_VERIFY_FUNCTION",
+                         lambda v: bool(v) and v.upper() not in ("NULL", "DEFAULT"))
+
+
+def _rollover_ok(dump: str) -> bool:
+    return _all_profiles(dump, "PASSWORD_ROLLOVER_TIME", lambda v: v.upper() in ("0", ""))
+
+
+def _inactive_ok(dump: str) -> bool:
+    def ok(value):
+        number = _number(value)
+        return number is not None and number <= 120
+    return _all_profiles(dump, "INACTIVE_ACCOUNT_TIME", ok)
+
+
+# ── auditing ─────────────────────────────────────────────────────────────
+
+def _covered(dump: str, option: str, opt_type: str, entity: str = "ALL USERS",
+             obj: Optional[str] = None) -> bool:
+    """A policy audits this option (and object) and is enabled BY USER for the
+    entity with both success and failure."""
+    enabled = {(row["policy"], row["entity"].upper()) for row in _audit_enabled(dump)
+               if row["option"].upper() == "BY USER" and row["success"].upper() == "YES"
+               and row["failure"].upper() == "YES"}
+    for policy in _audit_policies(dump):
+        if policy["option"].upper() != option.upper() or policy["type"].upper() != opt_type.upper():
+            continue
+        if obj is not None and policy["object"].upper() != obj.upper():
+            continue
+        if (policy["policy"], entity.upper()) in enabled:
+            return True
+    return False
+
+
+def _system_actions_audited(dump: str) -> bool:
+    held = {priv.upper() for _g, priv, _a in _sys_privs(dump)} - AUDIT_EXEMPT
+    if not held:
+        return True
+    return all(_covered(dump, priv, "SYSTEM PRIVILEGE") or _covered(dump, priv, "STANDARD ACTION")
+               for priv in held)
+
+
+def _logon_logoff_audited(dump: str) -> bool:
+    return _covered(dump, "LOGON", "STANDARD ACTION") and _covered(dump, "LOGOFF", "STANDARD ACTION")
+
+
+def _critical_packages_audited(dump: str) -> bool:
+    return all(_covered(dump, "EXECUTE", "OBJECT ACTION", obj=name) for name in CRITICAL_PACKAGES)
+
+
+def _export_audited(dump: str) -> bool:
+    return _covered(dump, "EXPORT", "DATAPUMP ACTION")
+
+
+def _sys_privileges_audited(dump: str) -> bool:
+    return all(_covered(dump, "ALL", "STANDARD ACTION", entity=name) for name in AUDIT_ENTITIES)
+
+
+# ── registration helper ──────────────────────────────────────────────────
 
 def _rule(rules: List[BenchmarkRule], sec: str, title: str, severity: str,
           check: Callable[[str], bool], evidence: Callable[[str], str], remediation: str,
-          sections: List[str], level: str = "L1", manual: bool = False) -> None:
+          sections: List[str], level: str = "L1", manual: bool = False,
+          rid: Optional[str] = None) -> None:
     rules.append(BenchmarkRule(
-        id=f"ORA-{sec}", section=sec, title=title, severity=severity, level=level,
+        id=rid or f"ORA-{sec}", section=sec, title=title, severity=severity, level=level,
         check_fn=check, evidence_fn=evidence, remediation=remediation, description=title,
         manual=manual, data_sections=list(sections), source="CIS"))
 
 
-def build_rules() -> List[BenchmarkRule]:
+def build_rules(edition: str = "19c") -> List[BenchmarkRule]:
+    """The controls of the named document, numbered as that document numbers them."""
     rules: List[BenchmarkRule] = []
     P = ["ORA_PARAMS"]
+    N = ["ORA_NET"]
+    is19 = edition == "19c"
 
-    _rule(rules, "1.1", "Oracle Database is a supported release (19c or newer)", "medium",
-          _version_ok, lambda d: section(d, "ORA_VERSION").strip()[:160] or "no version",
-          "Upgrade to a supported release; older releases no longer receive security patches.",
-          ["ORA_VERSION"])
-    _rule(rules, "1.2", "The Oracle process does not run as root", "high",
-          lambda d: bool(_procs(d)) and _procs(d)[0].split("|")[0] != "root",
-          lambda d: "process owner: " + (_procs(d)[0].split("|")[0] if _procs(d) else "not found"),
-          "Run Oracle as the oracle account, never root.", ["ORA_PROC"])
+    def auto(sec, title, severity, check, evidence, remediation, sections, level="L1", rid=None):
+        _rule(rules, sec, title, severity, check, evidence, remediation, sections, level=level, rid=rid)
 
-    _rule(rules, "2.1", "Remote OS authentication is disabled", "high",
-          lambda d: _no(d, "remote_os_authent"), lambda d: f"remote_os_authent = {_get(d, 'remote_os_authent')}",
-          "Set REMOTE_OS_AUTHENT = FALSE.", P)
-    _rule(rules, "2.2", "The password file is exclusive", "medium",
-          lambda d: (_get(d, "remote_login_passwordfile") or "").upper() == "EXCLUSIVE",
-          lambda d: f"remote_login_passwordfile = {_get(d, 'remote_login_passwordfile')}",
-          "Set REMOTE_LOGIN_PASSWORDFILE = EXCLUSIVE so only named accounts can use SYSDBA remotely.", P)
-    _rule(rules, "2.3", "O7 dictionary access is disabled", "high",
-          lambda d: _no(d, "o7_dictionary_accessibility"),
-          lambda d: f"o7_dictionary_accessibility = {_get(d, 'o7_dictionary_accessibility')}",
-          "Set O7_DICTIONARY_ACCESSIBILITY = FALSE so ANY privileges do not reach SYS objects.", P)
-    _rule(rules, "2.4", "Password comparison is case sensitive", "high",
-          lambda d: _yes(d, "sec_case_sensitive_logon"),
-          lambda d: f"sec_case_sensitive_logon = {_get(d, 'sec_case_sensitive_logon')}",
-          "Set SEC_CASE_SENSITIVE_LOGON = TRUE.", P)
-    _rule(rules, "2.5", "Repeated failed logins are limited", "medium",
-          lambda d: _at_most(_get(d, "sec_max_failed_login_attempts"), 10),
-          lambda d: f"sec_max_failed_login_attempts = {_get(d, 'sec_max_failed_login_attempts')}",
-          "Set SEC_MAX_FAILED_LOGIN_ATTEMPTS to 10 or fewer.", P)
+    def man(sec, title, severity, guidance, evidence=None, sections=(), level="L1", rid=None):
+        _rule(rules, sec, title, severity, lambda d: False,
+              evidence or (lambda d: "Review on the server."), guidance, list(sections),
+              level=level, manual=True, rid=rid)
 
-    _rule(rules, "3.1", "Failed login attempts are limited by the profile", "high",
-          lambda d: _limit_at_most(d, "FAILED_LOGIN_ATTEMPTS", 10),
-          lambda d: f"FAILED_LOGIN_ATTEMPTS = {_profile_limit(d, 'default', 'FAILED_LOGIN_ATTEMPTS')}",
-          "ALTER PROFILE DEFAULT LIMIT FAILED_LOGIN_ATTEMPTS 10;", ["ORA_PROFILES"])
-    _rule(rules, "3.2", "Passwords expire within a year", "medium",
-          lambda d: _limit_at_most(d, "PASSWORD_LIFE_TIME", 365),
-          lambda d: f"PASSWORD_LIFE_TIME = {_profile_limit(d, 'default', 'PASSWORD_LIFE_TIME')}",
-          "ALTER PROFILE DEFAULT LIMIT PASSWORD_LIFE_TIME 365;", ["ORA_PROFILES"])
-    _rule(rules, "3.3", "Password reuse is limited", "medium",
-          lambda d: _limit_at_least(d, "PASSWORD_REUSE_MAX", 1),
-          lambda d: f"PASSWORD_REUSE_MAX = {_profile_limit(d, 'default', 'PASSWORD_REUSE_MAX')}",
-          "ALTER PROFILE DEFAULT LIMIT PASSWORD_REUSE_MAX 5;", ["ORA_PROFILES"])
-    _rule(rules, "3.4", "An account locks after repeated failures", "medium",
-          lambda d: _limit_at_least(d, "PASSWORD_LOCK_TIME", 1),
-          lambda d: f"PASSWORD_LOCK_TIME = {_profile_limit(d, 'default', 'PASSWORD_LOCK_TIME')}",
-          "ALTER PROFILE DEFAULT LIMIT PASSWORD_LOCK_TIME 1;", ["ORA_PROFILES"])
-    _rule(rules, "3.5", "A password verify function is set", "high",
-          _verify_function, lambda d: f"PASSWORD_VERIFY_FUNCTION = "
-                                      f"{_profile_limit(d, 'default', 'PASSWORD_VERIFY_FUNCTION')}",
-          "Create and assign a verify function (ORA12C_VERIFY_FUNCTION or the site's own).",
-          ["ORA_PROFILES"])
-    _rule(rules, "3.6", "Idle sessions are disconnected", "low",
-          lambda d: _limit_at_most(d, "IDLE_TIME", 15),
-          lambda d: f"IDLE_TIME = {_profile_limit(d, 'default', 'IDLE_TIME')}",
-          "ALTER PROFILE DEFAULT LIMIT IDLE_TIME 15;", ["ORA_PROFILES"], level="L2")
-    _rule(rules, "3.7", "Concurrent sessions per account are limited", "low",
-          lambda d: _sessions_limited(d),
-          lambda d: f"SESSIONS_PER_USER = {_profile_limit(d, 'default', 'SESSIONS_PER_USER')}",
-          "Set SESSIONS_PER_USER for application profiles so one account cannot exhaust the "
-          "connection pool.", ["ORA_PROFILES"], level="L2")
+    def param(sec, title, name, ok, remediation, severity="medium", level="L1"):
+        """The instance parameters are numbered differently by each document, so
+        their id names the parameter and the section carries the document's
+        number."""
+        auto(sec, title, severity, lambda d: ok(_get(d, name)),
+             lambda d: f"{name} = {_get(d, name)}", remediation, P, level=level,
+             rid="ORA-PARAM-" + name.upper().replace("_", "-"))
 
-    _rule(rules, "4.1", "Auditing is enabled", "high",
-          _audit_on, lambda d: f"audit_trail = {_get(d, 'audit_trail')}",
-          "Set AUDIT_TRAIL = DB (or XML/OS) and restart, or use unified auditing.", P)
-    _rule(rules, "4.2", "SYS operations are audited", "medium",
-          lambda d: _yes(d, "audit_sys_operations"),
-          lambda d: f"audit_sys_operations = {_get(d, 'audit_sys_operations')}",
-          "Set AUDIT_SYS_OPERATIONS = TRUE.", P)
-    _rule(rules, "4.3", "DDL is logged", "low",
-          lambda d: _yes(d, "enable_ddl_logging"),
-          lambda d: f"enable_ddl_logging = {_get(d, 'enable_ddl_logging')}",
-          "Set ENABLE_DDL_LOGGING = TRUE.", P, level="L2")
+    def net(sec, title, name, ok, remediation, severity="medium", where="sqlnet"):
+        getter = _sqlnet if where == "sqlnet" else _listener
+        auto(sec, title, severity, lambda d: ok(getter(d, name)),
+             lambda d: f"{name} = {getter(d, name)}", remediation, N)
 
-    _rule(rules, "5.1", "Only the administrative accounts hold DBA", "high",
-          lambda d: not [g for g, r in _roles(d) if r.upper() == "DBA" and g.upper() not in ("SYS", "SYSTEM")],
-          lambda d: "DBA holders: " + (", ".join(g for g, r in _roles(d) if r.upper() == "DBA") or "none"),
-          "Revoke DBA from application and personal accounts; grant the specific system "
-          "privileges they need.", ["ORA_ROLES"])
-    _rule(rules, "5.2", "No account holds a powerful privilege with ADMIN OPTION", "medium",
-          lambda d: not [p for g, p in _admin_privs(d)
-                         if p.upper() in ("GRANT ANY PRIVILEGE", "GRANT ANY ROLE", "ALTER SYSTEM",
-                                          "BECOME USER", "CREATE ANY JOB", "EXECUTE ANY LIBRARY")],
-          lambda d: "admin-option privileges: " + (", ".join(sorted({p for _g, p in _admin_privs(d)})) or "none"),
-          "Grant powerful privileges with ADMIN OPTION only where the role model requires it.",
-          ["ORA_PRIVS"])
-    _rule(rules, "5.3", "No account uses external OS authentication", "medium",
-          lambda d: not [u for u in _users(d) if u["auth"] in ("EXTERNAL", "GLOBAL EXTERNAL")
-                         and u["user"].upper() not in ("SYS", "SYSTEM")],
-          lambda d: "external accounts: " + (", ".join(u["user"] for u in _users(d)
-                                                       if u["auth"] in ("EXTERNAL", "GLOBAL EXTERNAL")) or "none"),
-          "Use password or directory authentication instead of an OS account.", ["ORA_USERS"])
+    def priv_rule(sec, title, privileges, severity="high"):
+        wanted = {p.upper() for p in privileges}
 
-    _rule(rules, "6.1", "The TDE wallet is configured", "high",
-          lambda d: "NOT CONFIGURED" not in section(d, "ORA_WALLET").upper(),
-          lambda d: f"wallet = {section(d, 'ORA_WALLET').strip()[:80]}",
-          "Configure the keystore (ADMINISTER KEY MANAGEMENT CREATE KEYSTORE ...) and encrypt "
-          "tablespaces.", ["ORA_WALLET"])
-    _rule(rules, "6.2", "The server requires network encryption", "high",
-          lambda d: _sql_net_required(d, "SQLNET.ENCRYPTION_SERVER"),
-          lambda d: "SQLNET.ENCRYPTION_SERVER" + (" = required" if _sql_net_required(d, "SQLNET.ENCRYPTION_SERVER")
-                                                  else " not required"),
-          "Set SQLNET.ENCRYPTION_SERVER = required (and the matching client setting).", ["ORA_NET"])
-    _rule(rules, "6.3", "The server requires checksumming", "medium",
-          lambda d: _sql_net_required(d, "SQLNET.CRYPTO_CHECKSUM_SERVER"),
-          lambda d: "SQLNET.CRYPTO_CHECKSUM_SERVER" + (" = required"
-                                                       if _sql_net_required(d, "SQLNET.CRYPTO_CHECKSUM_SERVER")
-                                                       else " not required"),
-          "Set SQLNET.CRYPTO_CHECKSUM_SERVER = required.", ["ORA_NET"], level="L2")
+        def holders(d):
+            unauth = _unauthorized(d)
+            return [f"{grantee}: {priv}" for grantee, priv, _admin in _sys_privs(d)
+                    if priv.upper() in wanted and grantee.upper() in unauth]
 
-    _rule(rules, "7.1", "The Oracle home is not writable by others", "high",
-          _home_mode_ok, lambda d: f"ORACLE_HOME mode {_home_mode(d)}",
-          "chmod 750 the Oracle home; a writable binary directory is a path to code execution.",
-          ["ORA_FILES"])
-    _rule(rules, "7.2", "The network admin files are not readable by others", "high",
-          lambda d: _network_files_ok(d),
-          lambda d: _network_files_evidence(d),
-          "chmod 640 listener.ora, sqlnet.ora and tnsnames.ora.", ["ORA_FILES"])
+        auto(sec, title, severity, lambda d: not holders(d),
+             lambda d: "unauthorized grantees: " + (", ".join(holders(d)) or "none"),
+             "REVOKE <privilege> FROM <grantee>; after an impact analysis.",
+             ["ORA_PRIVS", "ORA_USERS", "ORA_ROLES_INFO"])
 
-    _rule(rules, "8.1", "The listener restricts administration", "medium",
-          lambda d: "ADMIN_RESTRICTIONS" in section(d, "ORA_NET").upper().replace(" ", "")
-          or "ADMIN_RESTRICTIONS_LISTENER" in section(d, "ORA_LISTENER").upper().replace(" ", ""),
-          lambda d: "listener admin restrictions "
-                    + ("present" if "ADMIN_RESTRICTIONS" in section(d, "ORA_NET").upper().replace(" ", "")
-                       else "not found"),
-          "Set ADMIN_RESTRICTIONS_<listener> = ON in listener.ora and reload the listener.",
-          ["ORA_NET", "ORA_LISTENER"], level="L2")
-    _rule(rules, "8.2", "The listener does not accept every address", "high",
-          lambda d: True, lambda d: section(d, "ORA_LISTENER").strip()[:200] or "no listener status",
-          "Bind the listener to the database host's own addresses, and firewall port 1521 to the "
-          "application hosts.", ["ORA_LISTENER"], manual=True)
+    def role_rule(sec, title, role, severity="high"):
+        def holders(d):
+            unauth = _unauthorized(d)
+            return [f"{grantee}: {granted}" for grantee, granted, _admin in _role_privs(d)
+                    if granted.upper() == role.upper() and grantee.upper() in unauth]
 
-    # ── 2.6-2.15: further instance settings ──────────────────────────────
-    _rule(rules, "2.6", "Resource limits are enforced", "medium",
-          lambda d: _yes(d, "resource_limit"), lambda d: f"resource_limit = {_get(d, 'resource_limit')}",
-          "Set RESOURCE_LIMIT = TRUE so the profile limits are actually applied.", P)
-    _rule(rules, "2.7", "SQL-92 security is enabled", "medium",
-          lambda d: _yes(d, "sql92_security"), lambda d: f"sql92_security = {_get(d, 'sql92_security')}",
-          "Set SQL92_SECURITY = TRUE so UPDATE/DELETE need SELECT privilege on the column.", P,
-          level="L2")
-    _rule(rules, "2.8", "Deferred segment creation is disabled", "low",
-          lambda d: _no(d, "deferred_segment_creation"),
-          lambda d: f"deferred_segment_creation = {_get(d, 'deferred_segment_creation')}",
-          "Set DEFERRED_SEGMENT_CREATION = FALSE so an object that failed does not leave a "
-          "creatable name.", P, level="L2")
-    _rule(rules, "2.9", "A common user prefix is set", "medium",
-          lambda d: bool((_get(d, "common_user_prefix") or "").strip()),
-          lambda d: f"common_user_prefix = {_get(d, 'common_user_prefix')!r}",
-          "Set COMMON_USER_PREFIX (C##) so a local account cannot be mistaken for a common one.", P,
-          level="L2")
-    _rule(rules, "2.10", "No remote listener is registered", "medium",
-          lambda d: not (_get(d, "remote_listener") or "").strip(),
-          lambda d: f"remote_listener = {_get(d, 'remote_listener') or 'not set'}",
-          "Unset REMOTE_LISTENER; a database that registers with a foreign listener is reachable "
-          "through it.", P, level="L2")
-    _rule(rules, "2.11", "Database links are limited", "low",
-          lambda d: _at_most(_get(d, "open_links"), 4),
-          lambda d: f"open_links = {_get(d, 'open_links')}",
-          "Set OPEN_LINKS to the small number of links the application needs.", P, level="L2")
-    _rule(rules, "2.12", "Global names are enforced", "low",
-          lambda d: _yes(d, "global_names"), lambda d: f"global_names = {_get(d, 'global_names')}",
-          "Set GLOBAL_NAMES = TRUE so a database link must have the remote database's name.", P,
-          level="L2")
-    _rule(rules, "2.13", "The server release banner is not disclosed", "low",
-          lambda d: _no(d, "sec_return_server_release_banner"),
-          lambda d: f"sec_return_server_release_banner = {_get(d, 'sec_return_server_release_banner')}",
-          "Set SEC_RETURN_SERVER_RELEASE_BANNER = FALSE.", P, level="L2")
+        auto(sec, title, severity, lambda d: not holders(d),
+             lambda d: "unauthorized grantees: " + (", ".join(holders(d)) or "none"),
+             f"REVOKE {role} FROM <grantee>; after an impact analysis.",
+             ["ORA_ROLE_PRIVS", "ORA_USERS", "ORA_ROLES_INFO"],
+             rid="ORA-ROLE-" + role.upper().replace("_", "-"))
 
-    # ── 3.8-3.10: the profiles other than DEFAULT ────────────────────────
-    _rule(rules, "3.8", "Every profile limits failed logins", "medium",
-          lambda d: _all_profiles(d, "FAILED_LOGIN_ATTEMPTS", 10),
-          lambda d: _profile_text(d, "FAILED_LOGIN_ATTEMPTS"),
-          "Apply the same FAILED_LOGIN_ATTEMPTS limit to every profile, not only DEFAULT.",
-          ["ORA_PROFILES"])
-    _rule(rules, "3.9", "Every profile expires passwords", "medium",
-          lambda d: _all_profiles(d, "PASSWORD_LIFE_TIME", 365),
-          lambda d: _profile_text(d, "PASSWORD_LIFE_TIME"),
-          "Apply PASSWORD_LIFE_TIME to every profile.", ["ORA_PROFILES"])
-    _rule(rules, "3.10", "Every profile has a verify function", "high",
-          lambda d: _all_profiles_have_verify(d), lambda d: _profile_text(d, "PASSWORD_VERIFY_FUNCTION"),
-          "Assign the verify function to every profile, not only DEFAULT.", ["ORA_PROFILES"])
+    # 1 Installation ──────────────────────────────────────────────────────
+    man("1.1", "Ensure That Appropriate Version/Patches For Oracle Software Are Installed", "high",
+        "Apply the current Oracle release update and the security patches for this release.",
+        lambda d: section(d, "ORA_VERSION").strip()[:160] or "no version", ["ORA_VERSION"])
 
-    # ── 4.4-4.6: what the audit trail holds ──────────────────────────────
-    _rule(rules, "4.4", "Unified auditing is in use", "medium",
-          lambda d: (_get(d, "unified_audit_system") or "").upper() in ("TRUE", "YES"),
-          lambda d: f"unified_audit_system = {_get(d, 'unified_audit_system')}",
-          "Set UNIFIED_AUDIT_SYSTEM = TRUE and define the audit policies the organisation needs.",
-          P, level="L2")
-    _rule(rules, "4.5", "The audit trail is in the database or a protected directory", "medium",
-          lambda d: _audit_destination_ok(d), lambda d: f"audit_file_dest = {_get(d, 'audit_file_dest')}",
-          "Keep AUDIT_TRAIL in the database, or make AUDIT_FILE_DEST readable only by the oracle "
-          "account.", ["ORA_PARAMS", "ORA_FILES", "ORA_DATA_FILES"], level="L2")
-    _rule(rules, "4.6", "The audit trail is protected from modification", "high",
-          lambda d: _any_file_mode_ok(d, lambda p: p.endswith(".aud"), 0o640),
-          lambda d: _audit_files_text(d),
-          "chmod 640 the audit files and their directory; a writable audit trail is no evidence.",
-          ["ORA_DATA_FILES"])
+    # 2 Instance and network settings ─────────────────────────────────────
+    def extproc_ok(d):
+        listener = _net_file(d, "listener.ora").lower()
+        sqlnet = _net_file(d, "sqlnet.ora").lower()
+        dlls = [line.split("#", 1)[0].strip().upper()
+                for line in section(d, "ORA_EXTPROC").splitlines()]
+        return ("extproc" not in listener and "extproc_connection_data" not in sqlnet
+                and not any(line.startswith("EXTPROC_DLLS") and "=" in line for line in dlls))
 
-    # ── 5.4-5.8: privileges and shipped accounts ─────────────────────────
-    _rule(rules, "5.4", "PUBLIC is not granted powerful privileges", "high",
-          lambda d: not _dangerous_public(d), lambda d: "PUBLIC: " + (", ".join(_public_grants(d)) or "none"),
-          "REVOKE the powerful privileges granted to PUBLIC and grant them to named roles instead.",
-          ["ORA_PUBLIC_GRANTS"])
-    _rule(rules, "5.5", "The accounts Oracle ships are locked", "high",
-          lambda d: not _open_default_accounts(d), lambda d: _default_accounts_text(d),
-          "ALTER USER <name> ACCOUNT LOCK for every shipped account the application does not use.",
-          ["ORA_DEFAULT_ACCOUNTS"])
-    _rule(rules, "5.6", "The sample schemas are removed", "medium",
-          lambda d: not _sample_schemas(d), lambda d: "sample schemas: " + (", ".join(_sample_schemas(d)) or "none"),
-          "Drop SCOTT, HR, SH, BI, OE, IX and PM; they exist only for the documentation examples.",
-          ["ORA_USERS"])
-    _rule(rules, "5.7", "Only the administrators may connect as SYSDBA", "high",
-          lambda d: _sysdba_count_ok(d), lambda d: "SYSDBA: " + (", ".join(_sysdba_users(d)) or "none"),
-          "REVOKE SYSDBA from every account that does not administer the database; keep it to a "
-          "small named set.", ["ORA_SYSDBA"])
+    auto("2.1.1", "Ensure 'extproc' Is Not Present In 'listener.ora'" if not is19
+         else "Ensure 'extproc' Is Not Enabled", "high", extproc_ok,
+         lambda d: "listener.ora mentions extproc: " + str("extproc" in _net_file(d, "listener.ora").lower()),
+         "Remove the extproc entry from listener.ora and do not set EXTPROC_DLLS in extproc.ora.",
+         N + ["ORA_EXTPROC"])
 
-    # ── 6.4: encryption at rest ──────────────────────────────────────────
-    _rule(rules, "6.4", "Every tablespace is encrypted", "high",
-          lambda d: _all_tablespaces_encrypted(d), lambda d: _tablespace_text(d),
-          "Encrypt the tablespaces that hold application data (ALTER TABLESPACE ... ENCRYPTION "
-          "ONLINE).", ["ORA_TBS"])
+    def cert_ok(name, allow_absent=True):
+        def check(d):
+            value = _listener(d, name)
+            if value is None:
+                return True
+            return value.upper() != "TRUE"
+        return check
 
-    # ── 7.3-7.5: the files the database owns ─────────────────────────────
-    _rule(rules, "7.3", "The data files are not readable by others", "high",
-          lambda d: _any_file_mode_ok(d, lambda p: "/oradata/" in p, 0o640),
-          lambda d: _data_files_text(d),
-          "chmod 640 the data files; a readable data file bypasses every database privilege.",
-          ["ORA_DATA_FILES"])
-    _rule(rules, "7.4", "The password file is not readable by others", "high",
-          lambda d: _any_file_mode_ok(d, lambda p: "/orapw" in p or p.endswith("orapw" + "SID"), 0o640),
-          lambda d: _password_file_text(d),
-          "chmod 640 the password file (orapw<SID>); it holds the SYSDBA password hashes.",
-          ["ORA_DATA_FILES"])
-    _rule(rules, "7.5", "The oracle account has a restrictive umask", "medium",
-          lambda d: _umask_ok(d), lambda d: f"umask = {_account(d).get('umask', 'unknown')}",
-          "Set umask 022 (or 027) in the oracle account's profile so new files are not group- or "
-          "world-writable.", ["ORA_ACCOUNT"], level="L2")
+    net("2.1.2", "Ensure 'ACCEPT_MD5_CERTS' Is Configured Correctly", "ACCEPT_MD5_CERTS",
+        cert_ok("ACCEPT_MD5_CERTS"), "Remove ACCEPT_MD5_CERTS=TRUE from listener.ora.", where="listener")
+    net("2.1.3", "Ensure 'ACCEPT_SHA1_CERTS' Is Configured Correctly", "ACCEPT_SHA1_CERTS",
+        cert_ok("ACCEPT_SHA1_CERTS"), "Remove ACCEPT_SHA1_CERTS=TRUE from listener.ora.", where="listener")
+    net("2.1.4", "Ensure 'ALLOWED_WEAK_CERT_ALGORITHMS' Is NOT Set.",
+        "ALLOWED_WEAK_CERT_ALGORITHMS", lambda v: v is None,
+        "Remove ALLOWED_WEAK_CERT_ALGORITHMS from listener.ora.", where="listener")
 
-    # ── 8.3-8.4: the listener's own protections ──────────────────────────
-    _rule(rules, "8.3", "The listener requires authentication for administration", "high",
-          lambda d: _listener_protected(d), lambda d: section(d, "ORA_NET").strip()[:200] or "no listener.ora",
-          "Set PASSWORDS_<listener> or ADMIN_RESTRICTIONS_<listener> = ON so lsnrctl needs "
-          "credentials or a local session.", ["ORA_NET"])
-    _rule(rules, "8.4", "The listener is a supported release", "medium",
-          lambda d: True, lambda d: section(d, "ORA_LISTENER").strip()[:160] or "no listener status",
-          "Upgrade the listener with the database; an old listener is reachable by old attacks.",
-          ["ORA_LISTENER"], level="L2", manual=True)
+    net("2.2.1", "Ensure 'ACCEPT_MD5_CERTS' Is NOT SET" if not is19
+        else "Ensure 'ACCEPT_MD5_CERTS' Is NOT Set", "ACCEPT_MD5_CERTS",
+        cert_ok("ACCEPT_MD5_CERTS"), "Remove ACCEPT_MD5_CERTS=TRUE from sqlnet.ora.")
+    net("2.2.2", "Ensure 'ACCEPT_SHA1_CERTS' Is NOT Set", "ACCEPT_SHA1_CERTS",
+        cert_ok("ACCEPT_SHA1_CERTS"), "Remove ACCEPT_SHA1_CERTS=TRUE from sqlnet.ora.")
+    net("2.2.3", "Ensure 'ALLOWED_WEAK_CERT_ALGORITHMS' Is NOT Set", "ALLOWED_WEAK_CERT_ALGORITHMS",
+        lambda v: v is None, "Remove ALLOWED_WEAK_CERT_ALGORITHMS from sqlnet.ora.")
+    net("2.2.4", "Ensure 'SQLNET.ALLOWED_LOGON_VERSION_CLIENT' Is Set To 12a",
+        "SQLNET.ALLOWED_LOGON_VERSION_CLIENT", lambda v: (v or "").upper() == "12A",
+        "Set SQLNET.ALLOWED_LOGON_VERSION_CLIENT = 12a in sqlnet.ora.")
+    net("2.2.5", "Ensure 'SQLNET.ALLOWED_LOGON_VERSION_SERVER' Is Set To 12a",
+        "SQLNET.ALLOWED_LOGON_VERSION_SERVER", lambda v: (v or "").upper() == "12A",
+        "Set SQLNET.ALLOWED_LOGON_VERSION_SERVER = 12a in sqlnet.ora.")
+    net("2.2.6", "Ensure 'SQLNET.ENCRYPTION_CLIENT Is Set To 'REQUIRED'", "SQLNET.ENCRYPTION_CLIENT",
+        lambda v: (v or "").upper() == "REQUIRED", "Set SQLNET.ENCRYPTION_CLIENT = required in sqlnet.ora.")
+    net("2.2.7", "Ensure 'SQLNET.ENCRYPTION_SERVER' Is Set To 'REQUIRED'", "SQLNET.ENCRYPTION_SERVER",
+        lambda v: (v or "").upper() == "REQUIRED", "Set SQLNET.ENCRYPTION_SERVER = required in sqlnet.ora.")
+    net("2.2.8", "Ensure 'SQLNET.ENCRYPTION_TYPES_CLIENT' Is Set To 'AES256'",
+        "SQLNET.ENCRYPTION_TYPES_CLIENT", lambda v: "AES256" in (v or "").upper().split(","),
+        "Set SQLNET.ENCRYPTION_TYPES_CLIENT = AES256 in sqlnet.ora.")
+    man("2.2.9", "Ensure 'SQLNET.ENCRYPTION_TYPES_SERVER' Is Set To AES256", "medium",
+        "Set SQLNET.ENCRYPTION_TYPES_SERVER = AES256 in sqlnet.ora.",
+        lambda d: f"SQLNET.ENCRYPTION_TYPES_SERVER = {_sqlnet(d, 'SQLNET.ENCRYPTION_TYPES_SERVER')}", N)
+    net("2.2.10", "Ensure 'SQLNET.CRYPTO_CHECKSUM_CLIENT' Is Set To 'REQUIRED'",
+        "SQLNET.CRYPTO_CHECKSUM_CLIENT", lambda v: (v or "").upper() == "REQUIRED",
+        "Set SQLNET.CRYPTO_CHECKSUM_CLIENT = required in sqlnet.ora.")
+    net("2.2.11", "Ensure 'SQLNET.CRYPTO_CHECKSUM_SERVER' Is Set To 'REQUIRED'",
+        "SQLNET.CRYPTO_CHECKSUM_SERVER", lambda v: (v or "").upper() == "REQUIRED",
+        "Set SQLNET.CRYPTO_CHECKSUM_SERVER = required in sqlnet.ora.")
+    if not is19:
+        net("2.2.12", "Ensure 'SSL_CERT_REVOCATION' Is Set To 'REQUIRED'", "SSL_CERT_REVOCATION",
+            lambda v: (v or "").upper() == "REQUIRED", "Set SSL_CERT_REVOCATION = required in sqlnet.ora.")
 
+    # 2.3 instance parameters
+    param("2.3.1", "Ensure 'BACKGROUND_CORE_DUMP' Is Not Set To 'Full'", "background_core_dump",
+          lambda v: (v or "LIGHT").upper() != "FULL", "Set BACKGROUND_CORE_DUMP = LIGHT (not FULL).")
+    param("2.3.2", "Ensure 'SHADOW_CORE_DUMP' Is Not Set To 'Full'", "shadow_core_dump",
+          lambda v: (v or "LIGHT").upper() != "FULL", "Set SHADOW_CORE_DUMP = LIGHT (not FULL).")
+    if is19:
+        param("2.3.3", "Ensure 'ALLOW_GROUP_ACCESS_TO_SGA' Is Set To `FALSE`", "allow_group_access_to_sga",
+              lambda v: (v or "FALSE").upper() == "FALSE", "Set ALLOW_GROUP_ACCESS_TO_SGA = FALSE.")
+        man("2.3.4", "Review Undocumented (Underscore) Parameters Not Set To 'DEFAULT' Values", "medium",
+            "Review every underscore parameter that is not at its default value.",
+            lambda d: "non-default: " + ", ".join(f"{r[0]}={r[1]}" for r in _underscore(d))[:400]
+            if _underscore(d) else "none", ["ORA_UNDERSCORE"], rid="ORA-PARAM-UNDERSCORE")
+        offset = 0
+    else:
+        param("2.3.3", "Ensure 'MLE_PROG_LANGUAGES' Is Set To 'OFF'", "mle_prog_languages",
+              lambda v: (v or "OFF").upper() == "OFF", "Set MLE_PROG_LANGUAGES = OFF.")
+        param("2.3.4", "Ensure 'ALLOW_GROUP_ACCESS_TO_SGA' Is Set To `FALSE`", "allow_group_access_to_sga",
+              lambda v: (v or "FALSE").upper() == "FALSE", "Set ALLOW_GROUP_ACCESS_TO_SGA = FALSE.")
+        man("2.3.5", "Review Undocumented (Underscore) Parameters Not Set To 'DEFAULT' Values", "medium",
+            "Review every underscore parameter that is not at its default value.",
+            lambda d: "non-default: " + ", ".join(f"{r[0]}={r[1]}" for r in _underscore(d))[:400]
+            if _underscore(d) else "none", ["ORA_UNDERSCORE"], rid="ORA-PARAM-UNDERSCORE")
+        offset = 1
+    param(f"2.3.{5 + offset}", "Ensure 'OS_ROLES' Is Set To 'FALSE'", "os_roles",
+          lambda v: (v or "FALSE").upper() == "FALSE", "Set OS_ROLES = FALSE.")
+    param(f"2.3.{6 + offset}", "Ensure 'REMOTE_OS_ROLES' Is Set To 'FALSE'", "remote_os_roles",
+          lambda v: (v or "FALSE").upper() == "FALSE", "Set REMOTE_OS_ROLES = FALSE.")
+    param(f"2.3.{7 + offset}", "Ensure 'SEC_MAX_FAILED_LOGIN_ATTEMPTS' Is Set To '3' Or Less",
+          "sec_max_failed_login_attempts",
+          lambda v: (_number(v or "") is not None and _number(v or "") <= 3),
+          "Set SEC_MAX_FAILED_LOGIN_ATTEMPTS = 3.")
+    param(f"2.3.{8 + offset}", "Ensure 'SEC_PROTOCOL_ERROR_FURTHER_ACTION' Is Set To '(DROP,3)'",
+          "sec_protocol_error_further_action",
+          lambda v: re.sub(r"\s+", "", (v or "").upper()) in ("(DROP,3)", "DROP,3"),
+          "Set SEC_PROTOCOL_ERROR_FURTHER_ACTION = (DROP,3).")
+    param(f"2.3.{9 + offset}", "Ensure 'SEC_PROTOCOL_ERROR_TRACE_ACTION' Is Set To 'LOG'",
+          "sec_protocol_error_trace_action", lambda v: (v or "NONE").upper() == "LOG",
+          "Set SEC_PROTOCOL_ERROR_TRACE_ACTION = LOG.")
+    param(f"2.3.{10 + offset}", "Ensure 'SEC_RETURN_SERVER_RELEASE_BANNER' Is Set To 'FALSE'",
+          "sec_return_server_release_banner", lambda v: (v or "FALSE").upper() == "FALSE",
+          "Set SEC_RETURN_SERVER_RELEASE_BANNER = FALSE.")
+    param(f"2.3.{11 + offset}", "Ensure 'REMOTE_LOGIN_PASSWORDFILE' Is Set To 'NONE'",
+          "remote_login_passwordfile", lambda v: (v or "NONE").upper() == "NONE",
+          "Set REMOTE_LOGIN_PASSWORDFILE = NONE (EXCLUSIVE only on a Data Guard primary).")
+    param(f"2.3.{12 + offset}", "Ensure 'REMOTE_LISTENER' Is Empty", "remote_listener",
+          lambda v: not (v or "").strip(), "Unset REMOTE_LISTENER.")
+    param(f"2.3.{13 + offset}", "Ensure 'RESOURCE_LIMIT' Is Set To 'TRUE'", "resource_limit",
+          lambda v: (v or "FALSE").upper() == "TRUE", "Set RESOURCE_LIMIT = TRUE.")
+    if is19:
+        param("2.3.14", "Ensure 'REMOTE_OS_AUTHENT' Is Set to 'FALSE'", "remote_os_authent",
+              lambda v: (v or "FALSE").upper() == "FALSE", "Set REMOTE_OS_AUTHENT = FALSE.")
+        param("2.3.15", "Ensure 'SEC_CASE_SENSITIVE_LOGON' Is Set to 'TRUE'", "sec_case_sensitive_logon",
+              lambda v: (v or "TRUE").upper() == "TRUE", "Set SEC_CASE_SENSITIVE_LOGON = TRUE.")
+
+    # 3 Profiles ──────────────────────────────────────────────────────────
+    auto("3.1", "Ensure 'FAILED_LOGIN_ATTEMPTS' Is Less Than Or Equal To '5'", "high",
+         _failed_logins_ok, _profile_text("FAILED_LOGIN_ATTEMPTS"),
+         "ALTER PROFILE <name> LIMIT FAILED_LOGIN_ATTEMPTS 5; for every profile.", ["ORA_PROFILES"])
+    auto("3.2", "Ensure 'PASSWORD_LOCK_TIME' Is Greater Than Or Equal To '1'", "medium",
+         _lock_time_ok, _profile_text("PASSWORD_LOCK_TIME"),
+         "ALTER PROFILE <name> LIMIT PASSWORD_LOCK_TIME 1; for every profile.", ["ORA_PROFILES"])
+    auto("3.3", "Ensure 'PASSWORD_LIFE_TIME + PASSWORD_GRACE_TIME' Is Less Than Or Equal To '365'",
+         "medium", _life_time_ok, _profile_text("PASSWORD_LIFE_TIME"),
+         "ALTER PROFILE <name> LIMIT PASSWORD_LIFE_TIME 365 PASSWORD_GRACE_TIME 0;", ["ORA_PROFILES"])
+    auto("3.4", "Ensure 'PASSWORD_REUSE_MAX' Is Set To 'UNLIMITED'", "medium",
+         _reuse_max_unlimited, _profile_text("PASSWORD_REUSE_MAX"),
+         "ALTER PROFILE <name> LIMIT PASSWORD_REUSE_MAX UNLIMITED; for every profile.", ["ORA_PROFILES"])
+    auto("3.5", "Ensure 'PASSWORD_VERIFY_FUNCTION' Is Set For All Profiles", "high",
+         _verify_function, _profile_text("PASSWORD_VERIFY_FUNCTION"),
+         "Create a verify function and assign it to every profile.", ["ORA_PROFILES"])
+    man("3.6", "Ensure 'PASSWORD_VERIFY_FUNCTION' Is Configured Correctly", "medium",
+        "Review the verify function's source against the site's password policy.",
+        _profile_text("PASSWORD_VERIFY_FUNCTION"), ["ORA_PROFILES"])
+    auto("3.7", "Ensure 'PASSWORD_ROLLOVER_TIME' Is set to '0'" if not is19
+         else "Ensure 'PASSWORD_ROLLOVER_TIME' Is Set To '0'", "medium", _rollover_ok,
+         _profile_text("PASSWORD_ROLLOVER_TIME"),
+         "ALTER PROFILE <name> LIMIT PASSWORD_ROLLOVER_TIME 0;", ["ORA_PROFILES"])
+    auto("3.8", "Ensure 'INACTIVE_ACCOUNT_TIME' Is Less than or Equal to '120'" if not is19
+         else "Ensure 'INACTIVE_ACCOUNT_TIME' Is Less Than Or Equal To '120'", "medium", _inactive_ok,
+         _profile_text("INACTIVE_ACCOUNT_TIME"),
+         "ALTER PROFILE <name> LIMIT INACTIVE_ACCOUNT_TIME 120;", ["ORA_PROFILES"])
+
+    # 4 Accounts and database links ───────────────────────────────────────
+    auto("4.1", "Ensure All Default Passwords Are Changed", "high",
+         lambda d: not _lines(d, "ORA_DEFPWD"),
+         lambda d: "accounts with a default password: " + (", ".join(r[0] for r in _lines(d, "ORA_DEFPWD")) or "none"),
+         "ALTER USER <name> IDENTIFIED BY '<new password>' (or lock the account).", ["ORA_DEFPWD"])
+    def custom_maintained(d):
+        return [u["user"] for u in _users(d) if u["maintained"] == "Y" and u["user"].upper() not in DEFAULT_MAINTAINED]
+    auto("4.2", "Ensure No Custom 'ORACLE_MAINTAINED' Users Exist", "high",
+         lambda d: not custom_maintained(d),
+         lambda d: "custom ORACLE_MAINTAINED accounts: " + (", ".join(custom_maintained(d)) or "none"),
+         "Recreate the account as an ordinary user (CREATE USER) so it is not ORACLE_MAINTAINED.",
+         ["ORA_USERS"])
+    man("4.3", "Review The Users Created Through Real Application Security", "medium",
+        "Review the RAS users and their application roles in the application's schema.",
+        lambda d: "accounts: " + ", ".join(u["user"] for u in _users(d))[:300], ["ORA_USERS"])
+    def old_versions(d):
+        out = []
+        for row in _lines(d, "ORA_PASSWORD_VERSIONS"):
+            if len(row) >= 2 and row[0].upper() != "SYS" and row[1].strip().upper() != "12C":
+                out.append(f"{row[0]} ({row[1]})")
+        return out
+    auto("4.4", "Ensure Old Password Versions Are Not Used", "high",
+         lambda d: not old_versions(d),
+         lambda d: "accounts on an old password version: " + (", ".join(old_versions(d)) or "none"),
+         "ALTER USER <name> IDENTIFIED BY '<new password>'; the new hash is 12C.", ["ORA_PASSWORD_VERSIONS"])
+    auto("4.5", "Ensure The Latest Version of The Password File Is Used", "medium",
+         lambda d: all(r[1].strip() == "12.2" for r in _pwfile_info(d)),
+         lambda d: "password file format: " + (", ".join(r[1] for r in _pwfile_info(d)) or "not read"),
+         "Recreate the password file with orapwd (format 12.2): orapwd file=orapw<SID> format=12.2.",
+         ["ORA_PWFILE_INFO"])
+    def pwfile_mismatch(d):
+        rows = _pwfile_users(d)
+        insts = {r[0] for r in rows}
+        if len(insts) < 2:
+            return []
+        users = {r[1] for r in rows}
+        return [u for u in users if {r[0] for r in rows if r[1] == u} != insts]
+    auto("4.6", "Ensure That Users In Different RAC Instances Are Identical In PW Files", "medium",
+         lambda d: not pwfile_mismatch(d),
+         lambda d: "users missing from an instance: " + (", ".join(pwfile_mismatch(d)) or "none"),
+         "Recreate the password file on the instance that is out of step.", ["ORA_PWFILE_USERS"])
+    auto("4.7", "Ensure No Public Database Links Exist", "high",
+         lambda d: not [link for link in _db_links(d) if link["owner"].upper() == "PUBLIC"],
+         lambda d: "public links: " + (", ".join(l["link"] for l in _db_links(d)
+                                                if l["owner"].upper() == "PUBLIC") or "none"),
+         "DROP PUBLIC DATABASE LINK <name>;", ["ORA_DB_LINKS"])
+    auto("4.8", "Ensure That Database Link Passwords Are Using The Latest Encryption", "medium",
+         lambda d: not [l for l in _db_links(d) if l["password"] == "YES"],
+         lambda d: "links with a password in the old column: " + (", ".join(
+             l["link"] for l in _db_links(d) if l["password"] == "YES") or "none"),
+         "Recreate the link so its password is stored in the encrypted column (12c and newer).",
+         ["ORA_DB_LINKS"])
+
+    # 5 Auditing ──────────────────────────────────────────────────────────
+    if is19:
+        auto("5.1.1", "Ensure All Auditable System Actions Commands Are Audited", "high",
+             _system_actions_audited, _audit_text, "Create or enable a unified audit policy that covers "
+             "every system privilege held in this database.", ["ORA_PRIVS", "ORA_AUDIT_POLICIES",
+                                                               "ORA_AUDIT_ENABLED"])
+        auto("5.1.2", "Ensure the 'LOGON' AND 'LOGOFF' Actions Audit Is Enabled", "high",
+             _logon_logoff_audited, _audit_text, "Audit LOGON and LOGOFF for ALL USERS, success and failure.",
+             ["ORA_AUDIT_POLICIES", "ORA_AUDIT_ENABLED"])
+        auto("5.1.3", "Ensure Critical Packages Are Audited", "medium",
+             _critical_packages_audited, _audit_text, "Audit EXECUTE on the critical packages for ALL USERS.",
+             ["ORA_AUDIT_POLICIES", "ORA_AUDIT_ENABLED"])
+        auto("5.1.4", "Ensure All Export Activities Are Audited", "medium",
+             _export_audited, _audit_text, "Audit the EXPORT datapump action for ALL USERS.",
+             ["ORA_AUDIT_POLICIES", "ORA_AUDIT_ENABLED"])
+        auto("5.1.5", "Ensure The Use Of SYS* Privileges Is Audited", "high",
+             _sys_privileges_audited, _audit_text, "Audit ALL actions for SYS, SYSBACKUP, SYSDG, SYSKM, "
+             "SYSRAC and PUBLIC.", ["ORA_AUDIT_POLICIES", "ORA_AUDIT_ENABLED"])
+    else:
+        auto("5.1", "Ensure All Auditable System Actions Commands Are Audited", "high",
+             _system_actions_audited, _audit_text, "Create or enable a unified audit policy that covers "
+             "every system privilege held in this database.", ["ORA_PRIVS", "ORA_AUDIT_POLICIES",
+                                                               "ORA_AUDIT_ENABLED"])
+        auto("5.2", "Ensure the 'LOGON' AND 'LOGOFF' Actions Audit Is Enabled", "high",
+             _logon_logoff_audited, _audit_text, "Audit LOGON and LOGOFF for ALL USERS, success and failure.",
+             ["ORA_AUDIT_POLICIES", "ORA_AUDIT_ENABLED"])
+        auto("5.3", "Ensure Critical Packages Are Audited", "medium",
+             _critical_packages_audited, _audit_text, "Audit EXECUTE on the critical packages for ALL USERS.",
+             ["ORA_AUDIT_POLICIES", "ORA_AUDIT_ENABLED"])
+        auto("5.4", "Ensure All Export Activities Are Audited", "medium",
+             _export_audited, _audit_text, "Audit the EXPORT datapump action for ALL USERS.",
+             ["ORA_AUDIT_POLICIES", "ORA_AUDIT_ENABLED"])
+        auto("5.5", "Ensure The Use Of SYS* Privileges Is Audited", "high",
+             _sys_privileges_audited, _audit_text, "Audit ALL actions for SYS, SYSBACKUP, SYSDG, SYSKM, "
+             "SYSRAC and PUBLIC.", ["ORA_AUDIT_POLICIES", "ORA_AUDIT_ENABLED"])
+
+    _audit_ids = {"5.1.1": "ORA-AUDIT-SYSTEM-ACTIONS", "5.1": "ORA-AUDIT-SYSTEM-ACTIONS",
+                  "5.1.2": "ORA-AUDIT-LOGON-LOGOFF", "5.2": "ORA-AUDIT-LOGON-LOGOFF",
+                  "5.1.3": "ORA-AUDIT-CRITICAL-PACKAGES", "5.3": "ORA-AUDIT-CRITICAL-PACKAGES",
+                  "5.1.4": "ORA-AUDIT-EXPORT", "5.4": "ORA-AUDIT-EXPORT",
+                  "5.1.5": "ORA-AUDIT-SYS-PRIVS", "5.5": "ORA-AUDIT-SYS-PRIVS"}
+    for rule in rules:
+        if rule.section in _audit_ids:
+            rule.id = _audit_ids[rule.section]
+
+    # 6 Privileges and roles ──────────────────────────────────────────────
+    def any_priv_holders(d):
+        unauth = _unauthorized(d)
+        return [f"{grantee}: {priv}" for grantee, priv, _admin in _sys_privs(d)
+                if "ANY" in priv.upper() and grantee.upper() in unauth]
+    auto("6.1.1", "Ensure '%ANY%' Is Revoked from Unauthorized 'GRANTEE'" if not is19
+         else "Ensure '%ANY%' Is Revoked From Unauthorized 'GRANTEE'", "high",
+         lambda d: not any_priv_holders(d),
+         lambda d: "unauthorized grantees: " + (", ".join(any_priv_holders(d)) or "none"),
+         "REVOKE <privilege> FROM <grantee>; after an impact analysis.",
+         ["ORA_PRIVS", "ORA_USERS", "ORA_ROLES_INFO"])
+    def admin_option_holders(d):
+        unauth = _unauthorized(d)
+        return [f"{grantee}: {priv}" for grantee, priv, admin in _sys_privs(d)
+                if admin.upper() == "YES" and grantee.upper() in unauth]
+    auto("6.1.2", "Ensure Admin Privileges Are Revoked from Unauthorized 'GRANTEE'" if not is19
+         else "Ensure Admin Privileges Are Revoked From Unauthorized 'GRANTEE'", "high",
+         lambda d: not admin_option_holders(d),
+         lambda d: "unauthorized grantees with ADMIN OPTION: " + (", ".join(admin_option_holders(d)) or "none"),
+         "REVOKE <privilege> FROM <grantee>; after an impact analysis.",
+         ["ORA_PRIVS", "ORA_USERS", "ORA_ROLES_INFO"])
+    priv_rule("6.1.3", "Ensure 'IMPORT' And 'EXPORT' 'FULL DATABASE' Is Revoked From Unauthorized 'GRANTEE'",
+              ("EXP_FULL_DATABASE", "IMP_FULL_DATABASE"))
+    priv_rule("6.1.4", "Ensure 'CREATE EXTERNAL JOB' Is Revoked From Unauthorized 'GRANTEE'",
+              ("CREATE EXTERNAL JOB",))
+    priv_rule("6.1.5", "Ensure 'BECOME USER' Is Revoked From Unauthorized 'GRANTEE'", ("BECOME USER",))
+    role_rule("6.1.6", "Ensure 'TEXT DATASTORE ACCESS' Is Revoked From Unauthorized 'GRANTEE'",
+              "TEXT DATASTORE ACCESS")
+    priv_rule("6.1.7", "Ensure 'CREATE', 'ALTER', And 'DROP' 'PUBLIC DATABASE LINK' Is Revoked From "
+                       "Unauthorized 'GRANTEE'",
+              ("CREATE PUBLIC DATABASE LINK", "ALTER PUBLIC DATABASE LINK", "DROP PUBLIC DATABASE LINK"))
+    priv_rule("6.1.8", "Ensure 'LOGMINING' Is Revoked From Unauthorized 'GRANTEE'", ("LOGMINING",))
+    priv_rule("6.1.9", "Ensure 'ALTER SYSTEM' Is Revoked From Unauthorized 'GRANTEE'", ("ALTER SYSTEM",))
+    priv_rule("6.1.10", "Ensure 'CREATE LIBRARY' Is Revoked From Unauthorized 'GRANTEE'", ("CREATE LIBRARY",))
+    def all_sys_privs(d):
+        unauth = _unauthorized(d)
+        return [f"{grantee}: {priv}" for grantee, priv, _admin in _sys_privs(d)
+                if grantee.upper() in unauth]
+    auto("6.1.11", "Ensure All `SYSTEM` Privileges Are Revoked from Unauthorized 'GRANTEE'" if not is19
+         else "Ensure All `SYSTEM` Privileges Are Revoked From Unauthorized 'GRANTEE'", "high",
+         lambda d: not all_sys_privs(d),
+         lambda d: "unauthorized grantees with a system privilege: " + (", ".join(all_sys_privs(d)) or "none"),
+         "REVOKE <privilege> FROM <grantee>; after an impact analysis.",
+         ["ORA_PRIVS", "ORA_USERS", "ORA_ROLES_INFO"])
+
+    roles_19 = [
+        ("6.2.1", "DBA"), ("6.2.2", "EXP_FULL_DATABASE"), ("6.2.3", "IMP_FULL_DATABASE"),
+        ("6.2.4", "DATAPUMP_EXP_FULL_DATABASE"), ("6.2.5", "DATAPUMP_IMP_FULL_DATABASE"),
+        ("6.2.6", "DV_ADMIN"), ("6.2.7", "DV_AUDIT_CLEANUP"), ("6.2.8", "OLAP_DBA"),
+        ("6.2.9", "LBAC_DBA"), ("6.2.10", "JAVA_ADMIN"), ("6.2.11", "JAVASYSPRIVS"),
+        ("6.2.12", "LOGSTDBY_ADMINISTRATOR"), ("6.2.13", "MAINTPLAN_APP"),
+        ("6.2.14", "JAVADEBUGPRIV"), ("6.2.15", "DV_PATCH_ADMIN"), ("6.2.16", "DV_POLICY_OWNER"),
+        ("6.2.17", "AUDIT_ADMIN"), ("6.2.18", "AUDIT_VIEWER"), ("6.2.19", "PDB_DBA"),
+        ("6.2.20", "SELECT_CATALOG_ROLE"), ("6.2.21", "EXECUTE_CATALOG_ROLE"),
+    ]
+    roles_23 = [
+        ("6.2.1", "DBA"), ("6.2.2", "EXP_FULL_DATABASE"), ("6.2.3", "IMP_FULL_DATABASE"),
+        ("6.2.4", "DATAPUMP_EXP_FULL_DATABASE"), ("6.2.5", "DATAPUMP_IMP_FULL_DATABASE"),
+        ("6.2.6", "DV_ADMIN"), ("6.2.7", "DV_AUDIT_CLEANUP"), ("6.2.8", "OLAP_DBA"),
+        ("6.2.9", "LBAC_DBA"), ("6.2.10", "JAVA_ADMIN"), ("6.2.11", "JAVASYSPRIVS"),
+        ("6.2.12", "LOGSTDBY_ADMINISTRATOR"), ("6.2.13", "SQL_FIREWALL_ADMIN"),
+        ("6.2.14", "MAINTPLAN_APP"), ("6.2.15", "JAVADEBUGPRIV"), ("6.2.16", "DV_PATCH_ADMIN"),
+        ("6.2.17", "DV_POLICY_OWNER"), ("6.2.18", "AUDIT_ADMIN"), ("6.2.19", "AUDIT_VIEWER"),
+        ("6.2.20", "PDB_DBA"), ("6.2.21", "SELECT_CATALOG_ROLE"), ("6.2.22", "EXECUTE_CATALOG_ROLE"),
+    ]
+    for sec, role in (roles_19 if is19 else roles_23):
+        role_rule(sec, f"Ensure '{role}' Is Revoked From Unauthorized 'GRANTEE'", role)
+
+    def sensitive_all(d):
+        unauth = _unauthorized(d)
+        return [f"{p['grantee']}: ALL on {p['owner']}.{p['table']}" for p in _tab_privs(d)
+                if p["table"] in SENSITIVE_TABLES and p["privilege"] == "ALL" and p["grantee"].upper() in unauth]
+    sensitive_sec = "6.3.1" if is19 else "6.4.1"
+    auto(sensitive_sec, "Ensure 'ALL' Is Revoked On 'Sensitive' Tables", "high",
+         lambda d: not sensitive_all(d),
+         lambda d: "unauthorized grantees: " + (", ".join(sensitive_all(d)) or "none"),
+         "REVOKE ALL ON SYS.<table> FROM <grantee>;", ["ORA_TAB_PRIVS", "ORA_USERS", "ORA_ROLES_INFO"],
+         rid="ORA-SENSITIVE-TABLES")
+    if not is19:
+        man("6.3.1", "Ensure 'CDB_SCHEMA_PRIVS' Does Not Have Unauthorized Privileges", "high",
+            "Review CDB_SCHEMA_PRIVS and revoke the schema privileges no account needs.",
+            rid="ORA-CDB-SCHEMA-PRIVS")
+    man("6.5.1", "Ensure 'DBA_COL_PRIVS' Is Revoked from Unauthorized 'GRANTEE'" if not is19
+        else "Ensure ‘DBA_COL_PRIVS’ Is Revoked from Unauthorized 'GRANTEE'", "high",
+        "Review DBA_COL_PRIVS and revoke the column grants no account needs.")
+    man("6.6.1", "Ensure Proxy User Privileges Are Revoked from Unauthorized 'GRANTEE'" if not is19
+        else "Ensure Proxy User Privileges Are Revoked From Unauthorized 'GRANTEE'", "high",
+        "ALTER USER <client> DROP PROXY <proxy>; for each proxy relationship that is not needed.",
+        lambda d: "proxies: " + (", ".join(f"{r[0]} -> {r[1]}" for r in _proxies(d)) or "none"),
+        ["ORA_PROXIES"])
+    man("6.7.1", "Ensure Custom Java Privileges Are Revoked from Unauthorized 'GRANTEE'" if not is19
+        else "Ensure Custom Java Privileges Are Revoked From Unauthorized 'GRANTEE'", "high",
+        "Review DBMS_JAVA grants and revoke the custom ones.")
+    man("6.8.1", "Ensure Directory Object Access Is Revoked From Unauthorized ‘GRANTEE’" if not is19
+        else "Ensure Directory Object Access Is Revoked From Unauthorized ‘GRANTEE’", "medium",
+        "REVOKE READ ON DIRECTORY <name> FROM <grantee>;",
+        lambda d: "directories: " + (", ".join(f"{r[1]} ({r[2]})" for r in _directories(d)) or "none"),
+        ["ORA_DIRECTORIES"])
+    man("6.8.2", "Review Directory Objects Privileges", "medium",
+        "Review the directory objects and who may read them.",
+        lambda d: "directories: " + (", ".join(f"{r[1]} ({r[2]})" for r in _directories(d)) or "none"),
+        ["ORA_DIRECTORIES"])
+    man("6.8.3", "Review External Tables With Preprocessor", "medium",
+        "Review the external tables that use a preprocessor.")
+    man("6.8.4", "Review External Tables", "medium", "Review the external tables and their access.")
+
+    rules.sort(key=lambda x: tuple(int(p) for p in x.section.split(".")))
     return rules
 
 
-# ── helpers that need a file path from the dump ──────────────────────────
-
-def _home_mode(dump: str) -> Optional[str]:
-    """The first path in ORA_FILES is $ORACLE_HOME (the shell expands it in
-    collection order)."""
-    files = _files(dump)
-    return next(iter(files.values()), {}).get("mode") if files else None
-
-
-def _home_mode_ok(dump: str) -> bool:
-    return _mode_ok(_home_mode(dump), 0o750)
+def _profile_text(resource: str) -> Callable[[str], str]:
+    def evidence(dump: str) -> str:
+        profiles = _profiles(dump)
+        return "; ".join(f"{name}: {_limit(dump, name, resource) or '-'}" for name in profiles)[:300] \
+            or "no profiles"
+    return evidence
 
 
-def _network_files(dump: str) -> Dict[str, Dict[str, str]]:
-    return {p: m for p, m in _files(dump).items() if p.endswith((".ora",))}
+def _audit_text(dump: str) -> str:
+    policies = _audit_policies(dump)
+    enabled = _audit_enabled(dump)
+    return (f"policies: {len(policies)}, enabled: "
+            f"{', '.join(f'{r['policy']} {r['option']} {r['entity']}' for r in enabled[:8]) or 'none'}")[:400]
 
 
-def _network_files_ok(dump: str) -> bool:
-    files = _network_files(dump)
-    return bool(files) and all(_mode_ok(meta.get("mode"), 0o640) for meta in files.values())
+def build_rules_23() -> List[BenchmarkRule]:
+    """CIS Oracle Database 23ai Benchmark v1.1.0 (94 controls)."""
+    return build_rules("23ai")
 
 
-def _network_files_evidence(dump: str) -> str:
-    files = _network_files(dump)
-    if not files:
-        return "no listener.ora / sqlnet.ora found"
-    return ", ".join(f"{p} mode {m.get('mode')}" for p, m in files.items())
-
-
-def _at_most(value: Optional[str], maximum: int) -> bool:
-    try:
-        return value is not None and int(value) <= maximum
-    except ValueError:
-        return False
+def build_rules_26() -> List[BenchmarkRule]:
+    """CIS Oracle Database 26ai Benchmark v1.0.0 (94 controls)."""
+    return build_rules("26ai")
 
 
 from app.modules.benchmark.versions import Edition  # noqa: E402
 
-# The supported releases. 23ai no longer requires the C## prefix on common users,
-# so the "a common user prefix is set" control is dropped there rather than
-# scored as a failure for a setting the release retired.
+# The three documents that were loaded. 21c has no document here; it is scored
+# against the 19c document and the session label says so.
 EDITIONS = (
-    Edition("19c", "CIS Oracle Database 19c Benchmark v1.0.0", major=19, minor=0),
-    Edition("21c", "CIS Oracle Database 21c Benchmark v1.0.0", major=21, minor=0),
-    Edition("23ai", "CIS Oracle Database 23ai Benchmark v1.0.0", major=23, minor=0,
-            drop=frozenset({"2.9"})),
+    Edition("19c", "CIS Oracle Database 19c Benchmark v2.0.1", major=19, minor=0),
+    Edition("23ai", "CIS Oracle Database 23ai Benchmark v1.1.0", major=23, minor=0),
+    Edition("26ai", "CIS Oracle Database 26ai Benchmark v1.0.0", major=26, minor=0),
 )
 
 
 def release_of(dump: str) -> tuple:
-    """(19, 0, 0) from "Oracle Database 19c ...", (23, 0, 0) from "23ai"."""
     raw = section(dump, "ORA_VERSION")
-    m = re.search(r"(\d{2})(?:c|ai)\b", raw, re.I) or re.search(r"\b(\d{2})\.\d+", raw)
+    m = re.search(r"(\d{2})ai\b", raw, re.I)
+    if m:
+        return (int(m.group(1)), 0, 0)
+    m = re.search(r"(\d{2})c\b", raw, re.I) or re.search(r"Release\s+(\d+)\.", raw)
     return (int(m.group(1)), 0, 0) if m else (0, 0, 0)
 
 
@@ -543,161 +844,27 @@ def rules_for(dump: str) -> List[BenchmarkRule]:
         raise ValueError("The sqlplus client did not answer on this host.")
     if not raw.strip():
         raise ValueError("Oracle could not be queried: no output from sqlplus")
-    return build_rules()
+    release = release_of(dump)
+    if release[0] >= 26:
+        return build_rules("26ai")
+    if release[0] == 23:
+        return build_rules("23ai")
+    if release[0] < 19:
+        raise ValueError(f"This benchmark covers Oracle Database 19c and newer; the server reports "
+                         f"{release[0]}.")
+    return build_rules("19c")
 
 
 def all_rules() -> List[BenchmarkRule]:
-    return build_rules()
+    out: List[BenchmarkRule] = []
+    seen = set()
+    for edition in ("19c", "23ai", "26ai"):
+        for rule in build_rules(edition):
+            if rule.id not in seen:
+                out.append(rule)
+                seen.add(rule.id)
+    return out
 
 
 def describe(dump: str) -> str:
     return section(dump, "ORA_VERSION").strip().splitlines()[0][:80] if section(dump, "ORA_VERSION").strip() else "Oracle"
-
-
-# ── helpers for the expanded rule set ───────────────────────────────────
-
-def _all_profiles(dump: str, resource: str, maximum: int) -> bool:
-    """Every profile, not only DEFAULT, must carry the limit."""
-    profiles = _profiles(dump)
-    if not profiles:
-        return False
-    for values in profiles.values():
-        value = values.get(resource.upper())
-        if value is None:
-            continue
-        if value.upper() in ("UNLIMITED", "DEFAULT"):
-            return False
-        try:
-            if int(value) > maximum:
-                return False
-        except ValueError:
-            return False
-    return True
-
-
-def _all_profiles_have_verify(dump: str) -> bool:
-    profiles = _profiles(dump)
-    if not profiles:
-        return False
-    for values in profiles.values():
-        value = values.get("PASSWORD_VERIFY_FUNCTION")
-        if value is not None and value.upper() in ("NULL", "DEFAULT", ""):
-            return False
-    return True
-
-
-def _profile_text(dump: str, resource: str) -> str:
-    profiles = _profiles(dump)
-    return "; ".join(f"{name}: {values.get(resource, '-')}" for name, values in profiles.items())[:300] \
-        or "no profiles"
-
-
-def _audit_destination_ok(dump: str) -> bool:
-    trail = (_get(dump, "audit_trail") or "").upper()
-    if trail in ("DB", "DB,EXTENDED"):
-        return True
-    dest = _get(dump, "audit_file_dest") or ""
-    if not dest:
-        return False
-    files = _all_files(dump)
-    entry = files.get(dest)
-    return bool(entry) and _mode_ok(entry.get("mode"), 0o750)
-
-
-def _audit_files_text(dump: str) -> str:
-    files = [p for p in _all_files(dump) if p.endswith(".aud")]
-    if not files:
-        return "no audit files found"
-    return ", ".join(f"{p} mode {_all_files(dump)[p].get('mode')}" for p in files[:5])
-
-
-_DANGEROUS_PUBLIC = ("EXECUTE ON UTL_FILE", "EXECUTE ON UTL_HTTP", "EXECUTE ON UTL_TCP",
-                     "EXECUTE ON UTL_SMTP", "EXECUTE ON DBMS_LOCK", "EXECUTE ON DBMS_SYS_SQL")
-
-
-def _dangerous_public(dump: str) -> List[str]:
-    return [g for g in _public_grants(dump) if g.upper() in _DANGEROUS_PUBLIC]
-
-
-def _open_default_accounts(dump: str) -> List[str]:
-    return [name for name, status in _default_accounts(dump).items()
-            if status.upper() in ("OPEN", "EXPIRED(GRACE)")]
-
-
-def _default_accounts_text(dump: str) -> str:
-    accounts = _default_accounts(dump)
-    if not accounts:
-        return "no shipped accounts found"
-    return "; ".join(f"{n}: {s}" for n, s in list(accounts.items())[:12])
-
-
-def _sysdba_count_ok(dump: str) -> bool:
-    return len(_sysdba_users(dump)) <= 5
-
-
-def _all_tablespaces_encrypted(dump: str) -> bool:
-    spaces = _tablespaces(dump)
-    if not spaces:
-        return False
-    system_like = {"SYSTEM", "SYSAUX", "UNDOTBS1", "TEMP", "USERS"}
-    for row in spaces:
-        if len(row) < 2:
-            continue
-        name, encrypted = row[0].upper(), row[1].upper()
-        if name in system_like:
-            continue
-        if encrypted != "YES":
-            return False
-    return True
-
-
-def _tablespace_text(dump: str) -> str:
-    spaces = _tablespaces(dump)
-    if not spaces:
-        return "no tablespaces"
-    return "; ".join(f"{r[0]}: {'encrypted' if len(r) > 1 and r[1].upper() == 'YES' else 'plain'}"
-                     for r in spaces[:15])
-
-
-def _data_files_text(dump: str) -> str:
-    files = {p: m for p, m in _all_files(dump).items() if "/oradata/" in p}
-    if not files:
-        return "no data files found"
-    return ", ".join(f"{p} mode {m.get('mode')}" for p, m in list(files.items())[:5])
-
-
-def _password_file_text(dump: str) -> str:
-    files = {p: m for p, m in _all_files(dump).items() if "orapw" in p}
-    if not files:
-        return "no password file found"
-    return ", ".join(f"{p} mode {m.get('mode')}" for p, m in files.items())
-
-
-def _umask_ok(dump: str) -> bool:
-    """Group and other must lose the write bit (022 or stricter): a umask of 0000
-    makes every file the database creates world-writable."""
-    value = _account(dump).get("umask", "")
-    try:
-        mask = int(value, 8)
-    except (TypeError, ValueError):
-        return False
-    return mask & 0o022 == 0o022
-
-
-def _listener_protected(dump: str) -> bool:
-    net = _net(dump)
-    return ("ADMIN_RESTRICTIONS" in net) or ("PASSWORDS_" in net)
-
-
-def _sessions_limited(dump: str) -> bool:
-    """A profile that leaves SESSIONS_PER_USER unlimited lets one account take every
-    connection the instance allows."""
-    value = _profile_limit(dump, "default", "SESSIONS_PER_USER")
-    if value is None:
-        return False
-    if value.upper() == "UNLIMITED":
-        return False
-    try:
-        return int(value) >= 1
-    except ValueError:
-        return False

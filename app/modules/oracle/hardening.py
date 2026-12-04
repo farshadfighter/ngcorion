@@ -1,113 +1,117 @@
 """
-Oracle Database remediation.
+Oracle Database remediation, one entry per control of the three CIS Oracle
+Database documents (19c v2.0.1, 23ai v1.1.0, 26ai v1.0.0).
 
-The profile limits are changed with ALTER PROFILE and verified by reading the
-limit back from dba_profiles; the hardening service counts only a fix that
-printed PASS. Instance parameters that need a restart, the verify function, TDE
-and the network settings are manual: each one either needs downtime or a file the
-database does not own.
+The profile limits are changed with ALTER PROFILE and the dynamic instance
+parameters with ALTER SYSTEM ... SCOPE=BOTH; each fix is verified by reading the
+value back, so the hardening service counts only a fix that printed PASS.
+
+Static parameters (the core dump settings, OS_ROLES, REMOTE_LOGIN_PASSWORDFILE,
+ALLOW_GROUP_ACCESS_TO_SGA), the network configuration files, the verify
+function, the password file, the audit policies, every privilege and role
+revocation and the account changes are manual: each needs a restart, a file the
+database does not own, or a decision about who may still connect.
 """
 
 from app.modules.benchmark.connectors import SQL_PREFIX
-from app.modules.benchmark.templates import HardeningTemplate, ParamMeta, TemplateSet
+from app.modules.benchmark.templates import HardeningTemplate, TemplateSet
+
+from . import rules as R
 
 TEMPLATES = TemplateSet()
 
-TEMPLATES.param(ParamMeta(
-    name="ORA_SESSIONS_PER_USER", input_type="number", label="Sessions per account",
-    description="The most simultaneous sessions one account may open. Size it to the application "
-                "server's pool, with headroom for an administrator.",
-    required=True, default="50", min_value=1, max_value=10000))
 
-
-def _limit_check(resource: str, value: str) -> str:
-    return (SQL_PREFIX + "SELECT CASE WHEN (SELECT LIMIT FROM dba_profiles WHERE profile = 'DEFAULT' "
-            f"AND resource_name = '{resource}') = '{value}' THEN 'PASS' ELSE 'FAIL' END FROM dual")
-
-
-def _profile_fix(sec: str, resource: str, value: str, description: str) -> None:
+def _profile_fix(sec: str, resource: str, value: str, description: str, check_value: str = None) -> None:
+    expected = check_value if check_value is not None else value
     TEMPLATES.add(HardeningTemplate(
         check_id=f"ORA-{sec}",
         description=description,
         statements=[SQL_PREFIX + f"ALTER PROFILE DEFAULT LIMIT {resource} {value}"],
-        verify_statements=[_limit_check(resource, value)],
+        verify_statements=[SQL_PREFIX + "SELECT CASE WHEN (SELECT LIMIT FROM dba_profiles WHERE profile = "
+                                        f"'DEFAULT' AND resource_name = '{resource}') = '{expected}' "
+                                        "THEN 'PASS' ELSE 'FAIL' END FROM dual"],
         warning="The limit applies to every account on the DEFAULT profile at its next login.",
     ))
 
 
-_profile_fix("3.1", "FAILED_LOGIN_ATTEMPTS", "10", "Lock an account after ten failed logins.")
-_profile_fix("3.2", "PASSWORD_LIFE_TIME", "365", "Expire passwords after a year.")
-_profile_fix("3.3", "PASSWORD_REUSE_MAX", "5", "Refuse the last five passwords.")
-_profile_fix("3.4", "PASSWORD_LOCK_TIME", "1", "Keep a locked account locked for a day.")
-_profile_fix("3.6", "IDLE_TIME", "15", "Disconnect an idle session after fifteen minutes.")
+def _param_fix(sec_id: str, name: str, value: str, description: str, warning: str = None) -> None:
+    TEMPLATES.add(HardeningTemplate(
+        check_id=sec_id,
+        description=description,
+        statements=[SQL_PREFIX + f"ALTER SYSTEM SET {name} = {value} SCOPE=BOTH"],
+        verify_statements=[SQL_PREFIX + "SELECT CASE WHEN (SELECT UPPER(value) FROM v$parameter WHERE "
+                                        f"name = '{name.lower()}') = '{value.strip(chr(39)).upper()}' "
+                                        "THEN 'PASS' ELSE 'FAIL' END FROM dual"],
+        warning=warning,
+    ))
 
-TEMPLATES.add(HardeningTemplate(
-    check_id="ORA-3.7",
-    description="Limit simultaneous sessions per account.",
-    statements=[SQL_PREFIX + "ALTER PROFILE DEFAULT LIMIT SESSIONS_PER_USER {ORA_SESSIONS_PER_USER}"],
-    verify_statements=[_limit_check("SESSIONS_PER_USER", "{ORA_SESSIONS_PER_USER}")],
-    parameters=["ORA_SESSIONS_PER_USER"],
-    warning="A limit below the application's pool size refuses connections under load.",
-))
 
-TEMPLATES.manual("ORA-1.1", "Upgrade to a supported Oracle Database release (19c or newer).")
-TEMPLATES.manual("ORA-1.2", "Run the Oracle processes as the oracle account, never root.")
-TEMPLATES.manual("ORA-2.1", "REMOTE_OS_AUTHENT is deprecated in 19c and is always FALSE; confirm "
-                            "no EXTERNAL-authenticated account exists instead.")
-TEMPLATES.manual("ORA-2.2", "Set REMOTE_LOGIN_PASSWORDFILE = EXCLUSIVE in the parameter file and restart.")
-TEMPLATES.manual("ORA-2.3", "Set O7_DICTIONARY_ACCESSIBILITY = FALSE and restart.")
-TEMPLATES.manual("ORA-2.4", "SEC_CASE_SENSITIVE_LOGON is fixed at TRUE in 19c; confirm the value and "
-                            "the client's password handling.")
-TEMPLATES.manual("ORA-2.5", "Set SEC_MAX_FAILED_LOGIN_ATTEMPTS = 10 in the parameter file and restart.")
-TEMPLATES.manual("ORA-3.5", "Create a password verify function (for example ORA12C_VERIFY_FUNCTION) and "
-                            "assign it: ALTER PROFILE DEFAULT LIMIT PASSWORD_VERIFY_FUNCTION <name>;")
-TEMPLATES.manual("ORA-4.1", "Set AUDIT_TRAIL = DB (or XML/OS) and restart, or enable unified auditing.")
-TEMPLATES.manual("ORA-4.2", "Set AUDIT_SYS_OPERATIONS = TRUE and restart.")
-TEMPLATES.manual("ORA-4.3", "Set ENABLE_DDL_LOGGING = TRUE and restart.")
-TEMPLATES.manual("ORA-5.1", "REVOKE DBA FROM every account other than SYS and SYSTEM.")
-TEMPLATES.manual("ORA-5.2", "Revoke ADMIN OPTION on GRANT ANY PRIVILEGE, GRANT ANY ROLE, ALTER SYSTEM, "
-                            "BECOME USER, CREATE ANY JOB and EXECUTE ANY LIBRARY where it is not needed.")
-TEMPLATES.manual("ORA-5.3", "Recreate EXTERNAL-authenticated accounts with password or directory "
-                            "authentication.")
-TEMPLATES.manual("ORA-6.1", "Configure the keystore and encrypt the tablespaces that hold sensitive data.")
-TEMPLATES.manual("ORA-6.2", "Set SQLNET.ENCRYPTION_SERVER = required in sqlnet.ora and reload the listener.")
-TEMPLATES.manual("ORA-6.3", "Set SQLNET.CRYPTO_CHECKSUM_SERVER = required in sqlnet.ora.")
-TEMPLATES.manual("ORA-7.1", "chmod 750 the Oracle home.")
-TEMPLATES.manual("ORA-7.2", "chmod 640 listener.ora, sqlnet.ora and tnsnames.ora.")
-TEMPLATES.manual("ORA-8.1", "Set ADMIN_RESTRICTIONS_<listener> = ON in listener.ora and reload the listener.")
-TEMPLATES.manual("ORA-8.2", "Bind the listener to the host's own addresses and firewall port 1521 to the "
-                            "application hosts.")
+# Profile limits ─────────────────────────────────────────────────────────
 
-# ── the settings and files the expanded rule set judges ──────────────────
+_profile_fix("3.1", "FAILED_LOGIN_ATTEMPTS", "5", "Lock an account after five failed logins.")
+_profile_fix("3.2", "PASSWORD_LOCK_TIME", "1", "Keep a locked account locked for a day.")
+_profile_fix("3.3", "PASSWORD_LIFE_TIME", "365", "Expire passwords after a year.")
+_profile_fix("3.4", "PASSWORD_REUSE_MAX", "UNLIMITED", "Never allow a password to be reused.")
+_profile_fix("3.7", "PASSWORD_ROLLOVER_TIME", "0", "Do not keep a previous password usable.")
+_profile_fix("3.8", "INACTIVE_ACCOUNT_TIME", "120", "Lock an account after 120 days without a login.")
 
-TEMPLATES.manual("ORA-2.6", "Set RESOURCE_LIMIT = TRUE and restart, so the profile limits apply.")
-TEMPLATES.manual("ORA-2.7", "Set SQL92_SECURITY = TRUE in the parameter file and restart.")
-TEMPLATES.manual("ORA-2.8", "Set DEFERRED_SEGMENT_CREATION = FALSE in the parameter file and restart.")
-TEMPLATES.manual("ORA-2.9", "Set COMMON_USER_PREFIX (C##) in the parameter file and restart.")
-TEMPLATES.manual("ORA-2.10", "Unset REMOTE_LISTENER in the parameter file and restart.")
-TEMPLATES.manual("ORA-2.11", "Set OPEN_LINKS to the small number of links the application needs.")
-TEMPLATES.manual("ORA-2.12", "Set GLOBAL_NAMES = TRUE in the parameter file and restart.")
-TEMPLATES.manual("ORA-2.13", "Set SEC_RETURN_SERVER_RELEASE_BANNER = FALSE.")
-TEMPLATES.manual("ORA-3.8", "ALTER PROFILE <name> LIMIT FAILED_LOGIN_ATTEMPTS 10 for every profile.")
-TEMPLATES.manual("ORA-3.9", "ALTER PROFILE <name> LIMIT PASSWORD_LIFE_TIME 365 for every profile.")
-TEMPLATES.manual("ORA-3.10", "ALTER PROFILE <name> LIMIT PASSWORD_VERIFY_FUNCTION "
-                             "ORA12C_VERIFY_FUNCTION for every profile.")
-TEMPLATES.manual("ORA-4.4", "Set UNIFIED_AUDIT_SYSTEM = TRUE and define the audit policies the "
-                            "organisation needs.")
-TEMPLATES.manual("ORA-4.5", "Keep AUDIT_TRAIL in the database, or make AUDIT_FILE_DEST readable only "
-                            "by the oracle account.")
-TEMPLATES.manual("ORA-4.6", "chmod 640 the audit files and their directory.")
-TEMPLATES.manual("ORA-5.4", "REVOKE the powerful privileges granted to PUBLIC and grant them to named "
-                            "roles instead.")
-TEMPLATES.manual("ORA-5.5", "ALTER USER <name> ACCOUNT LOCK for every shipped account the application "
-                            "does not use.")
-TEMPLATES.manual("ORA-5.6", "DROP USER SCOTT, HR, SH, BI, OE, IX, PM CASCADE.")
-TEMPLATES.manual("ORA-5.7", "REVOKE SYSDBA from every account that does not administer the database.")
-TEMPLATES.manual("ORA-6.4", "ALTER TABLESPACE <name> ENCRYPTION ONLINE USING AES256; for the "
-                            "tablespaces that hold application data.")
-TEMPLATES.manual("ORA-7.3", "chmod 640 the data files.")
-TEMPLATES.manual("ORA-7.4", "chmod 640 the password file (orapw<SID>).")
-TEMPLATES.manual("ORA-7.5", "Set umask 022 (or 027) in the oracle account's profile.")
-TEMPLATES.manual("ORA-8.3", "Set PASSWORDS_<listener> or ADMIN_RESTRICTIONS_<listener> = ON in "
-                            "listener.ora.")
-TEMPLATES.manual("ORA-8.4", "Upgrade the listener with the database.")
+# Dynamic instance parameters ────────────────────────────────────────────
+
+_param_fix("ORA-PARAM-SEC-MAX-FAILED-LOGIN-ATTEMPTS", "sec_max_failed_login_attempts", "3",
+           "Refuse the connection after three failed logins.")
+_param_fix("ORA-PARAM-SEC-PROTOCOL-ERROR-FURTHER-ACTION", "sec_protocol_error_further_action", "'(DROP,3)'",
+           "Drop a client that keeps sending malformed packets, for three minutes.")
+_param_fix("ORA-PARAM-SEC-PROTOCOL-ERROR-TRACE-ACTION", "sec_protocol_error_trace_action", "'LOG'",
+           "Record protocol errors in the trace file.")
+_param_fix("ORA-PARAM-SEC-RETURN-SERVER-RELEASE-BANNER", "sec_return_server_release_banner", "FALSE",
+           "Do not disclose the server release to an unauthenticated client.")
+_param_fix("ORA-PARAM-REMOTE-LISTENER", "remote_listener", "''",
+           "Unset REMOTE_LISTENER so the instance registers only with its local listener.",
+           warning="A Data Guard or RAC standby that relies on the remote listener stops registering.")
+_param_fix("ORA-PARAM-RESOURCE-LIMIT", "resource_limit", "TRUE",
+           "Apply the profile limits to the running instance.")
+
+# Guidance only ──────────────────────────────────────────────────────────
+
+_GUIDANCE = {
+    "2.1.1": "Remove the extproc entry from listener.ora and do not set EXTPROC_DLLS in extproc.ora.",
+    "2.1.2": "Remove ACCEPT_MD5_CERTS=TRUE from listener.ora and reload the listener.",
+    "2.1.3": "Remove ACCEPT_SHA1_CERTS=TRUE from listener.ora and reload the listener.",
+    "2.1.4": "Remove ALLOWED_WEAK_CERT_ALGORITHMS from listener.ora and reload the listener.",
+    "2.2.1": "Remove ACCEPT_MD5_CERTS=TRUE from sqlnet.ora.",
+    "2.2.2": "Remove ACCEPT_SHA1_CERTS=TRUE from sqlnet.ora.",
+    "2.2.3": "Remove ALLOWED_WEAK_CERT_ALGORITHMS from sqlnet.ora.",
+    "2.2.4": "Set SQLNET.ALLOWED_LOGON_VERSION_CLIENT = 12a in sqlnet.ora.",
+    "2.2.5": "Set SQLNET.ALLOWED_LOGON_VERSION_SERVER = 12a in sqlnet.ora.",
+    "2.2.6": "Set SQLNET.ENCRYPTION_CLIENT = required in sqlnet.ora.",
+    "2.2.7": "Set SQLNET.ENCRYPTION_SERVER = required in sqlnet.ora.",
+    "2.2.8": "Set SQLNET.ENCRYPTION_TYPES_CLIENT = AES256 in sqlnet.ora.",
+    "2.2.9": "Set SQLNET.ENCRYPTION_TYPES_SERVER = AES256 in sqlnet.ora.",
+    "2.2.10": "Set SQLNET.CRYPTO_CHECKSUM_CLIENT = required in sqlnet.ora.",
+    "2.2.11": "Set SQLNET.CRYPTO_CHECKSUM_SERVER = required in sqlnet.ora.",
+    "2.2.12": "Set SSL_CERT_REVOCATION = required in sqlnet.ora.",
+    "4.1": "ALTER USER <name> IDENTIFIED BY '<new password>' (or lock the account).",
+    "4.2": "Recreate the account as an ordinary user (CREATE USER) so it is not ORACLE_MAINTAINED.",
+    "4.4": "ALTER USER <name> IDENTIFIED BY '<new password>'; the new hash is 12C.",
+    "4.5": "Recreate the password file: orapwd file=orapw<SID> format=12.2.",
+    "4.6": "Recreate the password file on the instance that is out of step.",
+    "4.7": "DROP PUBLIC DATABASE LINK <name>;",
+    "4.8": "Recreate the link so its password is stored in the encrypted column (12c and newer).",
+    "5.1.1": "Create or enable a unified audit policy that covers every system privilege held here.",
+    "5.1": "Create or enable a unified audit policy that covers every system privilege held here.",
+    "5.1.2": "Audit LOGON and LOGOFF for ALL USERS, success and failure.",
+    "5.2": "Audit LOGON and LOGOFF for ALL USERS, success and failure.",
+    "5.1.3": "Audit EXECUTE on the critical packages for ALL USERS.",
+    "5.3": "Audit EXECUTE on the critical packages for ALL USERS.",
+    "5.1.4": "Audit the EXPORT datapump action for ALL USERS.",
+    "5.4": "Audit the EXPORT datapump action for ALL USERS.",
+    "5.1.5": "Audit ALL actions for SYS, SYSBACKUP, SYSDG, SYSKM, SYSRAC and PUBLIC.",
+    "5.5": "Audit ALL actions for SYS, SYSBACKUP, SYSDG, SYSKM, SYSRAC and PUBLIC.",
+    "6.1.11": "REVOKE the system privilege from the grantee after an impact analysis.",
+    "6.3.1": "REVOKE ALL ON the SYS table from the grantee after an impact analysis.",
+    "6.4.1": "REVOKE ALL ON the SYS table from the grantee after an impact analysis.",
+}
+
+for _rule in R.all_rules():
+    if _rule.id not in TEMPLATES.templates:
+        TEMPLATES.manual(_rule.id, _GUIDANCE.get(_rule.section, _rule.remediation))
