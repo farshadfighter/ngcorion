@@ -70,6 +70,15 @@ def test_every_catalog_family_has_an_audit():
     assert not missing, missing
 
 
+def test_every_catalog_family_can_be_classified_from_an_asset():
+    """An asset carries free text; the classifier maps it to a family. A family the
+    classifier does not know is an asset that never reaches its audit."""
+    from app.utils.device_classification import FAMILIES
+    families = {t.family for t in TARGETS}
+    missing = sorted(f for f in families if f not in FAMILIES)
+    assert not missing, missing
+
+
 def test_every_module_appears_in_the_catalog():
     """A module the picker does not offer cannot be chosen for an audit."""
     catalog_families = {t.family for t in TARGETS}
