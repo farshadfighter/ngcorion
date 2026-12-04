@@ -577,10 +577,14 @@ class HardeningService:
         Raises:
             ValueError: If rule not found
         """
-        from app.modules.cisco.audit.rules import build_cis_benchmark_rules
-        for rule in build_cis_benchmark_rules():
-            if rule.id == check_number:
-                return rule
+        from app.modules.cisco.audit.rules import IOS_XE_EDITIONS, build_cis_benchmark_rules
+
+        # Every edition the audit can score: an IOS XE host stores CIS-XE-<section>
+        # check numbers, and its fix is looked up by that id.
+        for edition in ("ios15", *IOS_XE_EDITIONS):
+            for rule in build_cis_benchmark_rules(edition):
+                if rule.id == check_number:
+                    return rule
         for rule in build_all_cisco_cis_rules():
             if rule.id == check_number:
                 return rule

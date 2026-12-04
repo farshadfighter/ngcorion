@@ -18,7 +18,7 @@ Based on CIS Cisco IOS Benchmark guidelines.
 import base64
 import re
 from typing import List, Dict, Any, Optional, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 # ========================= COMPILED REGEX PATTERNS =========================
@@ -1071,16 +1071,213 @@ def _has_exec_timeout_le10(block: str) -> bool:
     return int(m.group(1)) <= 10
 
 
-def build_cis_benchmark_rules() -> List[CISRule]:
-    """
-    Build CIS Benchmark rules that match the official CIS Cisco IOS 15 Benchmark v4.1.1.
+# ========================= IOS XE EDITION =========================
+#
+# The IOS XE benchmark (16.x v2.2.0, 17.x v2.2.2) is the same checklist as the
+# IOS 15 document with a different numbering: it drops the console/tty login
+# controls, adds eleven controls around the HTTP server, the auxiliary port and
+# the idle timeouts, and renumbers everything after 1.1.3. XE_TO_IOS15 says, per
+# IOS XE section, which IOS 15 control carries the same requirement (None when
+# the IOS XE document adds the control).
+IOS_XE_EDITIONS = {
+    "xe16": "CIS Cisco IOS XE 16.x Benchmark v2.2.0",
+    "xe17": "CIS Cisco IOS XE 17.x Benchmark v2.2.2",
+}
 
-    These rules use CIS section numbers (1.1.1, 1.1.2, etc.) as IDs.
-    Based on Appendix: CIS Controls v8 IG 3 Mapped Recommendations.
+# Sections the 17.x document does not carry (present in 16.x only).
+_XE17_DROPPED = frozenset({"1.2.11"})
+
+
+def _xe_blocks(text: str, header: re.Pattern) -> List[str]:
+    """Blocks opened by a line header, up to the next header or '!'."""
+    return _iter_blocks(text, header)
+
+
+def _xe_line_block(text: str, header: str) -> str:
+    m = re.search(rf"^line {header}.*?(?=^!|^line |\Z)", text, re.M | re.S)
+    return m.group(0) if m else ""
+
+
+def _xe_timeout_ok(block: str) -> bool:
+    """exec-timeout of 10 minutes or less. IOS suppresses the default (10 0)
+    from the configuration, so a block with no exec-timeout passes; "0 0" is the
+    explicit "never time out" and fails."""
+    m = re.search(r"^\s*exec-timeout\s+(\d+)(?:\s+(\d+))?", block, re.M)
+    if not m:
+        return True
+    minutes, seconds = int(m.group(1)), int(m.group(2) or 0)
+    if minutes == 0 and seconds == 0:
+        return False
+    return minutes <= 10
+
+
+def _xe_new_rules() -> List[CISRule]:
+    """The eleven controls the IOS XE benchmark adds to the IOS 15 checklist."""
+    aux = lambda c: _xe_line_block(c, "aux")  # noqa: E731
+    return [
+        CISRule(
+            id="CIS-XE-1.1.5", title="Set 'login authentication' for 'ip http'",
+            severity="high", level="L1",
+            rationale="The HTTP server must authenticate administrators through AAA.",
+            remediation="Configure: ip http authentication aaa (or local)",
+            check=lambda c: bool(re.search(r"^ip http authentication (aaa|local)\b", c, re.M)),
+            evidence=lambda c: (re.search(r"^ip http authentication .*$", c, re.M).group(0)
+                                if re.search(r"^ip http authentication .*$", c, re.M) else "not set"),
+        ),
+        CISRule(
+            id="CIS-XE-1.2.3", title="Set 'no exec' for 'line aux 0'",
+            severity="medium", level="L1",
+            rationale="The auxiliary port must not offer an interactive EXEC session.",
+            remediation="Configure: line aux 0 -> no exec",
+            check=lambda c: bool(re.search(r"^\s*no exec\s*$", aux(c), re.M)),
+            evidence=lambda c: aux(c) or "line aux 0 not found",
+        ),
+        CISRule(
+            id="CIS-XE-1.2.6", title="Set 'exec-timeout' to 10 minutes or less for 'line aux 0'",
+            severity="medium", level="L1",
+            rationale="An idle auxiliary session must not stay logged in.",
+            remediation="Configure: line aux 0 -> exec-timeout 10 0",
+            check=lambda c: _xe_timeout_ok(aux(c)),
+            evidence=lambda c: aux(c) or "line aux 0 not found",
+        ),
+        CISRule(
+            id="CIS-XE-1.2.7", title="Set 'exec-timeout' to 10 minutes or less for 'line console 0'",
+            severity="medium", level="L1",
+            rationale="An idle console session must not stay logged in.",
+            remediation="Configure: line con 0 -> exec-timeout 10 0",
+            check=lambda c: _xe_timeout_ok(_xe_line_block(c, "con")),
+            evidence=lambda c: _xe_line_block(c, "con") or "line con 0 not found",
+        ),
+        CISRule(
+            id="CIS-XE-1.2.8", title="Set 'exec-timeout' to 10 minutes or less for 'line vty'",
+            severity="medium", level="L1",
+            rationale="An idle remote session must not stay logged in.",
+            remediation="Configure: line vty <range> -> exec-timeout 10 0",
+            check=lambda c: (lambda blks: bool(blks) and all(_xe_timeout_ok(b) for b in blks))(
+                _xe_blocks(c, re.compile(r"^line vty.*", re.M))),
+            evidence=lambda c: "\n".join(re.findall(r"^line vty.*$|^\s+exec-timeout .*$", c, re.M))
+            or "line vty not found",
+        ),
+        CISRule(
+            id="CIS-XE-1.2.9", title="Set 'transport input none' for 'line aux 0'",
+            severity="medium", level="L1",
+            rationale="The auxiliary port must not accept inbound connections.",
+            remediation="Configure: line aux 0 -> transport input none",
+            check=lambda c: bool(re.search(r"^\s*transport input none\s*$", aux(c), re.M)),
+            evidence=lambda c: aux(c) or "line aux 0 not found",
+        ),
+        CISRule(
+            id="CIS-XE-1.2.10", title="Set the 'http secure-server' connection limit",
+            severity="medium", level="L1",
+            rationale="An unbounded HTTP server is a denial-of-service surface.",
+            remediation="Configure: ip http max-connections 2",
+            check=lambda c: bool(re.search(r"^ip http max-connections \d+", c, re.M)),
+            evidence=lambda c: "\n".join(re.findall(r"^ip http (?:secure-server|max-connections).*$", c, re.M))
+            or "not set",
+        ),
+        CISRule(
+            id="CIS-XE-1.2.11", title="Set 'exec-timeout' to 10 minutes or less on 'ip http'",
+            severity="medium", level="L1",
+            rationale="An idle HTTP session must not stay logged in.",
+            remediation="Configure: ip http timeout-policy idle 600 life <seconds> requests <n>",
+            check=lambda c: (lambda m: bool(m) and int(m.group(1)) <= 600)(
+                re.search(r"^ip http timeout-policy idle (\d+)", c, re.M)),
+            evidence=lambda c: (re.search(r"^ip http timeout-policy .*$", c, re.M).group(0)
+                                if re.search(r"^ip http timeout-policy .*$", c, re.M) else "not set"),
+        ),
+        CISRule(
+            id="CIS-XE-1.3.4", title="Set the 'banner-text' for the webauth banner",
+            severity="low", level="L1",
+            rationale="Users reaching the web authentication portal must see the notice.",
+            remediation="Configure: ip admission auth-proxy-banner http <banner-text>",
+            check=lambda c: bool(re.search(r"^ip admission auth-proxy-banner http", c, re.M)),
+            evidence=lambda c: (re.search(r"^ip admission auth-proxy-banner .*$", c, re.M).group(0)
+                                if re.search(r"^ip admission auth-proxy-banner .*$", c, re.M) else "not set"),
+        ),
+        CISRule(
+            id="CIS-XE-2.1.6", title="Set 'service tcp-keepalives-out'",
+            severity="low", level="L1",
+            rationale="Keepalives detect a peer that has gone away.",
+            remediation="Configure: service tcp-keepalives-out",
+            check=lambda c: bool(re.search(r"^service tcp-keepalives-out\b", c, re.M)),
+            evidence=lambda c: "\n".join(re.findall(r"^service tcp-keepalives.*$", c, re.M)) or "not set",
+        ),
+        CISRule(
+            id="CIS-XE-2.2.8", title="Set 'login success/failure logging'",
+            severity="medium", level="L2",
+            rationale="Successful and failed logins must reach the log.",
+            remediation="Configure: login on-failure log / login on-success log",
+            check=lambda c: bool(re.search(r"^login on-failure log", c, re.M))
+            and bool(re.search(r"^login on-success log", c, re.M)),
+            evidence=lambda c: "\n".join(re.findall(r"^login on-\S+.*$", c, re.M)) or "not set",
+        ),
+    ]
+
+
+def ios_xe_edition_for(version_line: str) -> Optional[str]:
+    """The IOS XE edition for the release in a `show version` line, or None when
+    the line does not name IOS XE (an IOS 15 device, or no version at all)."""
+    text = version_line or ""
+    if "IOS XE" not in text.upper() and "IOS-XE" not in text.upper():
+        return None
+    m = re.search(r"Version\s+(\d+)\.(\d+)", text)
+    if not m:
+        return None
+    major = int(m.group(1))
+    if major == 16:
+        return "xe16"
+    if major >= 17:
+        return "xe17"
+    return None
+
+
+def build_cis_benchmark_rules(edition: str = "ios15") -> List[CISRule]:
+    """
+    Build the CIS Benchmark rules for one edition.
+
+    "ios15" (the default) is the CIS Cisco IOS 15 Benchmark v4.1.1, numbered as
+    that document numbers it. "xe16" and "xe17" are the IOS XE documents: the
+    same requirements with the IOS XE numbering, plus the eleven controls those
+    documents add (see XE_TO_IOS15 and _xe_new_rules).
 
     Returns:
         List[CISRule]: All CIS benchmark rules with proper section IDs
     """
+    base = _build_ios15_rules()
+    if edition not in IOS_XE_EDITIONS:
+        return base
+    return _xe_edition_rules(base, edition)
+
+
+def _xe_edition_rules(base: List[CISRule], edition: str) -> List[CISRule]:
+    """The IOS XE rule set: every mapped control renumbered to the IOS XE
+    section that carries it, the controls the IOS XE document adds, and nothing
+    the document does not carry."""
+    from .cis_benchmark_map import XE_TO_IOS15
+
+    by_id = {rule.id: rule for rule in base}
+    out: List[CISRule] = []
+    for xe_section, ios15_section in XE_TO_IOS15.items():
+        if edition == "xe17" and xe_section in _XE17_DROPPED:
+            continue
+        if ios15_section is None:
+            continue
+        rule = by_id.get(f"CIS-{ios15_section}")
+        if rule is None:  # a mapping that names a control this module lost
+            continue
+        out.append(replace(rule, id=f"CIS-XE-{xe_section}"))
+    for rule in _xe_new_rules():
+        section = rule.id[len("CIS-XE-"):]
+        if edition == "xe17" and section in _XE17_DROPPED:
+            continue
+        out.append(rule)
+    out.sort(key=lambda r: [int(p) for p in r.id[len("CIS-XE-"):].split(".")])
+    return out
+
+
+def _build_ios15_rules() -> List[CISRule]:
+    """The CIS Cisco IOS 15 Benchmark v4.1.1 rule set, numbered as that document
+    numbers it (CIS-<section> ids)."""
     rules: List[CISRule] = []
 
     # ============================================

@@ -1872,8 +1872,89 @@ COMMAND_TEMPLATES: Dict[str, Dict[str, Any]] = {
         ],
         "config_mode": True
     },
-}
 
+    # ==================== IOS XE 16/17 ADDITIONS ====================
+    # The IOS XE benchmarks add these eleven controls to the IOS 15 checklist.
+    "IOS-XE-001": {   # 1.1.5 ip http authentication
+        "commands": ["configure terminal", "ip http authentication aaa", "end", "write memory"],
+        "required_params": [], "optional_params": [], "defaults": {},
+        "warnings": ["The HTTP server authenticates administrators through AAA "
+                     "(needs aaa new-model and a working method list)."],
+        "config_mode": True
+    },
+    "IOS-XE-002": {   # 1.2.3 no exec on line aux 0
+        "commands": ["configure terminal", "line aux 0", "no exec", "end", "write memory"],
+        "required_params": [], "optional_params": [], "defaults": {},
+        "warnings": ["The auxiliary port no longer offers an EXEC session."],
+        "config_mode": True
+    },
+    "IOS-XE-003": {   # 1.2.6 exec-timeout line aux 0
+        "commands": ["configure terminal", "line aux 0", "exec-timeout 10 0", "end",
+                     "write memory"],
+        "required_params": [], "optional_params": [], "defaults": {},
+        "warnings": ["An idle auxiliary session logs out after 10 minutes."],
+        "config_mode": True
+    },
+    "IOS-XE-004": {   # 1.2.7 exec-timeout line con 0
+        "commands": ["configure terminal", "line con 0", "exec-timeout 10 0", "end",
+                     "write memory"],
+        "required_params": [], "optional_params": [], "defaults": {},
+        "warnings": ["An idle console session logs out after 10 minutes."],
+        "config_mode": True
+    },
+    "IOS-XE-005": {   # 1.2.8 exec-timeout line vty
+        "commands": ["configure terminal", "line vty 0 15", "exec-timeout 10 0", "end",
+                     "write memory"],
+        "required_params": [], "optional_params": [], "defaults": {},
+        "warnings": ["An idle remote session logs out after 10 minutes.",
+                     "The range 0 15 is set; devices with fewer VTYs accept it."],
+        "config_mode": True
+    },
+    "IOS-XE-006": {   # 1.2.9 transport input none line aux 0
+        "commands": ["configure terminal", "line aux 0", "transport input none", "end",
+                     "write memory"],
+        "required_params": [], "optional_params": [], "defaults": {},
+        "warnings": ["The auxiliary port refuses inbound connections."],
+        "config_mode": True
+    },
+    "IOS-XE-007": {   # 1.2.10 ip http max-connections
+        "commands": ["configure terminal", "ip http max-connections {HTTP_MAX_CONNECTIONS}",
+                     "end", "write memory"],
+        "required_params": [], "optional_params": ["HTTP_MAX_CONNECTIONS"],
+        "defaults": {"HTTP_MAX_CONNECTIONS": "2"},
+        "warnings": ["Caps concurrent HTTP management sessions."],
+        "config_mode": True
+    },
+    "IOS-XE-008": {   # 1.2.11 ip http timeout-policy
+        "commands": ["configure terminal",
+                     "ip http timeout-policy idle {HTTP_IDLE_SECONDS} life 86400 requests 100",
+                     "end", "write memory"],
+        "required_params": [], "optional_params": ["HTTP_IDLE_SECONDS"],
+        "defaults": {"HTTP_IDLE_SECONDS": "600"},
+        "warnings": ["An idle HTTP session logs out after the idle timeout (600 s)."],
+        "config_mode": True
+    },
+    "IOS-XE-009": {   # 1.3.4 webauth banner
+        "commands": ["configure terminal", "ip admission auth-proxy-banner http {BANNER_TEXT}",
+                     "end", "write memory"],
+        "required_params": ["BANNER_TEXT"], "optional_params": [], "defaults": {},
+        "warnings": ["Shown to users reaching the web authentication portal."],
+        "config_mode": True
+    },
+    "IOS-XE-010": {   # 2.1.6 service tcp-keepalives-out
+        "commands": ["configure terminal", "service tcp-keepalives-out", "end", "write memory"],
+        "required_params": [], "optional_params": [], "defaults": {},
+        "warnings": ["Enables TCP keepalives toward peers."],
+        "config_mode": True
+    },
+    "IOS-XE-011": {   # 2.2.8 login success/failure logging
+        "commands": ["configure terminal", "login on-failure log", "login on-success log",
+                     "end", "write memory"],
+        "required_params": [], "optional_params": [], "defaults": {},
+        "warnings": ["Every successful and failed login is logged."],
+        "config_mode": True
+    },
+}
 
 # Mapping from CIS section numbers (e.g. "CIS-1.1.1") to internal IOS template IDs.
 # Corrected to match actual template commands to CIS benchmark requirements.
@@ -1976,14 +2057,40 @@ CIS_SECTION_TO_IOS: Dict[str, str] = {
     "CIS-3.3.3.5": "IOS-L2-1024",  # ip rip authentication mode md5
     # 3.3.4 BGP
     "CIS-3.3.4.1": "IOS-L2-103",   # neighbor password
+
+    # ---- IOS XE additions (16.x / 17.x benchmarks) ----
+    "CIS-XE-1.1.5": "IOS-XE-001",
+    "CIS-XE-1.2.3": "IOS-XE-002",
+    "CIS-XE-1.2.6": "IOS-XE-003",
+    "CIS-XE-1.2.7": "IOS-XE-004",
+    "CIS-XE-1.2.8": "IOS-XE-005",
+    "CIS-XE-1.2.9": "IOS-XE-006",
+    "CIS-XE-1.2.10": "IOS-XE-007",
+    "CIS-XE-1.2.11": "IOS-XE-008",
+    "CIS-XE-1.3.4": "IOS-XE-009",
+    "CIS-XE-2.1.6": "IOS-XE-010",
+    "CIS-XE-2.2.8": "IOS-XE-011",
 }
 
 
 def _resolve_id(check_number: str) -> str:
-    """Resolve a CIS section ID (e.g. 'CIS-1.1.1') to an IOS template ID."""
+    """Resolve a CIS section ID (e.g. 'CIS-1.1.1') to an IOS template ID.
+
+    An IOS XE check ('CIS-XE-1.1.4') resolves through the mapping that says which
+    IOS 15 control carries the same requirement, so a renumbered control keeps
+    its fix; the controls the IOS XE documents add have their own templates.
+    """
     if check_number in COMMAND_TEMPLATES:
         return check_number
-    return CIS_SECTION_TO_IOS.get(check_number, check_number)
+    if check_number in CIS_SECTION_TO_IOS:
+        return CIS_SECTION_TO_IOS[check_number]
+    if check_number.startswith("CIS-XE-"):
+        from app.modules.cisco.audit.cis_benchmark_map import XE_TO_IOS15
+
+        target = XE_TO_IOS15.get(check_number[len("CIS-XE-"):])
+        if target:
+            return CIS_SECTION_TO_IOS.get(f"CIS-{target}", check_number)
+    return check_number
 
 
 def get_template(check_number: str) -> Dict[str, Any]:

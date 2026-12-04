@@ -13,7 +13,13 @@ from app.models.audit import DeviceType, CheckStatus
 from app.modules.software.collect import cisco_item
 from app.modules.software.hooks import save_single
 from .ssh_client import CiscoSSHClient, redact_sensitive_data
-from .rules import evaluate_compliance, filter_rules_by_profile, build_cis_benchmark_rules
+from .rules import (
+    IOS_XE_EDITIONS,
+    build_cis_benchmark_rules,
+    evaluate_compliance,
+    filter_rules_by_profile,
+    ios_xe_edition_for,
+)
 from .cis_benchmark_map import CIS_BENCHMARK_SECTIONS, CIS_BENCHMARK_VERSION
 from app.core.dependencies import owned_sessions
 
@@ -75,19 +81,20 @@ class AuditService:
             logger.info(f"Completed: {operation_name} ({elapsed:.2f}s)")
 
     @staticmethod
-    def _get_cached_rules(profile: str) -> List:
+    def _get_cached_rules(profile: str, edition: str = "ios15") -> List:
         """
         Get CIS rules from cache or build fresh.
 
         Args:
             profile: CIS profile (L1 or FULL)
+            edition: "ios15", "xe16" or "xe17"
 
         Returns:
             List of filtered CIS rules
 
         Cache is invalidated after CACHE_TTL seconds.
         """
-        cache_key = f"cisco_{profile}"
+        cache_key = f"cisco_{profile}_{edition}"
         current_time = time.time()
 
         # Check if cache exists and is still valid
@@ -108,7 +115,7 @@ class AuditService:
         # Build fresh rules and cache
         logger.info(f"Building fresh CIS rules for {profile}")
         with AuditService._timed_operation(f"Build CIS rules ({profile})"):
-            all_rules = build_cis_benchmark_rules()
+            all_rules = build_cis_benchmark_rules(edition)
             filtered_rules = filter_rules_by_profile(all_rules, profile)
 
         AuditService._rules_cache[cache_key] = filtered_rules
@@ -243,8 +250,9 @@ class AuditService:
             #    no-public SNMP checks (CIS-1.5.2/1.5.3) falsely report PASS.
             redacted_dump = redact_sensitive_data(raw_dump)
 
-            # 5. Get CIS rules from cache
-            rules = AuditService._get_cached_rules(profile)
+            # 5. Get the CIS rules of the document for this device's release
+            edition = ios_xe_edition_for(raw_dump)
+            rules = AuditService._get_cached_rules(profile, edition or "ios15")
 
             # 6. Evaluate compliance against the RAW config (so checks see real
             #    values), then redact each finding's evidence snippet so nothing
@@ -256,7 +264,8 @@ class AuditService:
 
             # 7. Update session with results
             session.status = "completed"
-            session.benchmark_version = CIS_BENCHMARK_VERSION
+            session.benchmark_version = (
+                IOS_XE_EDITIONS[edition] if edition else CIS_BENCHMARK_VERSION)
             session.completed_at = datetime.now(timezone.utc)
             session.total_checks = report["summary"]["total_rules_scored"]
             session.passed_checks = report["summary"]["passed_scored"]
@@ -629,8 +638,9 @@ class AuditService:
             #    tokens some checks inspect (e.g. SNMP "private"/"public").
             redacted_dump = redact_sensitive_data(raw_dump)
 
-            # 5. Build CIS Benchmark rules (uses CIS- prefixed IDs)
-            rules = build_cis_benchmark_rules()
+            # 5. Build the CIS rules of the document for this device's release
+            edition = ios_xe_edition_for(raw_dump)
+            rules = build_cis_benchmark_rules(edition or "ios15")
             rules = filter_rules_by_profile(rules, profile)
 
             # 6. Evaluate compliance against the RAW config, then redact each
@@ -641,7 +651,8 @@ class AuditService:
 
             # 7. Update session with results
             session.status = "completed"
-            session.benchmark_version = CIS_BENCHMARK_VERSION
+            session.benchmark_version = (
+                IOS_XE_EDITIONS[edition] if edition else CIS_BENCHMARK_VERSION)
             session.completed_at = datetime.now(timezone.utc)
             session.total_checks = report["summary"]["total_rules_scored"]
             session.passed_checks = report["summary"]["passed_scored"]
