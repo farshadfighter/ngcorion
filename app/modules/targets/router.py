@@ -21,6 +21,13 @@ from app.utils.device_classification import (
 router = APIRouter(prefix="/api/targets", tags=["Targets"])
 
 
+def _editions_of(family: str) -> List[str]:
+    """The releases the family's benchmark covers, from the module's own declaration."""
+    from app.modules.benchmark.registry import spec_map
+    spec = spec_map().get(family)
+    return [e.key for e in spec.editions] if spec and spec.editions else []
+
+
 class CatalogVersion(BaseModel):
     """A version (device type) of a target, with how many assets match it."""
     device_type: str
@@ -43,6 +50,10 @@ class CatalogTarget(BaseModel):
     versions: List[CatalogVersion]
     keywords: List[str]
     asset_count: int
+    # The releases the audit covers, as the module declares them ("8.0", "8.4").
+    # Empty for a family that does not declare editions (its benchmark covers the
+    # family as a whole).
+    editions: List[str] = []
 
 
 class CatalogCategory(BaseModel):
@@ -97,6 +108,7 @@ def get_catalog(
                                          asset_count=variants[v.device_type]) for v in t.versions],
                 keywords=list(t.keywords),
                 asset_count=families[t.family],
+                editions=_editions_of(t.family),
             )
             for t in targets
         ],

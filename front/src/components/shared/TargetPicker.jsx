@@ -305,7 +305,13 @@ export function TargetPicker({ mode = "audit", deviceType, assetId, onChange, er
                     <div className="tp-versions">
                         <span className="tp-versions-label">{tr("Version")}</span>
                         {selected.versions.length === 0 ? (
-                            <span className="tp-muted tp-versions-none">{tr("No version to choose.")}</span>
+                            <span className="tp-muted tp-versions-none">
+                                {selected.editions?.length
+                                    ? tr("The host's release is detected when the audit runs: {{editions}}.", {
+                                        editions: selected.editions.join(" · "),
+                                    })
+                                    : tr("No version to choose.")}
+                            </span>
                         ) : (
                             <div className="tp-version-groups" role="radiogroup" aria-label={tr("Version")}>
                                 {versionGroups.map((g) => (
