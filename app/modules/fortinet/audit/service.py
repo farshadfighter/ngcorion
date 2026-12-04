@@ -26,7 +26,15 @@ from app.models.audit import CheckStatus, DeviceType
 from app.modules.software.collect import fortinet_item
 from app.modules.software.hooks import save_single
 
-from .rules import FortiGateControl, FortiGateRule, get_fortinet_controls
+from .rules import (
+    FortiGateControl,
+    FortiGateRule,
+    controls_for_edition,
+    edition_label,
+    get_fortinet_controls,
+    parse_release,
+    resolve_edition,
+)
 from .ssh_client import (
     SCOPE_GLOBAL,
     SCOPE_VDOM,
@@ -903,15 +911,10 @@ _REDACTION_PATTERNS = [
 
 
 def _benchmark_label(firmware_status) -> str:
-    """The benchmark the audit was scored against, naming the host's own FortiOS version
-    when it is known: the rules follow the FortiOS 7.0.x benchmark, and a 7.4 or 7.6 host
-    must not be reported as if that were its own release's benchmark.
-    """
-    from .cis_map import CIS_BENCHMARK_VERSION
-    version = (firmware_status or {}).get("fortios_version")
-    if not version or str(version) == "0.0.0":
-        return CIS_BENCHMARK_VERSION
-    return f"{CIS_BENCHMARK_VERSION}; host runs FortiOS {version}"
+    """The benchmark the audit was scored against, for callers that only have the
+    firmware status. The run itself records the edition label (see edition_label)."""
+    release = parse_release((firmware_status or {}).get("fortios_version"))
+    return edition_label(resolve_edition(release), release)
 
 
 class FortinetAuditService:
@@ -933,15 +936,14 @@ class FortinetAuditService:
             logger.info("Completed: %s (%.2fs)", operation_name, time.time() - start)
 
     @staticmethod
-    def _get_controls(profile: str) -> List[FortiGateControl]:
-        """Filter controls by profile. All CIS controls are L1, so every profile
-        currently returns the full catalogue; the filter is kept for forward-compat."""
-        controls = get_fortinet_controls()
+    def _get_controls(profile: str, fortios_version: Optional[str] = None) -> List[FortiGateControl]:
+        """The controls of the benchmark edition for the host's own FortiOS release,
+        filtered by profile: L1 keeps the level-1 controls, L2 and FULL keep all."""
+        edition = resolve_edition(parse_release(fortios_version))
+        controls = controls_for_edition(get_fortinet_controls(), edition)
         if profile == "L1":
             return [c for c in controls if c.level == "L1"]
-        if profile == "L2":
-            return [c for c in controls if c.level in ("L1", "L2")]
-        return controls  # FULL
+        return controls  # L2 and FULL
 
     @staticmethod
     def _redact(text: str) -> str:
@@ -1354,14 +1356,6 @@ class FortinetAuditService:
         db.refresh(session)
 
         try:
-            controls = cls._get_controls(profile)
-            if not controls:
-                raise FortinetEvaluationError(f"No controls found for profile {profile}")
-
-            global_controls = [c for c in controls if c.scope == SCOPE_GLOBAL]
-            root_controls = [c for c in controls if c.scope == SCOPE_VDOM_ROOT]
-            vdom_controls = [c for c in controls if c.scope == SCOPE_VDOM]
-
             findings: List[Dict[str, Any]] = []
             raw_dump: Dict[str, str] = {}
             firmware_status = None
@@ -1373,6 +1367,15 @@ class FortinetAuditService:
                         firmware_status = client.get_system_status()
                     except Exception:
                         firmware_status = None
+                    # The edition follows the release the host reported, so the
+                    # controls are chosen once the firmware is known.
+                    release = parse_release((firmware_status or {}).get("fortios_version"))
+                    controls = cls._get_controls(profile, (firmware_status or {}).get("fortios_version"))
+                    if not controls:
+                        raise FortinetEvaluationError(f"No controls found for profile {profile}")
+                    global_controls = [c for c in controls if c.scope == SCOPE_GLOBAL]
+                    root_controls = [c for c in controls if c.scope == SCOPE_VDOM_ROOT]
+                    vdom_controls = [c for c in controls if c.scope == SCOPE_VDOM]
                     vdom_enabled = client.is_vdom_enabled()
 
                     # Resolve the VDOMs whose per-VDOM controls we evaluate.
@@ -1423,7 +1426,7 @@ class FortinetAuditService:
             compliance_pct = round(100.0 * passed / scored, 2) if scored else 0.0
 
             session.status = "completed"
-            session.benchmark_version = _benchmark_label(firmware_status)
+            session.benchmark_version = edition_label(resolve_edition(release), release)
             session.completed_at = datetime.now(timezone.utc)
             session.total_checks = total
             session.passed_checks = passed

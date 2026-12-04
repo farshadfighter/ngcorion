@@ -72,6 +72,11 @@ FORTIGATE_COMMAND_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "required_params": ["HOSTNAME"], "optional_params": [], "defaults": {},
         "warnings": ["Sets the device hostname."],
     },
+    "FG-SYS-010": {  # 2.1.13 hide the hostname on the login GUI (7.4)
+        "commands": ["config system global", "set gui-display-hostname disable", "end"],
+        "required_params": [], "optional_params": [], "defaults": {},
+        "warnings": ["The login page stops showing the device hostname."],
+    },
     "FG-SYS-005": {  # 2.1.7 USB install
         "commands": ["config system auto-install",
                      "set auto-install-config disable",
@@ -147,6 +152,12 @@ FORTIGATE_COMMAND_TEMPLATES: Dict[str, Dict[str, Any]] = {
         "warnings": ["Enables AI/heuristic malware detection (machine-learning-detection, or the "
                      "antivirus heuristic node on builds without that field)."],
     },
+    "FG-AV-001": {  # 4.2.1 antivirus definition push updates (global)
+        "commands": ["config system autoupdate schedule",
+                     "set status enable", "set frequency every", "end"],
+        "required_params": [], "optional_params": [], "defaults": {},
+        "warnings": ["FortiGuard signature updates return to the automatic schedule."],
+    },
     "FG-AV-004": {  # 4.2.5 grayware (per-VDOM)
         "commands": ["config antivirus settings", "set grayware enable", "end"],
         "required_params": [], "optional_params": [], "defaults": {},
@@ -181,19 +192,27 @@ FORTIGATE_COMMAND_TEMPLATES: Dict[str, Dict[str, Any]] = {
     },
 
     # ---- 8 Logs and Reports ----
-    "FG-LOG-001": {  # 8.1.1 event logging (per-VDOM)
+    "FG-SNMP-004": {  # 2.3.4 SNMP trap for memory usage (7.4, global)
+        "commands": ["config system snmp sysinfo",
+                     "set trap-free-memory-threshold {FREE_MEMORY}",
+                     "set trap-freeable-memory-threshold {FREEABLE_MEMORY}", "end"],
+        "required_params": [], "optional_params": ["FREE_MEMORY", "FREEABLE_MEMORY"],
+        "defaults": {"FREE_MEMORY": "20", "FREEABLE_MEMORY": "35"},
+        "warnings": ["Raises a trap when free memory falls below the threshold."],
+    },
+    "FG-LOG-001": {  # 7.1.1 event logging (per-VDOM)
         "commands": ["config log eventfilter", "set event enable", "end"],
         "required_params": [], "optional_params": [], "defaults": {},
         "warnings": ["Enables event logging."],
     },
-    "FG-LOG-002": {  # 8.2.1 encrypt log transmission to FAZ (global)
+    "FG-LOG-002": {  # 7.2.1 encrypt log transmission to FAZ (global)
         "commands": ["config log fortianalyzer setting",
                      "set reliable enable", "set enc-algorithm high", "end"],
         "required_params": [], "optional_params": [], "defaults": {},
         "warnings": ["Enables reliable (TCP) and encrypted log transmission to FortiAnalyzer.",
                      "FortiAnalyzer must be configured to accept encrypted/reliable logging."],
     },
-    "FG-FAZ-001": {  # 8.3.1 centralized logging (global)
+    "FG-FAZ-001": {  # 7.3.1 centralized logging (global)
         "commands": ["config log fortianalyzer setting",
                      "set status enable", "set server {FAZ_SERVER}", "end"],
         "required_params": ["FAZ_SERVER"], "optional_params": [], "defaults": {},

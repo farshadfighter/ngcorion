@@ -76,6 +76,14 @@ FORTIGATE_PARAMETER_REGISTRY: Dict[str, FortiGateParameterMetadata] = {
         name="AUTH_LOCKOUT_DURATION", input_type="number", label="User Auth Lockout Duration (seconds)",
         description="Lockout period after exceeding the user login retry threshold",
         required=False, default="60", min_value=1, max_value=86400),
+    "FREE_MEMORY": FortiGateParameterMetadata(
+        name="FREE_MEMORY", input_type="number", label="Free memory threshold (%)",
+        description="Raise a trap when free memory falls below this percentage",
+        required=False, default="20", min_value=1, max_value=100),
+    "FREEABLE_MEMORY": FortiGateParameterMetadata(
+        name="FREEABLE_MEMORY", input_type="number", label="Freeable memory threshold (%)",
+        description="Raise a trap when the memory the system can reclaim falls below this percentage",
+        required=False, default="35", min_value=1, max_value=100),
     "FAZ_SERVER": FortiGateParameterMetadata(
         name="FAZ_SERVER", input_type="ip", label="FortiAnalyzer Server IP",
         description="IP address of FortiAnalyzer for centralized logging",
@@ -91,6 +99,7 @@ FORTIGATE_CHECK_PARAMETER_MAP: Dict[str, List[str]] = {
     "FG-SYS-001": [],
     "FG-BL-040": ["NTP_SERVER_1", "NTP_SERVER_2"],
     "FG-SYS-003": ["HOSTNAME"],
+    "FG-SYS-010": [],
     "FG-SYS-005": [],
     "FG-SYS-006": [],
     "FG-BL-090": [],
@@ -104,6 +113,8 @@ FORTIGATE_CHECK_PARAMETER_MAP: Dict[str, List[str]] = {
     "FG-DNS-001": ["DNSFILTER_PROFILE"],
     "FG-APP-002": ["APP_LIST"],
     "FG-USER-001": ["AUTH_LOCKOUT_THRESHOLD", "AUTH_LOCKOUT_DURATION"],
+    "FG-SNMP-004": ["FREE_MEMORY", "FREEABLE_MEMORY"],
+    "FG-AV-001": [],
     "FG-LOG-001": [],
     "FG-LOG-002": [],
     "FG-FAZ-001": ["FAZ_SERVER"],

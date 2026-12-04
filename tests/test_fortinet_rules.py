@@ -2,9 +2,9 @@
 FortiGate CIS catalogue + evaluation tests (no DB required).
 
 Covers:
-  - the catalogue is exactly the 49 CIS benchmark items (25 Automated / 24 Manual),
+  - the catalogue carries every CIS benchmark item of the 7.0.x document,
   - every control has a valid scope and unique id / CIS section,
-  - cis_map stays 1:1 with the catalogue,
+  - cis_map stays 1:1 with the catalogue for each edition,
   - auto-remediation templates map to real Automated controls with valid params,
   - the "show omits defaults" evaluation idioms behave correctly.
 """
@@ -14,12 +14,17 @@ import re
 import pytest
 
 from app.modules.fortinet.audit.rules import (
+    EDITIONS,
     FortiGateRule,
+    controls_for_edition,
+    edition_label,
     get_fortinet_controls,
     get_unique_commands,
+    parse_release,
+    resolve_edition,
 )
 from app.modules.fortinet.audit.ssh_client import SCOPE_GLOBAL, SCOPE_VDOM, SCOPE_VDOM_ROOT
-from app.modules.fortinet.audit.cis_map import CIS_BENCHMARK_SECTIONS
+from app.modules.fortinet.audit.cis_map import CIS_BENCHMARK_SECTIONS, CIS_BENCHMARK_SECTIONS_74
 from app.modules.fortinet.audit.service import FortinetAuditService as Svc
 from app.modules.fortinet.hardening.command_templates import FORTIGATE_COMMAND_TEMPLATES
 from app.modules.fortinet.hardening.command_parser import FortiGateRemediationParser as Parser
@@ -36,17 +41,21 @@ VALID_SCOPES = {SCOPE_GLOBAL, SCOPE_VDOM, SCOPE_VDOM_ROOT}
 # --------------------------------------------------------------------------
 # Catalogue shape
 # --------------------------------------------------------------------------
-# 49 CIS controls, minus FG-POL-001/002 (manual, VDOM-scoped) disabled per
-# client request in 539c240.
-def test_exactly_47_controls():
-    assert len(CONTROLS) == 47
+# The 7.0.x document has 56 sections; 3.1 and 3.3 (FG-POL-001/002, manual and
+# VDOM-scoped) are disabled per client request, and one extra check (0.1) is
+# this module's own.
+def test_catalogue_covers_the_70_document():
+    assert len(CONTROLS) == 55
+    doc = {r["section"] for r in CIS_BENCHMARK_SECTIONS}
+    assert {c.cis_id for c in CONTROLS} - doc == {"0.1"}
+    assert doc - {c.cis_id for c in CONTROLS} == set()
 
 
 def test_automated_manual_split():
     automated = [c for c in CONTROLS if c.cis_type == "Automated"]
     manual = [c for c in CONTROLS if c.cis_type == "Manual"]
-    assert len(automated) == 25
-    assert len(manual) == 22
+    assert len(automated) == 28
+    assert len(manual) == 27
     assert all(c.is_manual for c in manual)
     assert not any(c.is_manual for c in automated)
 
@@ -54,8 +63,8 @@ def test_automated_manual_split():
 def test_unique_ids_and_sections():
     ids = [c.id for c in CONTROLS]
     secs = [c.cis_id for c in CONTROLS]
-    assert len(set(ids)) == 47
-    assert len(set(secs)) == 47
+    assert len(set(ids)) == 55
+    assert len(set(secs)) == 55
 
 
 def test_every_control_has_valid_scope_and_section_name():
@@ -68,16 +77,54 @@ def test_every_control_has_valid_scope_and_section_name():
 def test_scope_distribution():
     from collections import Counter
     dist = Counter(c.scope for c in CONTROLS)
-    assert dist[SCOPE_GLOBAL] == 27
-    assert dist[SCOPE_VDOM] == 20
+    assert dist[SCOPE_GLOBAL] == 33
+    assert dist[SCOPE_VDOM] == 22
     assert dist[SCOPE_VDOM_ROOT] == 0
 
 
 def test_cis_map_is_one_to_one_with_catalogue():
     map_secs = {r["section"] for r in CIS_BENCHMARK_SECTIONS}
     map_ids = {r["rule_id"] for r in CIS_BENCHMARK_SECTIONS}
-    assert map_secs == {c.cis_id for c in CONTROLS}
-    assert map_ids == set(BY_ID)
+    assert map_secs == {c.cis_id for c in CONTROLS} - {"0.1"}
+    assert map_ids == set(BY_ID) - {"FG-USER-001"}
+
+
+def test_the_74_map_matches_the_74_catalogue():
+    edition = next(e for e in EDITIONS if e.key == "7.4")
+    controls = controls_for_edition(CONTROLS, edition)
+    by_sec = {c.cis_id: c for c in controls}
+    assert len(controls) == 63
+    assert {r["section"] for r in CIS_BENCHMARK_SECTIONS_74} == set(by_sec) - {"0.1"}
+    for row in CIS_BENCHMARK_SECTIONS_74:
+        assert row["rule_id"] == by_sec[row["section"]].id, row["section"]
+        assert row["type"] == by_sec[row["section"]].cis_type, row["section"]
+
+
+def test_the_two_documents_are_read_apart():
+    """7.4 replaces the 7.0 application-control controls with a web filtering
+    profile at 4.4.1 and the application controls at 4.5, and adds eleven."""
+    seven_oh = {c.id for c in controls_for_edition(CONTROLS, EDITIONS[0])}
+    seven_four = {c.id for c in controls_for_edition(CONTROLS, EDITIONS[1])}
+    assert {"FG-APP-001", "FG-APP-002", "FG-APP-003", "FG-APP-004"} <= seven_oh
+    assert not ({"FG-APP-001", "FG-APP-002", "FG-APP-003", "FG-APP-004"} & seven_four)
+    assert {"FG-WEB-001", "FG-APP-006", "FG-APP-007", "FG-APP-008", "FG-APP-009",
+            "FG-SYS-010", "FG-SNMP-003", "FG-SNMP-004", "FG-HA-007", "FG-AV-007",
+            "FG-LOG-004", "FG-LOG-005"} <= seven_four
+    assert seven_four - seven_oh == {"FG-WEB-001", "FG-APP-006", "FG-APP-007", "FG-APP-008",
+                                     "FG-APP-009", "FG-SYS-010", "FG-SNMP-003", "FG-SNMP-004",
+                                     "FG-HA-007", "FG-AV-007", "FG-FAZ-002", "FG-LOG-003",
+                                     "FG-LOG-004", "FG-LOG-005"}
+    assert seven_oh - seven_four == {"FG-APP-001", "FG-APP-002", "FG-APP-003", "FG-APP-004",
+                                     "FG-LOG-002", "FG-FAZ-001"}
+
+
+def test_a_release_selects_its_own_edition():
+    assert resolve_edition(parse_release("7.0.12")).key == "7.0"
+    assert resolve_edition(parse_release("7.4.4")).key == "7.4"
+    assert resolve_edition(parse_release("7.2.8")).key == "7.0"
+    assert resolve_edition(None).key == "7.0"          # unknown release: oldest edition
+    label = edition_label(resolve_edition(parse_release("7.6.1")), parse_release("7.6.1"))
+    assert "7.6" in label and "newer" in label
 
 
 def test_unique_commands_are_command_scope_pairs():
@@ -90,9 +137,15 @@ def test_unique_commands_are_command_scope_pairs():
 # Hardening templates ↔ catalogue ↔ params
 # --------------------------------------------------------------------------
 def test_templates_map_to_automated_controls():
+    """A template belongs to a control of one of the editions, and only to an
+    Automated one - a manual recommendation has no automatic fix."""
+    every = {}
+    for edition in EDITIONS:
+        for c in controls_for_edition(CONTROLS, edition):
+            every.setdefault(c.id, c)
     for cid in FORTIGATE_COMMAND_TEMPLATES:
-        assert cid in BY_ID, f"template {cid} has no control"
-        assert BY_ID[cid].cis_type == "Automated", f"template {cid} is not Automated"
+        assert cid in every, f"template {cid} has no control"
+        assert every[cid].cis_type == "Automated", f"template {cid} is not Automated"
 
 
 def test_template_placeholders_resolve_and_are_registered():
