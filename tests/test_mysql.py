@@ -80,23 +80,24 @@ def mysql_vars(**fields):
 class TestRules:
     def test_rule_set(self):
         rules = R.all_rules()
-        assert len({r.id for r in rules}) == len(rules) == 75
-        assert sum(r.manual for r in rules) == 21
+        assert len({r.id for r in rules}) == len(rules) == 97
+        assert sum(r.manual for r in rules) == 39
 
     def test_real_capture(self):
         report, _ = run()
         assert report["summary"]["error_checks"] == 0
-        assert (report["summary"]["passed_scored"], report["summary"]["failed_scored"]) == (26, 27)
+        assert (report["summary"]["passed_scored"], report["summary"]["failed_scored"]) == (25, 29)
         assert R.describe(DUMP) == "MySQL 8.0.46, 9 accounts, 2 application schemas"
 
     @pytest.mark.parametrize("rid, expected", [
-        ("MYSQL-1.1", "pass"), ("MYSQL-1.2", "pass"), ("MYSQL-1.3", "fail"), ("MYSQL-1.5", "fail"),
-        ("MYSQL-2.1.5", "pass"), ("MYSQL-2.6", "fail"), ("MYSQL-3.1", "fail"), ("MYSQL-3.2", "pass"),
-        ("MYSQL-3.7", "fail"), ("MYSQL-3.8", "fail"), ("MYSQL-4.2", "fail"), ("MYSQL-4.4", "fail"),
-        ("MYSQL-4.6", "pass"), ("MYSQL-4.8", "pass"), ("MYSQL-4.9", "fail"), ("MYSQL-5.1", "fail"),
-        ("MYSQL-5.2", "fail"), ("MYSQL-7.1", "pass"), ("MYSQL-7.2", "fail"), ("MYSQL-7.3", "fail"),
-        ("MYSQL-7.6", "fail"), ("MYSQL-7.7", "fail"), ("MYSQL-8.1", "fail"), ("MYSQL-8.4", "pass"),
-        ("MYSQL-9.2", "pass"), ("MYSQL-9.4", "pass"), ("MYSQL-9.5", "fail"),
+        ("MYSQL-1.2", "pass"), ("MYSQL-1.3", "fail"), ("MYSQL-1.5", "fail"),
+        ("MYSQL-2.1.5", "pass"), ("MYSQL-2.7", "pass"), ("MYSQL-2.8", "fail"),
+        ("MYSQL-3.1", "fail"), ("MYSQL-3.2", "pass"), ("MYSQL-3.7", "fail"), ("MYSQL-3.8", "fail"),
+        ("MYSQL-4.2", "fail"), ("MYSQL-4.4", "fail"), ("MYSQL-4.6", "pass"),
+        ("MYSQL-4.8-SECURE-FILE-PRIV", "pass"), ("MYSQL-4.9-SQL-MODE", "fail"),
+        ("MYSQL-7.1", "pass"), ("MYSQL-7.2", "fail"), ("MYSQL-7.3", "fail"),
+        ("MYSQL-7.6", "fail"), ("MYSQL-7.7", "fail"), ("MYSQL-8.1", "fail"), ("MYSQL-2.15", "pass"),
+        ("MYSQL-9.2", "pass"), ("MYSQL-9.4", "pass"),
     ])
     def test_verdicts(self, rid, expected):
         assert run()[1][rid] == expected
@@ -105,9 +106,9 @@ class TestRules:
         ev = evidence(DUMP, "MYSQL-5.2")
         assert "'shop_app'@'%'" in ev and "'root'@'%'" in ev and "'root'@'localhost'" not in ev
 
-    def test_replication_accounts(self):
-        ev = evidence(DUMP, "MYSQL-9.5")
-        assert "'repl'@'%'" in ev and "shop_app" not in ev and "'root'@'%'" not in ev
+    def test_replication_privilege_holders_are_listed(self):
+        ev = evidence(DUMP, "MYSQL-5.8")
+        assert "'repl'@'%'" in ev and "'root'@'%'" in ev and "'shop_app'@'%'" in ev
 
     def test_password_in_option_file_is_found_but_not_kept(self):
         assert "backup.cnf" in evidence(DUMP, "MYSQL-7.2")
@@ -115,7 +116,7 @@ class TestRules:
 
     def test_tls_and_password_policy(self):
         _, st = run(changed(MYSQL_VARS=mysql_vars(tls_version="TLSv1.1,TLSv1.2", require_secure_transport="ON")))
-        assert st["MYSQL-8.4"] == "fail" and st["MYSQL-8.1"] == "pass"
+        assert st["MYSQL-2.15"] == "fail" and st["MYSQL-8.1"] == "pass"
         v = mysql_vars(**{"validate_password.length": "14", "validate_password.mixed_case_count": "1",
                           "validate_password.number_count": "1", "validate_password.special_char_count": "1",
                           "validate_password.policy": "MEDIUM"})
@@ -138,6 +139,45 @@ class TestRules:
             R.rules_for(changed(MYSQL_VERSION="5.7.44"))
         with pytest.raises(ValueError, match="could not be queried"):
             R.rules_for(changed(MYSQL_VERSION="CMD_ERROR: exit 1: ERROR 1045 (28000): Access denied"))
+
+
+class TestEditions:
+    """Each release is scored with its own document's numbering."""
+
+    @pytest.mark.parametrize("version,count,manual,marker", [
+        ("8.0.46", 88, 34, "MYSQL-4.7-MEMCACHED"),
+        ("8.4.2", 86, 34, "MYSQL-4.7"),
+        ("9.7.0", 91, 39, "MYSQL-7.12"),
+    ])
+    def test_each_release_uses_its_own_document(self, version, count, manual, marker):
+        rules = R.rules_for(changed(MYSQL_VERSION=version))
+        assert len(rules) == count
+        assert sum(r.manual for r in rules) == manual
+        assert marker in {r.id for r in rules}
+
+    def test_the_8_0_document_numbers_the_shifted_controls(self):
+        sections = {r.section: r for r in R.rules_for(changed(MYSQL_VERSION="8.0.46"))}
+        assert sections["4.7"].id == "MYSQL-4.7-MEMCACHED"
+        assert sections["4.8"].id == "MYSQL-4.8-SECURE-FILE-PRIV"
+        assert sections["4.9"].id == "MYSQL-4.9-SQL-MODE"
+        assert sections["4.10"].id == "MYSQL-4.10"
+        assert sections["9.3"].id == "MYSQL-9.3-MASTER-INFO"
+        assert sections["9.4"].id == "MYSQL-9.4"
+
+    def test_8_4_moves_them_and_drops_the_8_0_only_controls(self):
+        sections = {r.section: r for r in R.rules_for(changed(MYSQL_VERSION="8.4.2"))}
+        assert sections["4.7"].id == "MYSQL-4.7"
+        assert sections["4.8"].id == "MYSQL-4.8"
+        assert sections["4.9"].id == "MYSQL-4.9"
+        assert "9.4" not in sections and sections["9.3"].id == "MYSQL-9.3"
+
+    def test_9_7_adds_the_five_account_controls(self):
+        rules = R.rules_for(changed(MYSQL_VERSION="9.7.0"))
+        assert {r.section for r in rules} >= {"7.8", "7.9", "7.10", "7.11", "7.12"}
+
+    def test_a_release_without_a_document_is_refused(self):
+        with pytest.raises(ValueError, match="8.0, 8.4 and 9.7"):
+            R.rules_for(changed(MYSQL_VERSION="8.2.0"))
 
 
 class TestPrivacy:
@@ -224,19 +264,18 @@ class TestPasswordChannel:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 23
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 27
 
     def test_parameters(self):
-        for rid in ("MYSQL-2.6", "MYSQL-4.2", "MYSQL-4.4", "MYSQL-4.9", "MYSQL-7.5", "MYSQL-7.7", "MYSQL-8.1",
-                    "MYSQL-8.4", "MYSQL-1.5"):
+        for rid in ("MYSQL-2.7", "MYSQL-4.2", "MYSQL-4.4", "MYSQL-4.8", "MYSQL-4.9-SQL-MODE",
+                    "MYSQL-7.5", "MYSQL-7.7", "MYSQL-8.1", "MYSQL-2.15", "MYSQL-1.5"):
             assert TEMPLATES.missing(rid, {}) == ["CONFIRM"], rid
-        assert TEMPLATES.missing("MYSQL-8.3", {}) == ["MAX_USER_CONN"]
         for cid, t in TEMPLATES.templates.items():
             leftovers = {m for s in t.statements + t.verify_statements for m in PLACEHOLDER_RE.findall(s)}
             assert leftovers <= {"{" + p + "}" for p in t.parameters}, cid
 
     def test_settings_use_set_persist(self):
-        for rid in ("MYSQL-2.6", "MYSQL-4.4", "MYSQL-6.3", "MYSQL-7.4", "MYSQL-8.1", "MYSQL-8.4"):
+        for rid in ("MYSQL-2.7", "MYSQL-4.4", "MYSQL-6.3", "MYSQL-7.4", "MYSQL-8.1", "MYSQL-2.15"):
             assert "SET PERSIST" in TEMPLATES.templates[rid].statements[0]
 
 
@@ -270,14 +309,15 @@ def test_audit_then_fix(ctx):
     db, user, asset, host = ctx
     session = BenchmarkAuditService(SPEC).execute(db, asset.id, user.id, dict(CREDS))
     assert session.status == "completed" and session.device_type == DeviceType.MYSQL
-    assert session.passed_checks == 26 and session.failed_checks == 27
+    assert session.passed_checks == 25 and session.failed_checks == 29
     out = BenchmarkHardeningService(SPEC).batch_execute_selected(db, session.id, asset.id, dict(CREDS), [
         {"check_id": "MYSQL-4.4", "parameters": {"CONFIRM": "yes"}}, {"check_id": "MYSQL-3.1", "parameters": {}},
-        {"check_id": "MYSQL-8.3", "parameters": {"MAX_USER_CONN": "200"}}, {"check_id": "MYSQL-7.6", "parameters": {}}],
+        {"check_id": "MYSQL-8.3", "parameters": {}}, {"check_id": "MYSQL-7.6", "parameters": {}}],
         allow_without_auto_revert=True)
-    assert out["successful"] == 3 and out["failed"] == 1
+    assert out["successful"] == 2 and out["failed"] == 2
     rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
-    assert rows["MYSQL-4.4"] == rows["MYSQL-3.1"] == rows["MYSQL-8.3"] == CheckStatus.PASS
+    assert rows["MYSQL-4.4"] == rows["MYSQL-3.1"] == CheckStatus.PASS
+    assert rows["MYSQL-8.3"] == CheckStatus.NOT_APPLICABLE
     assert rows["MYSQL-7.6"] == CheckStatus.FAIL
 
 

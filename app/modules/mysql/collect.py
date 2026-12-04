@@ -54,8 +54,35 @@ SQL_COMMANDS = {
         + ", ".join(f"'{p.lower()}', {p}_priv = 'Y'" for p in _DB_PRIVS) + "))",
         "mysql.db WHERE Db IN ('mysql', '%')"),
     "MYSQL_SCHEMAS": _agg("SCHEMA_NAME", "information_schema.SCHEMATA"),
-    "MYSQL_PLUGINS": _agg("JSON_OBJECT('name', PLUGIN_NAME, 'status', PLUGIN_STATUS)", "information_schema.PLUGINS"),
+    "MYSQL_PLUGINS": _agg("JSON_OBJECT('name', PLUGIN_NAME, 'status', PLUGIN_STATUS, "
+                          "'load_option', LOAD_OPTION)", "information_schema.PLUGINS"),
     "MYSQL_COMPONENTS": _agg("component_urn", "mysql.component"),
+    # The Enterprise Audit filter and its user binding. The tables exist only
+    # when the plugin is installed, so the statement is prepared from a string
+    # and answers an empty array on a server without it.
+    "MYSQL_AUDIT_FILTERS": _sql(
+        "SET @s = IF((SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'mysql' "
+        "AND TABLE_NAME = 'audit_log_filter') > 0, "
+        "\"SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT('name', NAME, 'filter', FILTER)), JSON_ARRAY()) "
+        "FROM mysql.audit_log_filter\", 'SELECT JSON_ARRAY()'); "
+        "PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st"),
+    "MYSQL_AUDIT_USERS": _sql(
+        "SET @s = IF((SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'mysql' "
+        "AND TABLE_NAME = 'audit_log_user') > 0, "
+        "\"SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT('user', USER, 'host', HOST, 'filter', FILTERNAME)), "
+        "JSON_ARRAY()) FROM mysql.audit_log_user\", 'SELECT JSON_ARRAY()'); "
+        "PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st"),
+    # The keyring component that is loaded, if any (8.0.24 and newer).
+    "MYSQL_KEYRING": _sql(
+        "SET @s = IF((SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = "
+        "'performance_schema' AND TABLE_NAME = 'keyring_component_status') > 0, "
+        "\"SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT('component', STATUS_VALUE)), JSON_ARRAY()) FROM "
+        "performance_schema.keyring_component_status WHERE STATUS_KEY = 'Component_name'\", "
+        "'SELECT JSON_ARRAY()'); PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st"),
+    # Tablespaces and whether each one is encrypted (TDE, control 4.9/4.10).
+    "MYSQL_TABLESPACES": _agg("JSON_OBJECT('name', NAME, 'encryption', ENCRYPTION)",
+                              "information_schema.INNODB_TABLESPACES "
+                              "WHERE NAME NOT IN ('innodb_temporary', 'sys/sys_config')"),
     "MYSQL_ROUTINES": _agg("CONCAT(ROUTINE_SCHEMA, '.', ROUTINE_NAME, ' (', ROUTINE_TYPE, ', definer ', DEFINER, ')')",
                            "information_schema.ROUTINES WHERE SECURITY_TYPE = 'DEFINER' "
                            "AND ROUTINE_SCHEMA NOT IN ('sys', 'mysql')"),

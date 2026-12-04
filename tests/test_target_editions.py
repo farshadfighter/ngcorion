@@ -12,7 +12,7 @@ from app.modules.targets.router import _editions_of
 
 
 @pytest.mark.parametrize("family,expected", [
-    ("mysql", ["8.0", "8.4"]),
+    ("mysql", ["8.0", "8.4", "9.7"]),
     ("mariadb", ["10.6", "10.11"]),
     ("postgresql", ["15", "16", "17", "18"]),
     ("redis", ["7.0", "7.2", "7.4"]),

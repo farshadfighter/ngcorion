@@ -28,6 +28,18 @@
 ===SECTION:MYSQL_REPLICATION===
 []
 
+===SECTION:MYSQL_AUDIT_FILTERS===
+[]
+
+===SECTION:MYSQL_AUDIT_USERS===
+[]
+
+===SECTION:MYSQL_KEYRING===
+[]
+
+===SECTION:MYSQL_TABLESPACES===
+[{"name": "shop/orders", "encryption": "N"}]
+
 ===SECTION:OS_RELEASE===
 NAME="Oracle Linux Server"
 VERSION="9.7"
