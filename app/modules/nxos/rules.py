@@ -128,6 +128,44 @@ def _vty_acl(dump: str) -> bool:
     return P.has(dump, "NXOS_ACL", r"access-group\s+\S+\s+in")
 
 
+def _boot_matches(dump: str) -> bool:
+    """The boot image named in the boot configuration is the one that runs."""
+    boot = P.text(dump, "NXOS_BOOT")
+    version = _release(dump)
+    image = P.first_value(dump, "NXOS_BOOT", r"NXOS image file is:\s*(\S+)") or ""
+    configured = P.first_value(dump, "NXOS_BOOT", r"boot nxos\s+(\S+)") or ""
+    if not version:
+        return False
+    if configured and image and configured.split("/")[-1] != image.split("/")[-1]:
+        return False
+    return bool(configured or image)
+
+
+def _ssh_algorithms(dump: str) -> bool:
+    text = P.text(dump, "NXOS_SSH")
+    if not text.strip():
+        return False
+    weak = re.search(r"ssh\s+(key-exchange|cipher)\s+.*(diffie-hellman-group1|des|3des|rc4)", text, re.I)
+    return not weak
+
+
+def _aaa_fallback_ok(dump: str) -> bool:
+    line = P.first_value(dump, "NXOS_AAA", r"^\s*aaa authentication login default (.+)$") or ""
+    methods = line.split()
+    if not methods:
+        return False
+    return methods[-1] == "local" and len(methods) > 1
+
+
+def _exec_timeout_console(dump: str) -> bool:
+    text = P.text(dump, "NXOS_LINES")
+    block = re.search(r"line console(.*?)(?=^line |\Z)", text, re.M | re.S)
+    if not block:
+        return False
+    m = re.search(r"exec-timeout\s+(\d+)", block.group(1))
+    return bool(m) and int(m.group(1)) <= 10
+
+
 def build_rules() -> List[BenchmarkRule]:
     rules: List[BenchmarkRule] = []
 
@@ -220,6 +258,110 @@ def build_rules() -> List[BenchmarkRule]:
           lambda d: True, lambda d: "vrf configuration is not visible in these slices",
           "Put the management interface in a dedicated VRF with no route to the data plane.",
           ["NXOS_ACL"], level="L2", manual=True)
+
+
+    # ── the expanded set ────────────────────────────────────────────────
+    _rule(rules, "1.3", "The running image matches the configured boot image", "medium",
+          _boot_matches, lambda d: P.text(d, "NXOS_BOOT").strip()[:200] or "no boot information",
+          "Set boot nxos to the image that runs, so a reload comes back on the intended release.",
+          ["NXOS_BOOT", "NXOS_VERSION"])
+    _rule(rules, "1.4", "The image is a supported release with a security fix level", "low",
+          lambda d: True, lambda d: f"system version {_release(d) or 'unknown'}",
+          "Track the NX-OS security advisories for the installed release.", ["NXOS_VERSION"],
+          level="L2", manual=True)
+
+    _rule(rules, "2.4", "SSH uses modern key exchange and ciphers", "medium",
+          _ssh_algorithms, lambda d: P.text(d, "NXOS_SSH").strip()[:200] or "no ssh directives",
+          "Set ssh key-exchange and ssh cipher to the platform's modern set.", ["NXOS_SSH"], level="L2")
+    _rule(rules, "2.5", "VTY access is limited by an access list", "high",
+          lambda d: P.has(d, "NXOS_ACL", r"access-class\s+\S+\s+in"), 
+          lambda d: P.text(d, "NXOS_ACL").strip()[:200] or "no access-class",
+          "line vty: access-class <acl> in", ["NXOS_ACL"])
+
+    _rule(rules, "3.5", "A TACACS+ or RADIUS server is configured", "medium",
+          lambda d: P.has(d, "NXOS_TACACS", r"^\s*tacacs-server\s+host") or
+                    P.has(d, "NXOS_TACACS", r"^\s*radius-server\s+host"),
+          lambda d: P.text(d, "NXOS_TACACS").strip()[:200] or "no aaa server",
+          "tacacs-server host <address> key 7 <key>", ["NXOS_TACACS"])
+    _rule(rules, "3.6", "AAA falls back to local only as a last resort", "medium",
+          lambda d: _aaa_fallback_ok(d), lambda d: P.text(d, "NXOS_AAA").strip()[:200] or "no aaa directives",
+          "aaa authentication login default group <group> local (local last).", ["NXOS_AAA"], level="L2")
+    _rule(rules, "3.7", "Accounts are not shared between administrators", "medium",
+          lambda d: True, lambda d: f"local accounts: {len(P.lines(d, 'NXOS_USERS'))}",
+          "Give each administrator their own account so the log names a person.",
+          ["NXOS_USERS"], level="L2", manual=True)
+
+    _rule(rules, "4.6", "The console and monitor log levels record security events", "low",
+          lambda d: P.has(d, "NXOS_LOGGING", r"logging console\s+[0-5]"),
+          lambda d: P.text(d, "NXOS_LOGGING").strip()[:200] or "no logging directives",
+          "logging console 5 (notice) or more verbose.", ["NXOS_LOGGING"], level="L2")
+    _rule(rules, "4.7", "The clock is set from an authenticated source", "medium",
+          lambda d: P.has(d, "NXOS_CLOCK", r"^\s*clock\s+protocol\s+ntp"),
+          lambda d: P.text(d, "NXOS_CLOCK").strip()[:160] or "no clock directive",
+          "clock protocol ntp so log timestamps are comparable.", ["NXOS_CLOCK"])
+
+    _rule(rules, "5.3", "SNMPv3 users authenticate and encrypt", "medium",
+          lambda d: P.has(d, "NXOS_SNMP", r"snmp-server\s+user\s+\S+.*\bauth\s+(sha|md5)"),
+          lambda d: P.text(d, "NXOS_SNMP").strip()[:200] or "no snmp-server user",
+          "snmp-server user <name> <group> auth sha <key> priv aes-128 <key>", ["NXOS_SNMP"],
+          level="L2")
+    _rule(rules, "5.4", "Traps go to a monitoring host", "low",
+          lambda d: P.has(d, "NXOS_TRAP", r"snmp-server\s+host\s+\S+"),
+          lambda d: P.text(d, "NXOS_TRAP").strip()[:200] or "no trap destination",
+          "snmp-server host <address> traps version 3 auth <user>", ["NXOS_TRAP"], level="L2")
+
+    _rule(rules, "6.3", "The console session times out", "medium",
+          lambda d: _exec_timeout_console(d),
+          lambda d: P.text(d, "NXOS_LINES").strip()[:200] or "no line configuration",
+          "line console: exec-timeout 10", ["NXOS_LINES"])
+    _rule(rules, "6.4", "Service passwords are encrypted", "medium",
+          lambda d: P.has(d, "NXOS_PWDENC", r"^\s*service\s+password-encryption"),
+          lambda d: P.text(d, "NXOS_PWDENC").strip()[:120] or "not enabled",
+          "service password-encryption", ["NXOS_PWDENC"])
+    _rule(rules, "6.5", "Privilege levels separate operators from administrators", "low",
+          lambda d: True, lambda d: P.text(d, "NXOS_PRIV").strip()[:160] or "no privilege configuration",
+          "Assign role-based accounts instead of giving every operator network-admin.",
+          ["NXOS_PRIV", "NXOS_USERS"], level="L2", manual=True)
+
+    _rule(rules, "7.3", "Port security is enabled on access ports", "medium",
+          lambda d: P.has(d, "NXOS_PORT", r"switchport\s+port-security"),
+          lambda d: P.text(d, "NXOS_PORT").strip()[:200] or "no port security",
+          "interface <name>: switchport port-security; switchport port-security maximum 1",
+          ["NXOS_PORT"], level="L2")
+    _rule(rules, "7.4", "BPDU guard is enabled on edge ports", "medium",
+          lambda d: P.has(d, "NXOS_PORT", r"spanning-tree\s+bpduguard\s+enable|bpduguard\s+enable"),
+          lambda d: P.text(d, "NXOS_PORT").strip()[:200] or "no bpduguard",
+          "interface <name>: spanning-tree bpduguard enable", ["NXOS_PORT"], level="L2")
+    _rule(rules, "7.5", "Storm control is configured", "low",
+          lambda d: P.has(d, "NXOS_PORT", r"storm-control\s+(level|broadcast)"),
+          lambda d: P.text(d, "NXOS_PORT").strip()[:200] or "no storm control",
+          "interface <name>: storm-control broadcast level 1", ["NXOS_PORT"], level="L2")
+    _rule(rules, "7.6", "Unused VLANs are not left on access ports", "low",
+          lambda d: True, lambda d: f"vlans: {len(P.lines(d, 'NXOS_VLAN'))}",
+          "Put unused ports in a parking VLAN and shut them down.", ["NXOS_VLAN"], level="L2",
+          manual=True)
+
+    _rule(rules, "8.3", "Control-plane policing covers the management plane", "medium",
+          _copp, lambda d: P.text(d, "NXOS_COPP").strip()[:200] or "no control-plane policy",
+          "Apply the platform's CoPP policy; confirm SSH, SNMP and NTP classes are policed.",
+          ["NXOS_COPP"], level="L2")
+    _rule(rules, "8.4", "The boot image is verified at boot", "low",
+          lambda d: P.has(d, "NXOS_BOOT", r"boot nxos"),
+          lambda d: P.text(d, "NXOS_BOOT").strip()[:200] or "no boot configuration",
+          "Keep the boot variable set and verify the image checksum after an upgrade.",
+          ["NXOS_BOOT"], level="L2", manual=True)
+
+    _rule(rules, "9.3", "Management runs in the management VRF", "medium",
+          lambda d: P.has(d, "NXOS_MGMT", r"vrf\s+context\s+management"),
+          lambda d: P.text(d, "NXOS_MGMT").strip()[:200] or "no management vrf",
+          "vrf context management; interface mgmt0: vrf member management", ["NXOS_MGMT"])
+    _rule(rules, "9.4", "The management interface is protected by an ACL", "high",
+          lambda d: P.has(d, "NXOS_ACL", r"interface\s+mgmt0") and P.has(d, "NXOS_ACL", r"access-group"),
+          lambda d: P.text(d, "NXOS_ACL").strip()[:200] or "no management ACL",
+          "interface mgmt0: ip access-group <acl> in", ["NXOS_ACL"])
+    _rule(rules, "9.5", "Idle privileged sessions are dropped", "low",
+          lambda d: _exec_timeout(d), lambda d: P.text(d, "NXOS_LINES").strip()[:160] or "no exec-timeout",
+          "line console and line vty: exec-timeout 10", ["NXOS_LINES"], level="L2")
 
     return rules
 

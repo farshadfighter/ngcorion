@@ -34,17 +34,25 @@ def _nxos_good(**overrides):
         NXOS_AAA="aaa authentication login default group tacacs+ local",
         NXOS_USERS="username admin password 5 $5$abc role network-admin",
         NXOS_SNMP="snmp-server user monitor netmon auth sha *** priv aes-128 ***",
-        NXOS_LOGGING="logging server 10.0.0.5 6 use-vrf management\nlogging level local7 5",
+        NXOS_LOGGING="logging server 10.0.0.5 6 use-vrf management\nlogging level local7 5\nlogging console 5",
         NXOS_NTP="ntp server 10.0.0.5\nntp authentication-key 1 md5 ***\nntp trusted-key 1",
         NXOS_HTTP="(no output)",
         NXOS_LINES="line console\nexec-timeout 10\nline vty\nexec-timeout 10",
         NXOS_BANNER="banner motd # Authorized access only #",
         NXOS_CDP="no cdp enable",
-        NXOS_ACL="ip access-group mgmt in",
+        NXOS_ACL="ip access-group mgmt in\naccess-class mgmt in\ninterface mgmt0",
         NXOS_COPP="control-plane",
-        NXOS_BOOT="NXOS image file is: bootflash:///nxos.10.2.4.bin",
+        NXOS_BOOT="NXOS image file is: bootflash:///nxos.10.2.4.bin\nboot nxos bootflash:///nxos.10.2.4.bin",
         NXOS_SESSIONS="admin pts/0 10.0.0.9",
         NXOS_INTERFACES="Eth1/1 connected",
+        NXOS_TACACS="tacacs-server host 10.0.0.7 key 7 ***",
+        NXOS_PRIV="(no output)",
+        NXOS_PWDENC="service password-encryption",
+        NXOS_VLAN="vlan 1",
+        NXOS_PORT="switchport port-security\nspanning-tree bpduguard enable\nstorm-control broadcast level 1",
+        NXOS_MGMT="vrf context management",
+        NXOS_TRAP="snmp-server host 10.0.0.8 traps version 3 auth monitor",
+        NXOS_CLOCK="clock protocol ntp",
     )
     sections.update(overrides)
     return assemble(sections)
@@ -74,6 +82,19 @@ def test_nxos_a_weak_setting_fails_its_check(section, value, rule):
 def test_nxos_an_unsupported_release_is_flagged():
     dump = _nxos_good(NXOS_VERSION="  system:    version 7.0(3)")
     assert _findings(dump, NX)["NXOS-1.1"]["compliant"] is False
+
+
+@pytest.mark.parametrize("section,value,rule", [
+    ("NXOS_TACACS", "(no output)", "NXOS-3.5"),
+    ("NXOS_PWDENC", "(no output)", "NXOS-6.4"),
+    ("NXOS_CLOCK", "(no output)", "NXOS-4.7"),
+    ("NXOS_MGMT", "(no output)", "NXOS-9.3"),
+    ("NXOS_PORT", "(no output)", "NXOS-7.3"),
+    ("NXOS_TRAP", "(no output)", "NXOS-5.4"),
+])
+def test_nxos_an_expanded_weak_setting_fails_its_check(section, value, rule):
+    findings = _findings(_nxos_good(**{section: value}), NX)
+    assert findings[rule]["compliant"] is False
 
 
 def test_nxos_a_rejected_command_is_not_scored():

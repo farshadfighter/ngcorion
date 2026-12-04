@@ -56,6 +56,14 @@ COMMANDS: Dict[str, str] = {
     "NXOS_BOOT": "show boot",
     "NXOS_SESSIONS": "show users",
     "NXOS_INTERFACES": 'show interface status | include "notconnect|disabled|shutdown"',
+    "NXOS_TACACS": 'show running-config | include "^tacacs-server|^radius-server|^aaa group"',
+    "NXOS_PRIV": 'show running-config | include "^privilege"',
+    "NXOS_PWDENC": 'show running-config | include "^service password-encryption"',
+    "NXOS_VLAN": 'show running-config | include "^vlan "',
+    "NXOS_PORT": 'show running-config | include "port-security|bpduguard|storm-control|switchport port-security"',
+    "NXOS_MGMT": 'show running-config | include "^vrf context management|^interface mgmt"',
+    "NXOS_TRAP": 'show running-config | include "^snmp-server host|^snmp-server enable traps"',
+    "NXOS_CLOCK": 'show running-config | include "^clock "',
 }
 
 # "username admin password 5 $5$... role network-admin" - the hash is never stored.
