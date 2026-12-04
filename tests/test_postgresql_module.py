@@ -28,7 +28,13 @@ def _settings(**overrides):
         "log_statement": "ddl", "listen_addresses": "127.0.0.1", "statement_timeout": "15min",
         "idle_in_transaction_session_timeout": "15min", "row_security": "on",
         "max_connections": "100", "log_error_verbosity": "default", "log_directory": "log",
-        "server_version": "16.2",
+        "server_version": "16.2", "logging_collector": "on", "log_file_mode": "0640",
+        "log_rotation_age": "1440", "log_rotation_size": "0", "log_truncate_on_rotation": "on",
+        "log_checkpoints": "on", "log_lock_waits": "on", "log_temp_files": "0",
+        "log_hostname": "off", "log_min_duration_statement": "1000", "log_timezone": "UTC",
+        "superuser_reserved_connections": "3", "temp_file_limit": "10737418240",
+        "track_activities": "on", "track_counts": "on", "shared_preload_libraries": "",
+        "archive_mode": "off", "wal_level": "minimal",
     }
     base.update(overrides)
     import json
@@ -85,6 +91,21 @@ def test_a_compliant_server_passes_every_automatic_check():
     ("statement_timeout", "0", "PG-6.6"),
 ])
 def test_a_weak_setting_fails_its_check(setting, value, rule):
+    findings = _findings(_good_dump(PG_SETTINGS=_settings(**{setting: value})))
+    assert findings[rule]["compliant"] is False
+
+
+@pytest.mark.parametrize("setting,value,rule", [
+    ("logging_collector", "off", "PG-7.7"),
+    ("log_file_mode", "0666", "PG-7.8"),
+    ("log_rotation_age", "0", "PG-7.9"),
+    ("log_checkpoints", "off", "PG-7.11"),
+    ("log_hostname", "on", "PG-7.14"),
+    ("superuser_reserved_connections", "0", "PG-6.9"),
+    ("temp_file_limit", "-1", "PG-6.10"),
+    ("track_counts", "off", "PG-6.12"),
+])
+def test_an_expanded_weak_setting_fails_its_check(setting, value, rule):
     findings = _findings(_good_dump(PG_SETTINGS=_settings(**{setting: value})))
     assert findings[rule]["compliant"] is False
 

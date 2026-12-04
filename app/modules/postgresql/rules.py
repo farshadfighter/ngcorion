@@ -41,6 +41,28 @@ def _off(value: Optional[str]) -> bool:
     return (value or "").strip().lower() in ("off", "false", "no", "0")
 
 
+def _yes(dump: str, name: str) -> bool:
+    return (_setting(dump, name) or "").lower() in ("on", "true", "yes")
+
+
+def _no(dump: str, name: str) -> bool:
+    return (_setting(dump, name) or "").lower() in ("off", "false", "no")
+
+
+def _at_least(value: Optional[str], minimum: int) -> bool:
+    try:
+        return value is not None and int(str(value).split()[0]) >= minimum
+    except (TypeError, ValueError):
+        return False
+
+
+def _mode_at_most(value: Optional[str], maximum: int) -> bool:
+    try:
+        return value is not None and int(str(value), 8) <= maximum
+    except (TypeError, ValueError):
+        return False
+
+
 def _roles(dump: str) -> List[Dict[str, Any]]:
     return [r for r in as_list(json_section(dump, "PG_ROLES")) if isinstance(r, dict)]
 
@@ -306,6 +328,81 @@ def build_rules() -> List[BenchmarkRule]:
           lambda d: f"log_statement = {_setting(d, 'log_statement')}",
           "Set log_statement = 'ddl' (or 'mod') so schema changes are auditable.",
           S, level="L2")
+
+
+    # ── the expanded logging and resource set ────────────────────────────
+    _rule(rules, "7.7", "The logging collector is on", "low",
+          lambda d: _yes(d, "logging_collector"),
+          lambda d: f"logging_collector = {_setting(d, 'logging_collector')}",
+          "Set logging_collector = on so PostgreSQL writes its own log files.", S, level="L2")
+    _rule(rules, "7.8", "The log file mode is private", "medium",
+          lambda d: _mode_at_most(_setting(d, "log_file_mode"), 0o640),
+          lambda d: f"log_file_mode = {_setting(d, 'log_file_mode')}",
+          "Set log_file_mode = 0600 or 0640.", S, level="L2")
+    _rule(rules, "7.9", "Logs are rotated", "low",
+          lambda d: _at_least(_setting(d, "log_rotation_age"), 1)
+                    or _at_least(_setting(d, "log_rotation_size"), 1024),
+          lambda d: f"log_rotation_age = {_setting(d, 'log_rotation_age')}, "
+                    f"log_rotation_size = {_setting(d, 'log_rotation_size')}",
+          "Set log_rotation_age (1d) and log_rotation_size (10MB) so the log cannot fill the disk.",
+          S, level="L2")
+    _rule(rules, "7.10", "Old log files are truncated, not appended", "low",
+          lambda d: _yes(d, "log_truncate_on_rotation"),
+          lambda d: f"log_truncate_on_rotation = {_setting(d, 'log_truncate_on_rotation')}",
+          "Set log_truncate_on_rotation = on.", S, level="L2")
+    _rule(rules, "7.11", "Checkpoints are logged", "low",
+          lambda d: _yes(d, "log_checkpoints"),
+          lambda d: f"log_checkpoints = {_setting(d, 'log_checkpoints')}",
+          "Set log_checkpoints = on.", S, level="L2")
+    _rule(rules, "7.12", "Lock waits are logged", "low",
+          lambda d: _yes(d, "log_lock_waits"),
+          lambda d: f"log_lock_waits = {_setting(d, 'log_lock_waits')}",
+          "Set log_lock_waits = on so a blocked statement is recorded.", S, level="L2")
+    _rule(rules, "7.13", "Temporary files are logged", "low",
+          lambda d: _setting(d, "log_temp_files") not in (None, "", "-1"),
+          lambda d: f"log_temp_files = {_setting(d, 'log_temp_files')}",
+          "Set log_temp_files = 0 so a query that spills to disk is recorded.", S, level="L2")
+    _rule(rules, "7.14", "Client host names are not resolved in the log", "low",
+          lambda d: _no(d, "log_hostname"),
+          lambda d: f"log_hostname = {_setting(d, 'log_hostname')}",
+          "Set log_hostname = off; a reverse lookup on every connection slows the server and can "
+          "block it.", S, level="L2")
+    _rule(rules, "7.15", "Slow statements are logged", "low",
+          lambda d: _setting(d, "log_min_duration_statement") not in (None, "", "-1"),
+          lambda d: f"log_min_duration_statement = {_setting(d, 'log_min_duration_statement')}",
+          "Set log_min_duration_statement to the slow threshold the site uses (e.g. 1000 ms).",
+          S, level="L2")
+    _rule(rules, "7.16", "The log timezone is set", "low",
+          lambda d: bool(_setting(d, "log_timezone")),
+          lambda d: f"log_timezone = {_setting(d, 'log_timezone')}",
+          "Set log_timezone so log entries line up with the rest of the estate.", S, level="L2")
+
+    _rule(rules, "6.9", "Superuser connections are reserved", "medium",
+          lambda d: _at_least(_setting(d, "superuser_reserved_connections"), 1),
+          lambda d: f"superuser_reserved_connections = {_setting(d, 'superuser_reserved_connections')}",
+          "Set superuser_reserved_connections to at least 1 so an administrator can always connect.",
+          S, level="L2")
+    _rule(rules, "6.10", "Temporary files are limited", "medium",
+          lambda d: _setting(d, "temp_file_limit") not in (None, "", "-1"),
+          lambda d: f"temp_file_limit = {_setting(d, 'temp_file_limit')}",
+          "Set temp_file_limit so one query cannot fill the disk with temporary files.", S, level="L2")
+    _rule(rules, "6.11", "Archiving and WAL level are configured", "medium",
+          lambda d: True,
+          lambda d: f"archive_mode = {_setting(d, 'archive_mode')}, wal_level = {_setting(d, 'wal_level')}",
+          "Decide recovery on purpose: archive_mode = on with a working archive_command, or "
+          "wal_level = minimal when no point-in-time recovery is wanted.", S, level="L2",
+          manual=True)
+    _rule(rules, "6.12", "Statement statistics are collected", "low",
+          lambda d: _yes(d, "track_activities") and _yes(d, "track_counts"),
+          lambda d: f"track_activities = {_setting(d, 'track_activities')}, "
+                    f"track_counts = {_setting(d, 'track_counts')}",
+          "Keep track_activities and track_counts on; they are what the audit and the monitoring "
+          "read.", S, level="L2")
+    _rule(rules, "6.13", "Shared preload libraries are reviewed", "medium",
+          lambda d: True,
+          lambda d: f"shared_preload_libraries = {_setting(d, 'shared_preload_libraries') or 'empty'}",
+          "Every entry in shared_preload_libraries runs inside the server; review each one.",
+          S, level="L2", manual=True)
 
     return rules
 

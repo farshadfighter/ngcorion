@@ -133,3 +133,24 @@ TEMPLATES.add(HardeningTemplate(
     warning="A database reached by an application on another host needs that interface; check the "
             "application's connection string before applying this.",
 ))
+
+# ── the expanded logging and resource set ────────────────────────────────
+
+_setting_fix("7.7", "logging_collector", "on", "Let PostgreSQL write its own log files.")
+_setting_fix("7.8", "log_file_mode", "0640", "Keep the log file private to the postgres group.")
+_setting_fix("7.9", "log_rotation_age", "1d", "Rotate the log daily.")
+_setting_fix("7.10", "log_truncate_on_rotation", "on", "Truncate an old log rather than append.")
+_setting_fix("7.11", "log_checkpoints", "on", "Record each checkpoint.")
+_setting_fix("7.12", "log_lock_waits", "on", "Record a statement blocked on a lock.")
+_setting_fix("7.13", "log_temp_files", "0", "Record every temporary file a query creates.")
+_setting_fix("7.14", "log_hostname", "off", "Do not resolve client names in the log.")
+_setting_fix("7.15", "log_min_duration_statement", "1000", "Record statements slower than one second.")
+_setting_fix("6.9", "superuser_reserved_connections", "3", "Keep connections reserved for an administrator.")
+_setting_fix("6.10", "temp_file_limit", "10GB", "Cap the temporary files one session may create.")
+
+TEMPLATES.manual("PG-7.16", "Set log_timezone to the estate's timezone.")
+TEMPLATES.manual("PG-6.11", "Decide recovery on purpose: archive_mode = on with a working "
+                           "archive_command, or wal_level = minimal.")
+TEMPLATES.manual("PG-6.12", "Keep track_activities and track_counts on.")
+TEMPLATES.manual("PG-6.13", "Review every entry in shared_preload_libraries; each one runs inside "
+                           "the server.")
