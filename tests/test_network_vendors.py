@@ -180,18 +180,26 @@ GOOD = {
     "mikrotik": dict(
         MIKROTIK_VERSION="uptime: 1d\nversion: 7.14.3\nboard-name: RB4011",
         MIKROTIK_SERVICES="Flags: X - disabled\n #   NAME     PORT\n 0 X telnet   23\n 1 X ftp      21\n"
-                          " 2 X www      80\n 3   ssh      22\n 4 X api      8728\n 5 X api-ssl  8729",
-        MIKROTIK_USERS=" #   NAME    GROUP\n 0   admin   full",
+                          " 2 X www      80\n 3   ssh      22    10.0.0.0/8\n 4 X api      8728\n 5 X api-ssl  8729\n"
+                          " 6 X winbox   8291\n login-attempts: 3",
+        MIKROTIK_USERS=" #   NAME    GROUP\n 0   jdoe    read",
         MIKROTIK_GROUPS=" #   NAME  POLICY",
-        MIKROTIK_SNMP="enabled: no",
+        MIKROTIK_SNMP="enabled: no\ntrap-target: 10.0.0.5\ntrap-version: 3",
         MIKROTIK_SNMP_COMMUNITIES="(no output)",
-        MIKROTIK_LOGGING="topics: info",
+        MIKROTIK_LOGGING="topics: info\ntopics: critical,error,warning",
         MIKROTIK_LOGGING_ACTIONS="name: remote\ntarget: remote\nremote-address: 10.0.0.5",
         MIKROTIK_NTP="enabled: yes\nservers: 10.0.0.5",
         MIKROTIK_NOTE="show-at-login: yes\nnote: Authorized access only",
         MIKROTIK_FIREWALL="chain=input action=drop",
         MIKROTIK_IFACES="0 X ether2",
         MIKROTIK_NEIGHBOR="discover-interface-list: LAN",
+        MIKROTIK_DISCOVERY="discover-interface-list: LAN",
+        MIKROTIK_BANDWIDTH="(no output)",
+        MIKROTIK_DHCP="(no output)",
+        MIKROTIK_IPV6="interface: ether1\nadvertise: no",
+        MIKROTIK_SCHEDULER=" #   NAME  START",
+        MIKROTIK_SCRIPTS="(no output)",
+        MIKROTIK_PACKAGES="system",
     ),
 }
 
@@ -242,6 +250,9 @@ WEAK = {
             ({"H3C_HTTP": "ip http enable"}, "H3C-2.4"),
             ({"H3C_SNMP": "snmp-agent community read cipher ***"}, "H3C-5.1")],
     "mikrotik": [({"MIKROTIK_SERVICES": " #   NAME  PORT\n 0   telnet 23\n 3   ssh 22"}, "MIKROTIK-2.1"),
+                 ({"MIKROTIK_USERS": " #   NAME  GROUP\n 0   admin  full"}, "MIKROTIK-3.3"),
+                 ({"MIKROTIK_DISCOVERY": "discover-interface-list: all"}, "MIKROTIK-7.3"),
+                 ({"MIKROTIK_SCHEDULER": " #   NAME\n 0   backup"}, "MIKROTIK-8.2"),
                  ({"MIKROTIK_SNMP": "enabled: yes", "MIKROTIK_SNMP_COMMUNITIES": " 0   public"}, "MIKROTIK-5.1"),
                  ({"MIKROTIK_FIREWALL": "chain=input action=accept"}, "MIKROTIK-8.1")],
 }

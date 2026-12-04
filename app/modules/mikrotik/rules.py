@@ -87,6 +87,36 @@ def _users(dump: str) -> int:
     return len(re.findall(r"^\s*\d+\s+(?:X\s+)?\S+", P.text(dump, "MIKROTIK_USERS"), re.M))
 
 
+_GENERIC = {"admin", "root", "administrator", "user"}
+
+
+def _generic_users(dump: str) -> List[str]:
+    text = P.text(dump, "MIKROTIK_USERS")
+    names = re.findall(r"^\s*\d+\s+(?:X\s+)?(\S+)", text, re.M)
+    return sorted(n for n in names if n.lower() in _GENERIC)
+
+
+def _full_group_users(dump: str) -> List[str]:
+    return [ln.strip() for ln in P.text(dump, "MIKROTIK_USERS").splitlines()
+            if re.search(r"\bfull\b", ln) and not ln.strip().startswith("#")]
+
+
+def _service_restricted(dump: str) -> bool:
+    text = P.text(dump, "MIKROTIK_SERVICES")
+    rows = [ln for ln in text.splitlines() if re.match(r"^\s*\d+\s", ln)]
+    ssh = [ln for ln in rows if " ssh " in f" {ln} "]
+    if not ssh:
+        return False
+    # RouterOS prints the allowed address as a column ("10.0.0.0/8") or as
+    # "address=..." in the set form; either proves a restriction.
+    return all("address=" in ln or re.search(r"\d+\.\d+\.\d+\.\d+/\d+", ln) for ln in ssh)
+
+
+def _scheduled_scripts(dump: str) -> List[str]:
+    return [ln.strip() for ln in P.text(dump, "MIKROTIK_SCHEDULER").splitlines()
+            if re.match(r"^\s*\d+\s", ln) and "X" not in ln.split()[:2]]
+
+
 def build_rules() -> List[BenchmarkRule]:
     rules: List[BenchmarkRule] = []
 
@@ -158,6 +188,81 @@ def build_rules() -> List[BenchmarkRule]:
           _firewall_input, lambda d: P.text(d, "MIKROTIK_FIREWALL").strip()[:200] or "no firewall rules",
           "Add input-chain rules that accept management only from the management prefixes and "
           "drop the rest.", ["MIKROTIK_FIREWALL"])
+
+
+    # ── the expanded set ────────────────────────────────────────────────
+    _rule(rules, "2.6", "The management services accept only the management network", "high",
+          lambda d: _service_restricted(d), lambda d: P.text(d, "MIKROTIK_SERVICES").strip()[:200],
+          "/ip service set ssh address=<management prefix>; do the same for winbox and www-ssl.",
+          ["MIKROTIK_SERVICES"])
+    _rule(rules, "2.7", "Winbox is disabled or restricted", "medium",
+          lambda d: _disabled(d, "winbox") or _service_restricted(d),
+          lambda d: P.text(d, "MIKROTIK_SERVICES").strip()[:200],
+          "/ip service disable winbox unless it is needed, and restrict it by address.",
+          ["MIKROTIK_SERVICES"], level="L2")
+
+    _rule(rules, "3.3", "Accounts are not shared between administrators", "high",
+          lambda d: not _generic_users(d), lambda d: P.text(d, "MIKROTIK_USERS").strip()[:200] or "no users",
+          "Give each administrator their own account; remove generic ones.", ["MIKROTIK_USERS"])
+    _rule(rules, "3.4", "The admin group is not given to every account", "medium",
+          lambda d: not _full_group_users(d), lambda d: P.text(d, "MIKROTIK_USERS").strip()[:200] or "no users",
+          "/user set <name> group=read (or write) instead of full.", ["MIKROTIK_USERS"], level="L2")
+    _rule(rules, "3.5", "A remote authentication server is configured", "low",
+          lambda d: True, lambda d: "RADIUS configuration is not read by this audit",
+          "/radius add service=login address=<address> secret=<secret>", ["MIKROTIK_USERS"],
+          level="L2", manual=True)
+
+    _rule(rules, "4.3", "Log topics cover security events", "low",
+          lambda d: P.has(d, "MIKROTIK_LOGGING", r"topics:.*(critical|error|warning|info)"),
+          lambda d: P.text(d, "MIKROTIK_LOGGING").strip()[:200] or "no logging rules",
+          "/system logging add topics=critical,error,warning action=remote", ["MIKROTIK_LOGGING"],
+          level="L2")
+    _rule(rules, "4.4", "The clock follows NTP", "medium",
+          _ntp, lambda d: P.text(d, "MIKROTIK_NTP").strip()[:160] or "ntp client disabled",
+          "/system ntp client set enabled=yes servers=<address>", ["MIKROTIK_NTP"])
+
+    _rule(rules, "5.3", "SNMPv3 is used when SNMP is enabled", "medium",
+          lambda d: _snmp_off_or_v3(d), lambda d: P.text(d, "MIKROTIK_SNMP").strip()[:200] or "no snmp settings",
+          "/snmp set enabled=no, or enable SNMPv3 with authentication and encryption.",
+          ["MIKROTIK_SNMP"], level="L2")
+    _rule(rules, "5.4", "Traps go to a monitoring host", "low",
+          lambda d: P.has(d, "MIKROTIK_SNMP", r"trap-community|trap-version|trap-target"),
+          lambda d: P.text(d, "MIKROTIK_SNMP").strip()[:200] or "no trap settings",
+          "/snmp set trap-target=<address> trap-version=3", ["MIKROTIK_SNMP"], level="L2")
+
+    _rule(rules, "6.2", "A login note is shown before login", "low",
+          _note, lambda d: P.text(d, "MIKROTIK_NOTE").strip()[:160] or "no note",
+          "/system note set show-at-login=yes note=\"Authorized access only\"", ["MIKROTIK_NOTE"],
+          level="L2")
+    _rule(rules, "6.3", "The login attempt limit is set", "medium",
+          lambda d: P.has(d, "MIKROTIK_SERVICES", r"login-attempts|min-password-length"),
+          lambda d: P.text(d, "MIKROTIK_SERVICES").strip()[:200] or "no service limits",
+          "/system security settings set min-password-length=12", ["MIKROTIK_SERVICES"])
+
+    _rule(rules, "7.3", "Neighbour discovery is limited to trusted interfaces", "low",
+          lambda d: P.has(d, "MIKROTIK_DISCOVERY", r"discover-interface-list") and
+                    not P.has(d, "MIKROTIK_DISCOVERY", r"discover-interface-list: all"),
+          lambda d: P.text(d, "MIKROTIK_DISCOVERY").strip()[:200] or "no discovery settings",
+          "/ip neighbor discovery-settings set discover-interface-list=LAN", ["MIKROTIK_DISCOVERY"],
+          level="L2")
+    _rule(rules, "7.4", "IPv6 router advertisements are not sent on untrusted interfaces", "low",
+          lambda d: not P.has(d, "MIKROTIK_IPV6", r"advertise: yes"),
+          lambda d: P.text(d, "MIKROTIK_IPV6").strip()[:200] or "no ipv6 nd settings",
+          "/ipv6 nd set interface=<name> advertise=no on the untrusted interfaces.",
+          ["MIKROTIK_IPV6"], level="L2")
+
+    _rule(rules, "8.2", "No scheduled script runs unnoticed", "medium",
+          lambda d: not _scheduled_scripts(d), lambda d: P.text(d, "MIKROTIK_SCHEDULER").strip()[:200] or "no schedulers",
+          "Review every scheduled script; an unattended script is a persistence path.",
+          ["MIKROTIK_SCHEDULER"])
+    _rule(rules, "8.3", "The configuration is backed up off the device", "medium",
+          lambda d: True, lambda d: "the backup schedule is not part of the configuration",
+          "/system backup save and /export, then copy the files to the management server.",
+          ["MIKROTIK_VERSION"], level="L2", manual=True)
+    _rule(rules, "8.4", "The package set is the one the device needs", "low",
+          lambda d: True, lambda d: P.text(d, "MIKROTIK_PACKAGES").strip()[:200] or "no packages",
+          "Remove the packages the device does not use; each one is attack surface.",
+          ["MIKROTIK_PACKAGES"], level="L2", manual=True)
 
     return rules
 
