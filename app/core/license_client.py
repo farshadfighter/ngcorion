@@ -53,10 +53,15 @@ logger = logging.getLogger(__name__)
 # them. Only the fixed license server (LICENSE_SERVER_URL) is exempt; nothing makes it
 # configurable. urllib3 warns about every such request; only those warnings are silenced.
 LICENSE_SERVER_TLS_UNVERIFIED = True
-warnings.filterwarnings(
-    "ignore", category=InsecureRequestWarning,
-    message=rf"Unverified HTTPS request is being made to host '{urlparse(LICENSE_SERVER_URL).hostname}'",
-)
+def _silence_insecure_warning() -> None:
+    """Silence urllib3's warning for the one server whose chain cannot be fixed."""
+    warnings.filterwarnings(
+        "ignore", category=InsecureRequestWarning,
+        message=rf"Unverified HTTPS request is being made to host '{urlparse(LICENSE_SERVER_URL).hostname}'",
+    )
+
+
+_silence_insecure_warning()
 
 # HTTP status codes that mean "the license server failed", never "this license
 # is not valid". The server returns licensing verdicts as HTTP 200 with
