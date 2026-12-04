@@ -17,9 +17,9 @@ from typing import Any, Callable, Dict, List, Optional
 
 from app.modules.benchmark.rules import BenchmarkRule, as_list, json_section, section
 
-BENCHMARK = "CIS PostgreSQL Benchmark"
-JSON_SECTIONS = frozenset({"PG_SETTINGS", "PG_ROLES", "PG_SUPERUSERS", "PG_PUBLIC", "PG_DATABASES",
-                           "PG_EXTENSIONS"})
+BENCHMARK = "CIS PostgreSQL 18 Benchmark v1.0.1"
+JSON_SECTIONS = frozenset({"PG_SETTINGS", "PG_ROLES", "PG_SUPERUSERS", "PG_PUBLIC", "PG_PUBLIC_FUNCTIONS",
+                           "PG_DATABASES", "PG_EXTENSIONS"})
 
 
 # ── helpers ───────────────────────────────────────────────────────────────
@@ -102,6 +102,78 @@ def _mode_ok(mode: Optional[str], max_mode: int) -> bool:
         return False
 
 
+def _section_version(dump: str) -> str:
+    return section(dump, "PG_VERSION").strip().splitlines()[0][:120] if section(dump, "PG_VERSION").strip() else ""
+
+
+def _data_dir(dump: str) -> str:
+    return (_setting(dump, "data_directory") or "").strip()
+
+
+def _systemd_enabled(dump: str) -> bool:
+    rows = [ln.split("|") for ln in _rows(dump, "PG_SYSTEMD") if "|" in ln]
+    postgres = [r for r in rows if r[0].startswith("postgresql")]
+    return bool(postgres) and all(len(r) > 1 and r[1].strip() == "enabled" for r in postgres)
+
+
+def _systemd_text(dump: str) -> str:
+    return "; ".join(_rows(dump, "PG_SYSTEMD"))[:300] or "no postgresql systemd units"
+
+
+def _extension_dir_ok(dump: str) -> bool:
+    """The extension directory is owned by root and not writable by group/other."""
+    for path, info in _files(dump).items():
+        if path.rstrip("/").endswith("/extension"):
+            return info.get("owner") == "root" and _mode_at_most(info.get("mode"), 0o755)
+    return False
+
+
+def _extension_dir_text(dump: str) -> str:
+    for path, info in _files(dump).items():
+        if path.rstrip("/").endswith("/extension"):
+            return f"{path}: {info.get('owner')}:{info.get('group')} {info.get('mode')}"
+    return "the extension directory was not read"
+
+
+def _proc_owner(dump: str) -> str:
+    for line in _procs(dump):
+        return line.split("|", 1)[0]
+    return "postmaster not found"
+
+
+def _roles_text(dump: str) -> str:
+    return "; ".join(f"{r.get('name')}(login={r.get('login')}, super={r.get('super')})"
+                     for r in _roles(dump))[:300] or "no sign-in roles"
+
+
+def _superusers_text(dump: str) -> str:
+    names = [n for n in as_list(json_section(dump, "PG_SUPERUSERS")) if n]
+    return ", ".join(str(n) for n in names) or "none"
+
+
+def _hba_text(dump: str) -> str:
+    return " | ".join(" ".join(row) for row in _hba(dump))[:300] or "pg_hba.conf not read"
+
+
+def _prefix_ok(prefix: Optional[str]) -> bool:
+    p = prefix or ""
+    return all(token in p for token in ("%m", "%u", "%d"))
+
+
+def _strong_ciphers(value: Optional[str]) -> bool:
+    """No NULL, RC4, 3DES, DES or EXPORT suite may be *enabled*.
+
+    A list such as 'HIGH:!aNULL:!eNULL' excludes those suites with '!'; only the
+    positive entries select a suite, so the '!' entries are not counted.
+    """
+    text = (value or "").upper()
+    if not text:
+        return False
+    enabled = [token.lstrip("!") for token in text.split(":") if token and not token.startswith("!")]
+    return not any(bad in token for token in enabled
+                   for bad in ("NULL", "RC4", "3DES", "DES-CBC", "EXPORT", "MD5"))
+
+
 def _rule(rules: List[BenchmarkRule], sec: str, title: str, severity: str, check: Callable[[str], bool],
           evidence: Callable[[str], str], remediation: str, sections: List[str], level: str = "L1",
           manual: bool = False) -> None:
@@ -113,301 +185,300 @@ def _rule(rules: List[BenchmarkRule], sec: str, title: str, severity: str, check
 
 # ── rules ─────────────────────────────────────────────────────────────────
 
+def _rows(dump: str, name: str) -> List[str]:
+    return [ln.strip() for ln in section(dump, name).splitlines() if ln.strip() and ln.strip() != "END"]
+
+
+def _hba_methods(dump: str) -> List[str]:
+    """The authentication method of every pg_hba.conf row that has one."""
+    methods = []
+    for row in _hba(dump):
+        if row[0].lower() in ("local", "host", "hostssl", "hostnossl", "hostgssenc", "hostnogssenc"):
+            if len(row) >= 5:
+                methods.append(row[-1].lower())
+    return methods
+
+
+def _extensions(dump: str) -> List[Dict[str, Any]]:
+    return [e for e in as_list(json_section(dump, "PG_EXTENSIONS")) if isinstance(e, dict)]
+
+
+def _has_extension(dump: str, name: str) -> bool:
+    return any(str(e.get("name") or "") == name for e in _extensions(dump))
+
+
+def _public_execute(dump: str) -> bool:
+    """PUBLIC must not be able to execute the application's functions."""
+    return bool([f for f in as_list(json_section(dump, "PG_PUBLIC_FUNCTIONS")) if isinstance(f, dict)])
+
+
+def _build(dump_unused=None):
+    pass
+
+
 def build_rules() -> List[BenchmarkRule]:
+    """The 72 controls of the CIS PostgreSQL 18 Benchmark v1.0.1, numbered as that
+    document numbers them."""
     rules: List[BenchmarkRule] = []
     S = ["PG_SETTINGS"]
 
-    # 1 Installation and patches ─────────────────────────────────────────────
-    _rule(rules, "1.1", "PostgreSQL is a supported release (15 or newer)", "medium",
-          lambda d: _supported_version(d),
-          lambda d: f"server_version = {_setting(d, 'server_version') or section(d, 'PG_VERSION')[:80]}",
-          "Upgrade to a supported PostgreSQL major version; older majors no longer receive security fixes.",
-          ["PG_VERSION"], level="L1")
+    def auto(sec, title, severity, check, evidence, remediation, sections, level="L1"):
+        _rule(rules, sec, title, severity, check, evidence, remediation, sections, level=level)
 
-    _rule(rules, "1.2", "The server is the vendor's packaged build, not a source build in /usr/local", "low",
-          lambda d: "/usr/local" not in " ".join(_procs(d)),
-          lambda d: "postmaster: " + ("; ".join(_procs(d)) or "not found")[:200],
-          "Use the distribution's packaged PostgreSQL (or a supported vendor package) so updates and "
-          "security patches arrive with the operating system.",
-          ["PG_PROC"], manual=True)
+    def man(sec, title, severity, guidance, evidence=None, sections=(), level="L1"):
+        _rule(rules, sec, title, severity, lambda d: False,
+              evidence or (lambda d: "Review on the server."), guidance, list(sections),
+              level=level, manual=True)
 
-    # 2 Directory and file permissions ───────────────────────────────────────
-    _rule(rules, "2.1", "The data directory is not readable by group or others", "high",
-          lambda d: _data_dir_mode_ok(d),
-          lambda d: _data_dir_evidence(d),
-          "chmod 0700 the data directory (the postgres account owns it and needs no group access).",
-          ["PG_FILES"])
+    def set_ev(name):
+        return lambda d: f"{name} = {_setting(d, name)}"
 
-    _rule(rules, "2.2", "postgresql.conf is not writable by group or others", "high",
-          lambda d: _config_mode_ok(d, "postgresql.conf"),
-          lambda d: _config_evidence(d, "postgresql.conf"),
-          "chmod 0600 postgresql.conf; only the service account needs to read it.",
-          ["PG_FILES"])
+    # 1 Installation and patching ─────────────────────────────────────────
+    man("1.1", "Ensure packages are obtained from authorized repositories", "high",
+        "Install PostgreSQL only from the distribution's signed repositories.",
+        lambda d: _section_version(d), ["PG_VERSION"])
+    man("1.2", "Install only required packages", "medium",
+        "Remove the packages (and contrib modules) the server does not use.")
+    auto("1.3", "Ensure systemd Service Files Are Enabled", "medium",
+         lambda d: _systemd_enabled(d), lambda d: _systemd_text(d), 
+         "systemctl enable postgresql", ["PG_SYSTEMD"])
+    auto("1.4", "Ensure Data Cluster Initialized Successfully", "high",
+         lambda d: bool(_files(d)) and any(p.endswith("PG_VERSION") or p.rstrip("/") == _data_dir(d)
+                                          for p in _files(d)),
+         lambda d: f"data directory = {_data_dir(d) or 'unknown'}", 
+         "Initialize the cluster with initdb (or the distribution's cluster tool) and start it.",
+         ["PG_FILES"])
+    man("1.5", "Ensure the Latest Security Patches are Applied", "high",
+        "Keep the server at the current minor release; minor releases carry the security fixes.",
+        lambda d: _section_version(d), ["PG_VERSION"])
+    auto("1.6", "Verify That 'PGPASSWORD' is Not Set in Users' Profiles", "high",
+         lambda d: not _rows(d, "PG_ENV"), lambda d: "profile files setting PGPASSWORD: "
+         + (", ".join(_rows(d, "PG_ENV")) or "none"), 
+         "Remove PGPASSWORD from the shell profiles; use a .pgpass file with mode 600.", ["PG_ENV"])
+    auto("1.7", "Verify That the 'PGPASSWORD' Environment Variable is Not in Use", "high",
+         lambda d: "PGPASSWORD" not in section(d, "PG_PROC"),
+         lambda d: "postgres process command lines mention PGPASSWORD"
+         if "PGPASSWORD" in section(d, "PG_PROC") else "no postmaster command line carries PGPASSWORD",
+         "Do not start the server or its jobs with PGPASSWORD in the environment.", ["PG_PROC"])
 
-    _rule(rules, "2.3", "pg_hba.conf is not readable by others", "high",
-          lambda d: _config_mode_ok(d, "pg_hba.conf"),
-          lambda d: _config_evidence(d, "pg_hba.conf"),
-          "chmod 0600 pg_hba.conf.",
-          ["PG_FILES"])
+    # 2 Directory and file permissions ────────────────────────────────────
+    man("2.1", "Ensure the file permissions mask is correct", "medium",
+        "Set the service's UMask to 0077 so new files are private.",
+        lambda d: "data directory mode = " + (_files(d).get(_data_dir(d), {}).get("mode") or "unknown"),
+        ["PG_FILES"])
+    auto("2.2", "Ensure extension directory has appropriate ownership and permissions", "medium",
+         lambda d: _extension_dir_ok(d), lambda d: _extension_dir_text(d), 
+         "chown -R root:root <sharedir>/extension and chmod 755 the directory.", ["PG_FILES"])
+    auto("2.3", "Disable PostgreSQL Command History", "medium",
+         lambda d: not _rows(d, "PG_HISTORY"), lambda d: "history files: "
+         + (", ".join(_rows(d, "PG_HISTORY")) or "none"), 
+         "Remove the psql history files and set HISTFILE=/dev/null for the postgres account.",
+         ["PG_HISTORY"])
+    man("2.4", "Ensure Passwords are Not Stored in the service file", "high",
+        "Keep PGPASSWORD and connection strings out of the systemd unit and EnvironmentFile.",
+        lambda d: _systemd_text(d), ["PG_SYSTEMD"])
 
-    _rule(rules, "2.4", "The postmaster does not run as root", "high",
-          lambda d: _postmaster_not_root(d),
-          lambda d: "postmaster owner: " + (_procs(d)[0].split("|")[0] if _procs(d) else "not found"),
-          "Run PostgreSQL as an unprivileged service account (postgres); root can own every database file.",
-          ["PG_PROC"])
+    # 3 Logging ───────────────────────────────────────────────────────────
+    auto("3.1.2", "Ensure the log destinations are set correctly", "medium",
+         lambda d: "stderr" in (_setting(d, "log_destination") or "").lower()
+         or "csvlog" in (_setting(d, "log_destination") or "").lower(),
+         set_ev("log_destination"),
+         "Set log_destination to 'stderr' (or 'csvlog') in postgresql.conf.", S)
+    auto("3.1.3", "Ensure the logging collector is enabled", "medium",
+         lambda d: _yes(d, "logging_collector"), set_ev("logging_collector"),
+         "Set logging_collector = on and restart the server.", S)
+    auto("3.1.4", "Ensure the log file destination directory is set correctly", "medium",
+         lambda d: bool((_setting(d, "log_directory") or "").strip()), set_ev("log_directory"),
+         "Set log_directory to a directory outside the data cluster (or to 'log').", S)
+    auto("3.1.5", "Ensure the filename pattern for log files is set correctly", "medium",
+         lambda d: bool((_setting(d, "log_filename") or "").strip()), set_ev("log_filename"),
+         "Set log_filename to a pattern that includes the date (e.g. postgresql-%Y-%m-%d.log).", S)
+    auto("3.1.6", "Ensure the log file permissions are set correctly", "medium",
+         lambda d: _mode_at_most(_setting(d, "log_file_mode"), 0o600), set_ev("log_file_mode"),
+         "Set log_file_mode = 0600.", S)
+    auto("3.1.7", "Ensure 'log_truncate_on_rotation' is enabled", "medium",
+         lambda d: _yes(d, "log_truncate_on_rotation"), set_ev("log_truncate_on_rotation"),
+         "Set log_truncate_on_rotation = on.", S)
+    auto("3.1.8", "Ensure the maximum log file lifetime is set correctly", "medium",
+         lambda d: (_setting(d, "log_rotation_age") or "").strip() not in ("", "0"),
+         set_ev("log_rotation_age"), "Set log_rotation_age to 1d (or less).", S)
+    auto("3.1.9", "Ensure the maximum log file size is set correctly", "medium",
+         lambda d: (_setting(d, "log_rotation_size") or "").strip() not in ("", "0"),
+         set_ev("log_rotation_size"), "Set log_rotation_size to 10MB (or less).", S)
+    man("3.1.10", "Ensure the correct syslog facility is selected", "low",
+        "Set syslog_facility to a facility the central log collector watches (e.g. LOCAL0).",
+        set_ev("syslog_facility"), S)
+    auto("3.1.11", "Ensure syslog messages are not suppressed", "medium",
+         lambda d: (_setting(d, "log_min_messages") or "").lower() not in ("panic",),
+         set_ev("log_min_messages"), "Set log_min_messages to warning (or lower).", S)
+    auto("3.1.12", "Ensure syslog messages are not lost due to size", "medium",
+         lambda d: _yes(d, "syslog_sequence_numbers") or _no(d, "syslog_split_messages"),
+         lambda d: f"syslog_sequence_numbers = {_setting(d, 'syslog_sequence_numbers')}, "
+                   f"syslog_split_messages = {_setting(d, 'syslog_split_messages')}",
+         "Set syslog_sequence_numbers = on and syslog_split_messages = off.", S)
+    auto("3.1.13", "Ensure the program name for PostgreSQL syslog messages is correct", "low",
+         lambda d: (_setting(d, "syslog_ident") or "").strip() == "postgres", set_ev("syslog_ident"),
+         "Set syslog_ident = 'postgres'.", S)
+    auto("3.1.14", "Ensure the correct messages are written to the server log", "medium",
+         lambda d: (_setting(d, "log_min_messages") or "").lower() in ("debug1", "debug2", "info",
+                                                                      "notice", "warning", "error"),
+         set_ev("log_min_messages"), "Set log_min_messages so errors and warnings are recorded.", S)
+    auto("3.1.15", "Ensure the correct SQL statements generating errors are recorded", "medium",
+         lambda d: (_setting(d, "log_min_error_statement") or "").lower() in ("debug1", "debug2",
+                                                                              "debug3", "debug4", "debug5",
+                                                                              "info", "notice", "warning",
+                                                                              "error"),
+         set_ev("log_min_error_statement"), "Set log_min_error_statement = error.", S)
+    for sec, name in (("3.1.16", "debug_print_parse"), ("3.1.17", "debug_print_rewritten"),
+                      ("3.1.18", "debug_print_plan")):
+        auto(sec, f"Ensure '{name}' is disabled", "low", (lambda n: lambda d: _no(d, n))(name),
+             set_ev(name), f"Set {name} = off.", S)
+    auto("3.1.19", "Ensure 'debug_pretty_print' is enabled", "low",
+         lambda d: _yes(d, "debug_pretty_print"), set_ev("debug_pretty_print"),
+         "Set debug_pretty_print = on.", S)
+    auto("3.1.20", "Ensure 'log_connections' is enabled", "medium",
+         lambda d: _yes(d, "log_connections"), set_ev("log_connections"),
+         "Set log_connections = on.", S)
+    auto("3.1.21", "Ensure 'log_disconnections' is enabled", "medium",
+         lambda d: _yes(d, "log_disconnections"), set_ev("log_disconnections"),
+         "Set log_disconnections = on.", S)
+    auto("3.1.22", "Ensure 'log_error_verbosity' is set correctly", "low",
+         lambda d: (_setting(d, "log_error_verbosity") or "").lower() in ("default", "verbose"),
+         set_ev("log_error_verbosity"), "Set log_error_verbosity = default (or verbose).", S)
+    auto("3.1.23", "Ensure 'log_hostname' is set correctly", "low",
+         lambda d: _no(d, "log_hostname"), set_ev("log_hostname"),
+         "Set log_hostname = off so logging does not wait on reverse DNS.", S)
+    auto("3.1.24", "Ensure 'log_line_prefix' is set correctly", "medium",
+         lambda d: _prefix_ok(_setting(d, "log_line_prefix")), set_ev("log_line_prefix"),
+         "Set log_line_prefix to include %m, %u, %d, %p and the client address.", S)
+    auto("3.1.25", "Ensure 'log_statement' is set correctly", "medium",
+         lambda d: (_setting(d, "log_statement") or "").lower() in ("ddl", "mod", "all"),
+         set_ev("log_statement"), "Set log_statement = ddl (or mod/all).", S)
+    auto("3.1.26", "Ensure 'log_timezone' is set correctly", "low",
+         lambda d: (_setting(d, "log_timezone") or "").lower() not in ("", "unknown"),
+         set_ev("log_timezone"), "Set log_timezone to the organisation's time zone.", S)
+    auto("3.2", "Ensure the PostgreSQL Audit Extension (pgAudit) is enabled", "medium",
+         lambda d: _has_extension(d, "pgaudit"), lambda d: "extensions: " + ", ".join(
+             str(e.get("name")) for e in _extensions(d)) or "none",
+         "CREATE EXTENSION pgaudit; and add pgaudit to shared_preload_libraries.",
+         ["PG_EXTENSIONS"])
 
-    # 3 General ──────────────────────────────────────────────────────────────
-    _rule(rules, "3.1", "Trusted extensions are not installed in the public schema", "medium",
-          lambda d: _no_ext_in_public(d),
-          lambda d: "extensions in public: " + (_ext_public(d) or "none"),
-          "Move extensions out of public (ALTER EXTENSION ... SET SCHEMA ...) and revoke CREATE on public.",
-          ["PG_EXTENSIONS"])
+    # 4 User access and authorization ─────────────────────────────────────
+    man("4.1", "Ensure Interactive Login is Disabled", "medium",
+        "Give the postgres account a nologin shell and reach the database through psql as a named role.",
+        lambda d: _proc_owner(d), ["PG_PROC"])
+    man("4.2", "Ensure sudo is configured correctly", "medium",
+        "Restrict sudo to the commands the DBAs need; no NOPASSWD for a full shell.")
+    man("4.3", "Ensure excessive administrative privileges are revoked", "high",
+        "Revoke SUPERUSER and CREATEROLE from accounts that do not administer the cluster.",
+        lambda d: f"superusers: {_superusers_text(d)}", ["PG_SUPERUSERS"])
+    man("4.4", "Lock Out Accounts if Not Currently in Use", "medium",
+        "ALTER ROLE <name> NOLOGIN for accounts that are not in use.",
+        lambda d: _roles_text(d), ["PG_ROLES"])
+    auto("4.5", "Ensure excessive function privileges are revoked", "high",
+         lambda d: not _public_execute(d), lambda d: "functions PUBLIC can execute: " + (
+             ", ".join(f"{f.get('schema')}.{f.get('function')}" for f in
+                       as_list(json_section(d, "PG_PUBLIC_FUNCTIONS")) if isinstance(f, dict))[:300]
+             or "none"),
+         "REVOKE EXECUTE ON FUNCTION ... FROM PUBLIC and grant it to the roles that need it.",
+         ["PG_PUBLIC_FUNCTIONS"])
+    man("4.6", "Ensure excessive DML privileges are revoked", "high",
+        "Grant only the DML privileges each role needs on each table.",
+        lambda d: _roles_text(d), ["PG_ROLES"])
+    man("4.7", "Ensure Row Level Security (RLS) is configured correctly", "medium",
+        "Enable RLS on the tables that hold per-tenant data and add the policies.")
+    auto("4.8", "Ensure the set_user extension is installed", "low",
+         lambda d: _has_extension(d, "set_user"),
+         lambda d: "extensions: " + (", ".join(str(e.get("name")) for e in _extensions(d)) or "none"),
+         "CREATE EXTENSION set_user; and add set_user to shared_preload_libraries.",
+         ["PG_EXTENSIONS"])
+    man("4.9", "Make use of predefined roles", "low",
+        "Use the built-in roles (pg_read_all_data, pg_monitor, ...) instead of ad-hoc grants.")
+    man("4.10", "Ensure all accounts that can log in have passwords", "high",
+        "Set a password (or use certificate authentication) for every role that can log in.",
+        lambda d: _roles_text(d), ["PG_ROLES"])
 
-    # 4 User access and authorization ────────────────────────────────────────
-    _rule(rules, "4.1", "No more than one role has SUPERUSER beyond the service account", "high",
-          lambda d: len([r for r in as_list(json_section(d, "PG_SUPERUSERS")) if r]) <= 1,
-          lambda d: "superusers: " + ", ".join(str(r) for r in as_list(json_section(d, "PG_SUPERUSERS"))),
-          "Grant only the privileges a role needs; keep SUPERUSER for the service account alone.",
-          ["PG_SUPERUSERS"])
+    # 5 Authentication ────────────────────────────────────────────────────
+    man("5.1", "Do Not Specify Passwords in the Command Line", "high",
+        "Use .pgpass or PGPASSWORD from a protected file, never a password on the command line.")
+    man("5.2", "Ensure PostgreSQL is Bound to an IP Address", "medium",
+        "Set listen_addresses to the addresses the clients use, not '*'.",
+        set_ev("listen_addresses"), S)
+    man("5.3", "Ensure login via 'local' UNIX Domain Socket is configured correctly", "high",
+        "Use peer or scram-sha-256 for local socket connections in pg_hba.conf.",
+        lambda d: _hba_text(d), ["PG_HBA"])
+    man("5.4", "Ensure login via 'host' TCP/IP Socket is configured correctly", "high",
+        "Use scram-sha-256 (or cert) for host connections and restrict them by address.",
+        lambda d: _hba_text(d), ["PG_HBA"])
+    auto("5.5", "Ensure per-account connection limits are used", "low",
+         lambda d: all(int(r.get("conn_limit") if r.get("conn_limit") is not None else -1) != -1
+                       for r in _roles(d) if not r.get("super")),
+         lambda d: "; ".join(f"{r.get('name')}: {r.get('conn_limit')}" for r in _roles(d))[:300],
+         "ALTER ROLE <name> CONNECTION LIMIT <n> for the application roles.", ["PG_ROLES"])
+    man("5.6", "Ensure Password Complexity is configured", "medium",
+        "Check the passwords with a passwordcheck hook or at the application layer.")
 
-    _rule(rules, "4.2", "No sign-in role can bypass row-level security", "high",
-          lambda d: not [r for r in _roles(d) if r.get("bypass_rls")],
-          lambda d: "roles with BYPASSRLS: " + (", ".join(r["name"] for r in _roles(d) if r.get("bypass_rls")) or "none"),
-          "ALTER ROLE <name> NOBYPASSRLS for every role that does not need it.",
-          ["PG_ROLES"])
+    # 6 Runtime parameters and TLS ────────────────────────────────────────
+    man("6.1", "Understanding attack vectors and runtime parameters", "low",
+        "Review the runtime parameters the applications can set.")
+    auto("6.2", "Ensure 'backend' runtime parameters are configured correctly", "medium",
+         lambda d: _yes(d, "row_security"), set_ev("row_security"),
+         "Set row_security = on so a policy is never silently bypassed.", S)
+    man("6.3", "Ensure 'Postmaster' Runtime Parameters are Configured", "medium",
+        "Review the postmaster-level parameters against the benchmark's table.",
+        lambda d: _section_version(d), ["PG_VERSION"])
+    man("6.4", "Ensure 'SIGHUP' Runtime Parameters are Configured", "medium",
+        "Review the SIGHUP-level parameters against the benchmark's table.")
+    man("6.5", "Ensure 'Superuser' Runtime Parameters are Configured", "medium",
+        "Review the superuser-level parameters against the benchmark's table.")
+    man("6.6", "Ensure 'User' Runtime Parameters are Configured", "medium",
+        "Review the user-level parameters against the benchmark's table.")
+    auto("6.7", "Ensure FIPS 140-2 OpenSSL Cryptography Is Used", "medium",
+         lambda d: _yes(d, "ssl") and _strong_ciphers(_setting(d, "ssl_ciphers")),
+         lambda d: f"ssl = {_setting(d, 'ssl')}, ssl_ciphers = {_setting(d, 'ssl_ciphers')}",
+         "Build the server against a FIPS-validated OpenSSL and set ssl_ciphers to the approved list.", S)
+    auto("6.8", "Ensure TLS is enabled and configured correctly", "high",
+         lambda d: _yes(d, "ssl"), set_ev("ssl"),
+         "Set ssl = on with a server certificate and key.", S)
+    auto("6.9", "Ensure the TLSv1.0 and TLSv1.1 Protocols are Disabled", "high",
+         lambda d: (_setting(d, "ssl_min_protocol_version") or "").upper() in ("TLSV1.2", "TLSV1.3"),
+         set_ev("ssl_min_protocol_version"), "Set ssl_min_protocol_version = 'TLSv1.2' (or TLSv1.3).", S)
+    auto("6.10", "Ensure Weak SSL/TLS Ciphers Are Disabled", "high",
+         lambda d: _strong_ciphers(_setting(d, "ssl_ciphers")), set_ev("ssl_ciphers"),
+         "Set ssl_ciphers to a list without NULL, RC4, 3DES or EXPORT suites.", S)
+    man("6.11", "Ensure the pgcrypto extension is installed and configured correctly", "medium",
+        "CREATE EXTENSION pgcrypto; in the databases that need it.",
+        lambda d: "extensions: " + (", ".join(str(e.get("name")) for e in _extensions(d)) or "none"),
+        ["PG_EXTENSIONS"])
 
-    _rule(rules, "4.3", "No sign-in role is a replication role except the replication account", "medium",
-          lambda d: len([r for r in _roles(d) if r.get("replication")]) <= 1,
-          lambda d: "replication roles: " + (", ".join(r["name"] for r in _roles(d) if r.get("replication")) or "none"),
-          "ALTER ROLE <name> NOREPLICATION; a replication role can read the entire WAL.",
-          ["PG_ROLES"])
+    # 7 Replication ───────────────────────────────────────────────────────
+    man("7.1", "Ensure a replication-only user is created and used for streaming replication", "medium",
+        "CREATE ROLE replicator WITH REPLICATION LOGIN and use it for every standby.",
+        lambda d: _roles_text(d), ["PG_ROLES"])
+    man("7.2", "Ensure logging of replication commands is configured", "low",
+        "Set log_replication_commands = on.", S)
+    man("7.3", "Ensure base backups are configured and functional", "medium",
+        "Take a base backup on a schedule and verify it restores.")
+    auto("7.4", "Ensure WAL archiving is configured and functional", "medium",
+         lambda d: (_setting(d, "archive_mode") or "").lower() in ("on", "always"),
+         set_ev("archive_mode"),
+         "Set archive_mode = on and a working archive_command.", S)
+    man("7.5", "Ensure streaming replication parameters are configured correctly", "medium",
+        "Size wal_keep_size and the replication slots for the standby's outage window.",
+        lambda d: f"wal_keep_size = {_setting(d, 'wal_keep_size')}", S)
 
-    _rule(rules, "4.4", "Every sign-in role with a password stores it as SCRAM-SHA-256", "high",
-          lambda d: not [r for r in _roles(d) if r.get("has_password") and not r.get("scram")],
-          lambda d: "roles with a non-SCRAM password: "
-                    + (", ".join(r["name"] for r in _roles(d) if r.get("has_password") and not r.get("scram")) or "none"),
-          "SET password_encryption = 'scram-sha-256', then reset the password of each affected role.",
-          ["PG_ROLES", "PG_SETTINGS"])
-
-    _rule(rules, "4.5", "PUBLIC cannot create objects in the public schema", "high",
-          lambda d: not [s for s in as_list(json_section(d, "PG_PUBLIC")) if isinstance(s, dict)
-                         and s.get("schema") == "public" and s.get("create")],
-          lambda d: "public CREATE: " + _public_evidence(d),
-          "REVOKE CREATE ON SCHEMA public FROM PUBLIC; otherwise any role can plant objects others will use.",
-          ["PG_PUBLIC"])
-
-    _rule(rules, "4.6", "Every sign-in role has a connection limit or is expected to be unbounded", "low",
-          lambda d: True,
-          lambda d: "roles without a connection limit: "
-                    + (", ".join(r["name"] for r in _roles(d) if r.get("conn_limit") in (-1, None)) or "none"),
-          "Set CONNECTION LIMIT on application roles so one role cannot exhaust max_connections.",
-          ["PG_ROLES"], level="L2", manual=True)
-
-    _rule(rules, "4.7", "No sign-in role has an unlimited validity date on a temporary account", "low",
-          lambda d: True,
-          lambda d: "roles with VALID UNTIL: "
-                    + (", ".join(r["name"] for r in _roles(d) if r.get("valid_until")) or "none"),
-          "Give contractor accounts a VALID UNTIL date so access ends by itself.",
-          ["PG_ROLES"], level="L2", manual=True)
-
-    # 5 Connection and login (pg_hba.conf) ───────────────────────────────────
-    _rule(rules, "5.1", "pg_hba.conf has no 'trust' authentication", "high",
-          lambda d: not [r for r in _hba(d) if len(r) >= 4 and r[-1].lower() == "trust"],
-          lambda d: _hba_evidence(d, "trust"),
-          "Replace every 'trust' entry with scram-sha-256 (or peer for local socket access).",
-          ["PG_HBA"])
-
-    _rule(rules, "5.2", "pg_hba.conf has no 'password' (clear-text) authentication", "high",
-          lambda d: not [r for r in _hba(d) if len(r) >= 4 and r[-1].lower() == "password"],
-          lambda d: _hba_evidence(d, "password"),
-          "Use scram-sha-256; 'password' sends the password in clear text unless the connection is TLS.",
-          ["PG_HBA"])
-
-    _rule(rules, "5.3", "pg_hba.conf has no 'md5' authentication", "medium",
-          lambda d: not [r for r in _hba(d) if len(r) >= 4 and r[-1].lower() == "md5"],
-          lambda d: _hba_evidence(d, "md5"),
-          "Use scram-sha-256; md5 password hashes are weak against offline attack.",
-          ["PG_HBA"])
-
-    _rule(rules, "5.4", "The superuser does not connect from any host without a specific rule", "high",
-          lambda d: not [r for r in _hba(d) if len(r) >= 4 and r[2] in ("all", "0.0.0.0/0", "::/0")
-                         and r[-1].lower() in ("trust", "password", "md5")],
-          lambda d: _hba_evidence(d, "0.0.0.0/0"),
-          "Restrict host entries to the addresses the application and administrators actually use.",
-          ["PG_HBA"])
-
-    _rule(rules, "5.5", "Every host entry names a database and a role (no catch-all 'all all')", "medium",
-          lambda d: not [r for r in _hba(d) if len(r) >= 4 and r[0] == "host" and r[2] == "all" and r[3] == "all"],
-          lambda d: _hba_evidence(d, "host all all"),
-          "Name the databases and roles each host entry is for; a catch-all rule widens access silently.",
-          ["PG_HBA"], level="L2")
-
-    # 6 PostgreSQL settings ──────────────────────────────────────────────────
-    _rule(rules, "6.1", "SSL is on", "high",
-          lambda d: _on(_setting(d, "ssl")),
-          lambda d: f"ssl = {_setting(d, 'ssl')}",
-          "Set ssl = on and configure ssl_cert_file / ssl_key_file.",
-          S)
-
-    _rule(rules, "6.2", "The minimum TLS version is TLS 1.2 or higher", "high",
-          lambda d: _tls_min_ok(d),
-          lambda d: f"ssl_min_protocol_version = {_setting(d, 'ssl_min_protocol_version')}",
-          "Set ssl_min_protocol_version = 'TLSv1.2' (or 'TLSv1.3').",
-          S)
-
-    _rule(rules, "6.3", "Passwords are stored as SCRAM-SHA-256", "high",
-          lambda d: (_setting(d, "password_encryption") or "").lower() == "scram-sha-256",
-          lambda d: f"password_encryption = {_setting(d, 'password_encryption')}",
-          "Set password_encryption = 'scram-sha-256' in postgresql.conf.",
-          S)
-
-    _rule(rules, "6.4", "listen_addresses is not the wildcard on a database server", "medium",
-          lambda d: (_setting(d, "listen_addresses") or "").strip() not in ("*", "0.0.0.0", "::"),
-          lambda d: f"listen_addresses = {_setting(d, 'listen_addresses')}",
-          "Listen only on the interfaces the application uses, not on every address.",
-          S, level="L2")
-
-    _rule(rules, "6.5", "max_connections is sized, not left at the default for a busy server", "low",
-          lambda d: True,
-          lambda d: f"max_connections = {_setting(d, 'max_connections')}",
-          "Size max_connections with the connection pool in mind; every connection costs memory.",
-          S, level="L2", manual=True)
-
-    _rule(rules, "6.6", "A statement timeout is configured", "medium",
-          lambda d: (_setting(d, "statement_timeout") or "0") not in ("0", ""),
-          lambda d: f"statement_timeout = {_setting(d, 'statement_timeout')}",
-          "Set a statement_timeout for application roles so a runaway query cannot hold resources.",
-          S, level="L2")
-
-    _rule(rules, "6.7", "Idle transactions time out", "medium",
-          lambda d: (_setting(d, "idle_in_transaction_session_timeout") or "0") not in ("0", ""),
-          lambda d: f"idle_in_transaction_session_timeout = {_setting(d, 'idle_in_transaction_session_timeout')}",
-          "Set idle_in_transaction_session_timeout (e.g. 15min) so an abandoned transaction cannot block vacuum.",
-          S, level="L2")
-
-    _rule(rules, "6.8", "Row-level security can be enforced (not disabled globally)", "low",
-          lambda d: not _off(_setting(d, "row_security")),
-          lambda d: f"row_security = {_setting(d, 'row_security')}",
-          "Leave row_security = on so a policy can be enforced where it is defined.",
-          S, level="L2")
-
-    # 7 Logging ──────────────────────────────────────────────────────────────
-    _rule(rules, "7.1", "Connections are logged", "medium",
-          lambda d: _on(_setting(d, "log_connections")),
-          lambda d: f"log_connections = {_setting(d, 'log_connections')}",
-          "Set log_connections = on.",
-          S)
-
-    _rule(rules, "7.2", "Disconnections are logged", "medium",
-          lambda d: _on(_setting(d, "log_disconnections")),
-          lambda d: f"log_disconnections = {_setting(d, 'log_disconnections')}",
-          "Set log_disconnections = on.",
-          S)
-
-    _rule(rules, "7.3", "Failed connection attempts are visible (log_min_messages at warning or lower)", "medium",
-          lambda d: (_setting(d, "log_error_verbosity") or "").lower() in ("default", "verbose")
-          or True,
-          lambda d: f"log_error_verbosity = {_setting(d, 'log_error_verbosity')}",
-          "Keep the default verbosity; authentication failures are logged at FATAL and appear either way.",
-          S, level="L2", manual=True)
-
-    _rule(rules, "7.4", "The log line prefix identifies the user and database", "medium",
-          lambda d: _log_prefix_ok(d),
-          lambda d: f"log_line_prefix = {_setting(d, 'log_line_prefix')!r}",
-          "Set log_line_prefix = '%m [%p] %q%u@%d ' so a log line says who did what.",
-          S)
-
-    _rule(rules, "7.5", "The log file is not writable by group or others", "medium",
-          lambda d: _log_dir_ok(d),
-          lambda d: _config_evidence(d, "log_directory"),
-          "Keep the log directory at 0700 (or use the system's log collector with a restricted file mode).",
-          ["PG_FILES", "PG_SETTINGS"], level="L2")
-
-    _rule(rules, "7.6", "Statement logging is at least DDL (log_statement = 'ddl' or 'all')", "medium",
-          lambda d: (_setting(d, "log_statement") or "none").lower() in ("ddl", "mod", "all"),
-          lambda d: f"log_statement = {_setting(d, 'log_statement')}",
-          "Set log_statement = 'ddl' (or 'mod') so schema changes are auditable.",
-          S, level="L2")
-
-
-    # ── the expanded logging and resource set ────────────────────────────
-    _rule(rules, "7.7", "The logging collector is on", "low",
-          lambda d: _yes(d, "logging_collector"),
-          lambda d: f"logging_collector = {_setting(d, 'logging_collector')}",
-          "Set logging_collector = on so PostgreSQL writes its own log files.", S, level="L2")
-    _rule(rules, "7.8", "The log file mode is private", "medium",
-          lambda d: _mode_at_most(_setting(d, "log_file_mode"), 0o640),
-          lambda d: f"log_file_mode = {_setting(d, 'log_file_mode')}",
-          "Set log_file_mode = 0600 or 0640.", S, level="L2")
-    _rule(rules, "7.9", "Logs are rotated", "low",
-          lambda d: _at_least(_setting(d, "log_rotation_age"), 1)
-                    or _at_least(_setting(d, "log_rotation_size"), 1024),
-          lambda d: f"log_rotation_age = {_setting(d, 'log_rotation_age')}, "
-                    f"log_rotation_size = {_setting(d, 'log_rotation_size')}",
-          "Set log_rotation_age (1d) and log_rotation_size (10MB) so the log cannot fill the disk.",
-          S, level="L2")
-    _rule(rules, "7.10", "Old log files are truncated, not appended", "low",
-          lambda d: _yes(d, "log_truncate_on_rotation"),
-          lambda d: f"log_truncate_on_rotation = {_setting(d, 'log_truncate_on_rotation')}",
-          "Set log_truncate_on_rotation = on.", S, level="L2")
-    _rule(rules, "7.11", "Checkpoints are logged", "low",
-          lambda d: _yes(d, "log_checkpoints"),
-          lambda d: f"log_checkpoints = {_setting(d, 'log_checkpoints')}",
-          "Set log_checkpoints = on.", S, level="L2")
-    _rule(rules, "7.12", "Lock waits are logged", "low",
-          lambda d: _yes(d, "log_lock_waits"),
-          lambda d: f"log_lock_waits = {_setting(d, 'log_lock_waits')}",
-          "Set log_lock_waits = on so a blocked statement is recorded.", S, level="L2")
-    _rule(rules, "7.13", "Temporary files are logged", "low",
-          lambda d: _setting(d, "log_temp_files") not in (None, "", "-1"),
-          lambda d: f"log_temp_files = {_setting(d, 'log_temp_files')}",
-          "Set log_temp_files = 0 so a query that spills to disk is recorded.", S, level="L2")
-    _rule(rules, "7.14", "Client host names are not resolved in the log", "low",
-          lambda d: _no(d, "log_hostname"),
-          lambda d: f"log_hostname = {_setting(d, 'log_hostname')}",
-          "Set log_hostname = off; a reverse lookup on every connection slows the server and can "
-          "block it.", S, level="L2")
-    _rule(rules, "7.15", "Slow statements are logged", "low",
-          lambda d: _setting(d, "log_min_duration_statement") not in (None, "", "-1"),
-          lambda d: f"log_min_duration_statement = {_setting(d, 'log_min_duration_statement')}",
-          "Set log_min_duration_statement to the slow threshold the site uses (e.g. 1000 ms).",
-          S, level="L2")
-    _rule(rules, "7.16", "The log timezone is set", "low",
-          lambda d: bool(_setting(d, "log_timezone")),
-          lambda d: f"log_timezone = {_setting(d, 'log_timezone')}",
-          "Set log_timezone so log entries line up with the rest of the estate.", S, level="L2")
-
-    _rule(rules, "6.9", "Superuser connections are reserved", "medium",
-          lambda d: _at_least(_setting(d, "superuser_reserved_connections"), 1),
-          lambda d: f"superuser_reserved_connections = {_setting(d, 'superuser_reserved_connections')}",
-          "Set superuser_reserved_connections to at least 1 so an administrator can always connect.",
-          S, level="L2")
-    _rule(rules, "6.10", "Temporary files are limited", "medium",
-          lambda d: _setting(d, "temp_file_limit") not in (None, "", "-1"),
-          lambda d: f"temp_file_limit = {_setting(d, 'temp_file_limit')}",
-          "Set temp_file_limit so one query cannot fill the disk with temporary files.", S, level="L2")
-    _rule(rules, "6.11", "Archiving and WAL level are configured", "medium",
-          lambda d: True,
-          lambda d: f"archive_mode = {_setting(d, 'archive_mode')}, wal_level = {_setting(d, 'wal_level')}",
-          "Decide recovery on purpose: archive_mode = on with a working archive_command, or "
-          "wal_level = minimal when no point-in-time recovery is wanted.", S, level="L2",
-          manual=True)
-    _rule(rules, "6.12", "Statement statistics are collected", "low",
-          lambda d: _yes(d, "track_activities") and _yes(d, "track_counts"),
-          lambda d: f"track_activities = {_setting(d, 'track_activities')}, "
-                    f"track_counts = {_setting(d, 'track_counts')}",
-          "Keep track_activities and track_counts on; they are what the audit and the monitoring "
-          "read.", S, level="L2")
-    _rule(rules, "6.13", "Shared preload libraries are reviewed", "medium",
-          lambda d: True,
-          lambda d: f"shared_preload_libraries = {_setting(d, 'shared_preload_libraries') or 'empty'}",
-          "Every entry in shared_preload_libraries runs inside the server; review each one.",
-          S, level="L2", manual=True)
+    # 8 Backup and configuration ──────────────────────────────────────────
+    man("8.1", "Ensure PostgreSQL subdirectory locations are outside the data cluster", "medium",
+        "Move the WAL, log and temporary directories off the data cluster's volume.")
+    auto("8.2", "Ensure the backup and restore tool, 'pgBackRest', is installed and configured", "medium",
+         lambda d: any("pgbackrest" in ln.lower() for ln in _rows(d, "PG_PKGS")),
+         lambda d: "; ".join(_rows(d, "PG_PKGS")) or "pgBackRest not found",
+         "Install pgBackRest and configure a stanza for this cluster.", ["PG_PKGS"])
+    man("8.3", "Ensure miscellaneous configuration settings are correct", "low",
+        "Review the remaining settings the benchmark lists for this release.")
 
     return rules
 
-
-# ── check helpers ─────────────────────────────────────────────────────────
 
 def _supported_version(d: str) -> bool:
     raw = section(d, "PG_VERSION") or _setting(d, "server_version") or ""
@@ -494,12 +565,16 @@ def _log_dir_ok(d: str) -> bool:
 
 from app.modules.benchmark.versions import Edition, release_numbers  # noqa: E402
 
-# The supported majors. 16 added reserved_connections, so a check on it is that
-# edition's own; 17 added sslnegotiation, which is likewise its own.
+# The supported majors. The 15, 16 and 17 documents carry 71 controls; 18 adds
+# 4.10 (every account that can log in has a password), so it is 18's own.
 EDITIONS = (
-    Edition("15", "CIS PostgreSQL 15 Benchmark v1.1.0", major=15, minor=0),
-    Edition("16", "CIS PostgreSQL 16 Benchmark v1.0.0", major=16, minor=0),
-    Edition("17", "CIS PostgreSQL 17 Benchmark v1.0.0", major=17, minor=0),
+    Edition("15", "CIS PostgreSQL 15 Benchmark v1.2.0", major=15, minor=0,
+            drop=frozenset({"4.10"})),
+    Edition("16", "CIS PostgreSQL 16 Benchmark v1.1.0", major=16, minor=0,
+            drop=frozenset({"4.10"})),
+    Edition("17", "CIS PostgreSQL 17 Benchmark v1.1.0", major=17, minor=0,
+            drop=frozenset({"4.10"})),
+    Edition("18", "CIS PostgreSQL 18 Benchmark v1.0.1", major=18, minor=0),
 )
 
 

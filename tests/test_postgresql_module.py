@@ -28,13 +28,19 @@ def _settings(**overrides):
         "log_statement": "ddl", "listen_addresses": "127.0.0.1", "statement_timeout": "15min",
         "idle_in_transaction_session_timeout": "15min", "row_security": "on",
         "max_connections": "100", "log_error_verbosity": "default", "log_directory": "log",
-        "server_version": "16.2", "logging_collector": "on", "log_file_mode": "0640",
-        "log_rotation_age": "1440", "log_rotation_size": "0", "log_truncate_on_rotation": "on",
+        "server_version": "16.2", "logging_collector": "on", "log_file_mode": "0600",
+        "log_rotation_age": "1440", "log_rotation_size": "10MB", "log_truncate_on_rotation": "on",
         "log_checkpoints": "on", "log_lock_waits": "on", "log_temp_files": "0",
         "log_hostname": "off", "log_min_duration_statement": "1000", "log_timezone": "UTC",
+        "log_destination": "stderr", "log_filename": "postgresql-%Y-%m-%d.log",
+        "syslog_facility": "LOCAL0", "syslog_ident": "postgres", "syslog_sequence_numbers": "on",
+        "syslog_split_messages": "off", "log_min_messages": "warning",
+        "log_min_error_statement": "error", "debug_print_parse": "off",
+        "debug_print_rewritten": "off", "debug_print_plan": "off", "debug_pretty_print": "on",
+        "ssl_ciphers": "HIGH:!aNULL:!eNULL", "data_directory": "/var/lib/postgresql/16/main",
         "superuser_reserved_connections": "3", "temp_file_limit": "10737418240",
         "track_activities": "on", "track_counts": "on", "shared_preload_libraries": "",
-        "archive_mode": "off", "wal_level": "minimal",
+        "archive_mode": "on", "wal_level": "replica", "wal_keep_size": "1GB",
     }
     base.update(overrides)
     import json
@@ -51,18 +57,24 @@ def _roles(**overrides):
 
 
 def _good_dump(**overrides):
+    import json
     sections = dict(
         PG_VERSION="16.2|PostgreSQL 16.2 on x86_64",
         PG_SETTINGS=_settings(),
         PG_ROLES=_roles(),
         PG_SUPERUSERS='["postgres"]',
         PG_PUBLIC='[{"schema": "public", "create": false, "usage": true}]',
-        PG_EXTENSIONS='[]',
+        PG_PUBLIC_FUNCTIONS='[]',
+        PG_EXTENSIONS=json.dumps([{"name": "pgaudit", "schema": "public", "version": "16.0"},
+                                  {"name": "set_user", "schema": "public", "version": "4.1"}]),
+        PG_SYSTEMD="postgresql.service|enabled\n",
+        PG_ENV="",
+        PG_HISTORY="",
+        PG_PKGS="pgbackrest 2.52\n",
         PG_HBA="local all postgres peer\nhost all app 10.0.0.0/8 scram-sha-256",
         PG_IDENT="",
         PG_FILES="/var/lib/postgresql/16/main|700|postgres|postgres\n"
-                 "/var/lib/postgresql/16/main/pg_hba.conf|600|postgres|postgres\n"
-                 "/var/lib/postgresql/16/main/postgresql.conf|600|postgres|postgres",
+                 "/usr/share/postgresql/16/extension|755|root|root",
         PG_PROC="postgres|/usr/lib/postgresql/16/bin/postgres -D /var/lib/postgresql/16/main",
     )
     sections.update(overrides)
@@ -83,12 +95,12 @@ def test_a_compliant_server_passes_every_automatic_check():
 
 
 @pytest.mark.parametrize("setting,value,rule", [
-    ("ssl", "off", "PG-6.1"),
-    ("ssl_min_protocol_version", "TLSv1", "PG-6.2"),
-    ("password_encryption", "md5", "PG-6.3"),
-    ("log_connections", "off", "PG-7.1"),
-    ("log_statement", "none", "PG-7.6"),
-    ("statement_timeout", "0", "PG-6.6"),
+    ("ssl", "off", "PG-6.8"),
+    ("ssl_min_protocol_version", "TLSv1", "PG-6.9"),
+    ("log_destination", "", "PG-3.1.2"),
+    ("log_connections", "off", "PG-3.1.20"),
+    ("log_statement", "none", "PG-3.1.25"),
+    ("row_security", "off", "PG-6.2"),
 ])
 def test_a_weak_setting_fails_its_check(setting, value, rule):
     findings = _findings(_good_dump(PG_SETTINGS=_settings(**{setting: value})))
@@ -96,63 +108,56 @@ def test_a_weak_setting_fails_its_check(setting, value, rule):
 
 
 @pytest.mark.parametrize("setting,value,rule", [
-    ("logging_collector", "off", "PG-7.7"),
-    ("log_file_mode", "0666", "PG-7.8"),
-    ("log_rotation_age", "0", "PG-7.9"),
-    ("log_checkpoints", "off", "PG-7.11"),
-    ("log_hostname", "on", "PG-7.14"),
-    ("superuser_reserved_connections", "0", "PG-6.9"),
-    ("temp_file_limit", "-1", "PG-6.10"),
-    ("track_counts", "off", "PG-6.12"),
+    ("logging_collector", "off", "PG-3.1.3"),
+    ("log_file_mode", "0666", "PG-3.1.6"),
+    ("log_rotation_age", "0", "PG-3.1.8"),
+    ("log_rotation_size", "0", "PG-3.1.9"),
+    ("log_hostname", "on", "PG-3.1.23"),
+    ("log_error_verbosity", "terse", "PG-3.1.22"),
+    ("syslog_ident", "postgresql", "PG-3.1.13"),
+    ("log_min_error_statement", "panic", "PG-3.1.15"),
 ])
 def test_an_expanded_weak_setting_fails_its_check(setting, value, rule):
     findings = _findings(_good_dump(PG_SETTINGS=_settings(**{setting: value})))
     assert findings[rule]["compliant"] is False
 
 
-def test_trust_in_pg_hba_fails_the_authentication_check():
+def test_the_authentication_controls_are_reported_for_review():
+    """The 18 document calls the pg_hba.conf controls Manual, so a trust entry is
+    never scored: the audit reports the file for review."""
     findings = _findings(_good_dump(PG_HBA="host all all 0.0.0.0/0 trust"))
-    assert findings["PG-5.1"]["compliant"] is False
-    assert findings["PG-5.4"]["compliant"] is False
+    for sec in ("5.3", "5.4"):
+        assert findings[f"PG-{sec}"]["manual"] is True
+    assert "trust" in findings["PG-5.4"]["evidence"]
 
 
-def test_md5_authentication_is_flagged():
-    findings = _findings(_good_dump(PG_HBA="host all app 10.0.0.0/8 md5"))
-    assert findings["PG-5.3"]["compliant"] is False
-    assert findings["PG-5.1"]["compliant"] is True
+def test_a_world_readable_extension_directory_is_flagged():
+    dump = _good_dump(PG_FILES="/usr/share/postgresql/16/extension|777|postgres|postgres")
+    assert _findings(dump)["PG-2.2"]["compliant"] is False
 
 
-def test_an_md5_password_hash_fails_the_scram_check():
-    findings = _findings(_good_dump(PG_ROLES=_roles(has_password=True, scram=False, md5=True)))
-    assert findings["PG-4.4"]["compliant"] is False
+def test_a_history_file_is_flagged():
+    assert _findings(_good_dump(PG_HISTORY="/root/.psql_history|600|root|root\n"))["PG-2.3"]["compliant"] is False
 
 
-def test_bypassrls_is_flagged():
-    findings = _findings(_good_dump(PG_ROLES=_roles(bypass_rls=True)))
-    assert findings["PG-4.2"]["compliant"] is False
+def test_a_pgpassword_in_a_profile_is_flagged():
+    assert _findings(_good_dump(PG_ENV="/root/.bashrc\n"))["PG-1.6"]["compliant"] is False
 
 
-def test_a_world_writable_data_directory_is_flagged():
-    dump = _good_dump(PG_FILES="/var/lib/postgresql/16/main|755|postgres|postgres")
-    assert _findings(dump)["PG-2.1"]["compliant"] is False
-
-
-def test_a_postmaster_running_as_root_is_flagged():
-    dump = _good_dump(PG_PROC="root|/usr/lib/postgresql/16/bin/postgres -D /data")
-    assert _findings(dump)["PG-2.4"]["compliant"] is False
-
-
-def test_public_create_is_flagged():
-    dump = _good_dump(PG_PUBLIC='[{"schema": "public", "create": true, "usage": true}]')
+def test_public_execute_is_flagged():
+    dump = _good_dump(PG_PUBLIC_FUNCTIONS='[{"schema": "public", "function": "f"}]')
     assert _findings(dump)["PG-4.5"]["compliant"] is False
 
 
+def test_a_disabled_systemd_unit_is_flagged():
+    assert _findings(_good_dump(PG_SYSTEMD="postgresql.service|disabled\n"))["PG-1.3"]["compliant"] is False
+
+
 def test_a_missing_section_is_not_scored_as_compliant():
-    """No pg_hba.conf means the authentication checks cannot be judged; the engine
-    reports them as errors, never as passes."""
-    dump = _good_dump(PG_HBA="")
-    findings = _findings(dump)
-    assert findings["PG-5.1"]["error"] is True
+    """No settings means the parameter checks cannot be judged; the engine reports
+    them as errors, never as passes."""
+    findings = _findings(_good_dump(PG_SETTINGS=""))
+    assert findings["PG-6.8"]["error"] is True
 
 
 # ── the version gate ──────────────────────────────────────────────────────
@@ -206,7 +211,7 @@ def test_pg_hba_is_never_fixed_automatically():
     """A wrong pg_hba.conf locks every administrator out."""
     from app.modules.postgresql.hardening import TEMPLATES
 
-    for sec in ("5.1", "5.2", "5.3", "5.4", "5.5"):
+    for sec in ("5.3", "5.4"):
         assert TEMPLATES.get(f"PG-{sec}").manual_only is True
 
 

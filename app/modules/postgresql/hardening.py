@@ -1,5 +1,6 @@
 """
-PostgreSQL remediation.
+PostgreSQL remediation, one entry per control of the CIS PostgreSQL 18
+Benchmark v1.0.1.
 
 Settings are changed with ALTER SYSTEM (a parameterised statement, never string
 concatenation of a value) and made live with pg_reload_conf(); each fix is
@@ -35,122 +36,149 @@ def _setting_fix(sec: str, name: str, value: str, description: str, restart: boo
     ))
 
 
-# ── settings that take effect on reload ───────────────────────────────────
+# ── 1 Installation ───────────────────────────────────────────────────────
 
-_setting_fix("6.1", "ssl", "on", "Turn SSL on (requires the certificate files to be configured).",
-             warning="The server refuses to start if ssl_cert_file / ssl_key_file are missing or unreadable.")
-_setting_fix("6.2", "ssl_min_protocol_version", "TLSv1.2", "Require TLS 1.2 or newer for every SSL connection.")
-_setting_fix("6.3", "password_encryption", "scram-sha-256", "Store new passwords as SCRAM-SHA-256.")
-_setting_fix("7.1", "log_connections", "on", "Log every connection.")
-_setting_fix("7.2", "log_disconnections", "on", "Log every disconnection.")
-_setting_fix("7.4", "log_line_prefix", "%m [%p] %q%u@%d ", "Put the user and database in every log line.")
-_setting_fix("7.6", "log_statement", "ddl", "Log every schema change.")
+TEMPLATES.manual("PG-1.1", "Install PostgreSQL only from the distribution's signed repositories.")
+TEMPLATES.manual("PG-1.2", "Remove the packages (and contrib modules) the server does not use.")
+TEMPLATES.manual("PG-1.3", "Enable the postgresql systemd unit: systemctl enable postgresql.")
+TEMPLATES.manual("PG-1.4", "Initialize the cluster with initdb (or the distribution's cluster tool) "
+                           "and start it.")
+TEMPLATES.manual("PG-1.5", "Upgrade to the current PostgreSQL minor release; minor releases carry the "
+                           "security fixes.")
+TEMPLATES.manual("PG-1.6", "Remove PGPASSWORD from the shell profiles; use a .pgpass file with mode 600.")
+TEMPLATES.manual("PG-1.7", "Do not start the server or its jobs with PGPASSWORD in the environment.")
 
+# ── 2 Directory and file permissions ─────────────────────────────────────
+
+TEMPLATES.manual("PG-2.1", "Set the service's UMask to 0077 and the data directory to 0700: "
+                           "chmod 700 \"$(psql -tAc \"SHOW data_directory\")\"")
 TEMPLATES.add(HardeningTemplate(
-    check_id="PG-6.6",
-    description="Set a statement timeout (default 15 minutes).",
-    statements=["SQL:ALTER SYSTEM SET statement_timeout = '{PG_STATEMENT_TIMEOUT}min'",
-                "SQL:SELECT pg_reload_conf()"],
-    verify_statements=[_verify_setting("statement_timeout", "{PG_STATEMENT_TIMEOUT}min")],
-    parameters=["PG_STATEMENT_TIMEOUT"],
+    check_id="PG-2.2",
+    description="Give the extension directory root ownership and 0755.",
+    statements=["D=$(pg_config --sharedir 2>/dev/null || echo /usr/share/postgresql); "
+                "chown -R root:root \"$D/extension\" 2>/dev/null; chmod 755 \"$D/extension\" 2>/dev/null"],
+    verify_statements=["D=$(pg_config --sharedir 2>/dev/null || echo /usr/share/postgresql); "
+                       "[ \"$(stat -c '%U' \"$D/extension\" 2>/dev/null)\" = root ] && "
+                       "[ \"$(stat -c '%a' \"$D/extension\" 2>/dev/null)\" = 755 ] && echo PASS || echo FAIL"],
+    requires_restart=False,
 ))
+TEMPLATES.add(HardeningTemplate(
+    check_id="PG-2.3",
+    description="Remove the psql history files.",
+    statements=["rm -f /root/.psql_history /var/lib/postgresql/.psql_history 2>/dev/null; true"],
+    verify_statements=["[ ! -e /root/.psql_history ] && [ ! -e /var/lib/postgresql/.psql_history ] "
+                       "&& echo PASS || echo FAIL"],
+    requires_restart=False,
+))
+TEMPLATES.manual("PG-2.4", "Keep PGPASSWORD and connection strings out of the systemd unit and "
+                           "EnvironmentFile.")
+
+# ── 3 Logging ────────────────────────────────────────────────────────────
+
+_setting_fix("3.1.2", "log_destination", "stderr", "Write the server log to stderr.")
+_setting_fix("3.1.3", "logging_collector", "on", "Let PostgreSQL write its own log files.")
+_setting_fix("3.1.4", "log_directory", "log", "Keep the log inside the data directory, which is 0700.",
+             warning="If logging_collector is off, PostgreSQL does not create this directory itself.")
+_setting_fix("3.1.5", "log_filename", "postgresql-%Y-%m-%d.log", "Put the date in each log file name.")
+_setting_fix("3.1.6", "log_file_mode", "0600", "Keep the log file private to the postgres account.")
+_setting_fix("3.1.7", "log_truncate_on_rotation", "on", "Truncate an old log rather than append.")
+_setting_fix("3.1.8", "log_rotation_age", "1d", "Rotate the log daily.")
+_setting_fix("3.1.9", "log_rotation_size", "10MB", "Rotate the log at 10 MB.")
+TEMPLATES.manual("PG-3.1.10", "Set syslog_facility to a facility the central log collector watches "
+                              "(e.g. LOCAL0).")
+_setting_fix("3.1.11", "log_min_messages", "warning", "Record warnings and errors.")
+_setting_fix("3.1.12", "syslog_sequence_numbers", "on", "Number syslog messages so none are lost.")
+_setting_fix("3.1.13", "syslog_ident", "postgres", "Name the syslog program 'postgres'.")
+_setting_fix("3.1.14", "log_min_messages", "warning", "Record the messages the server log needs.")
+_setting_fix("3.1.15", "log_min_error_statement", "error", "Record the statement that failed.")
+_setting_fix("3.1.16", "debug_print_parse", "off", "Do not dump the parse tree.")
+_setting_fix("3.1.17", "debug_print_rewritten", "off", "Do not dump the rewritten parse tree.")
+_setting_fix("3.1.18", "debug_print_plan", "off", "Do not dump the query plan.")
+_setting_fix("3.1.19", "debug_pretty_print", "on", "Indent debug output that is written.")
+_setting_fix("3.1.20", "log_connections", "on", "Log every connection.")
+_setting_fix("3.1.21", "log_disconnections", "on", "Log every disconnection.")
+_setting_fix("3.1.22", "log_error_verbosity", "default", "Log errors at the default verbosity.")
+_setting_fix("3.1.23", "log_hostname", "off", "Do not resolve client names in the log.")
+_setting_fix("3.1.24", "log_line_prefix", "%m [%p] %q%u@%d ", "Put the user and database in every log line.")
+_setting_fix("3.1.25", "log_statement", "ddl", "Log every schema change.")
+_setting_fix("3.1.26", "log_timezone", "UTC", "Use one time zone in the log.",
+             warning="Set the estate's own time zone here if it is not UTC.")
+TEMPLATES.manual("PG-3.2", "CREATE EXTENSION pgaudit; and add pgaudit to shared_preload_libraries "
+                           "(needs a restart).")
+
+# ── 4 User access and authorization ──────────────────────────────────────
+
+TEMPLATES.manual("PG-4.1", "Give the postgres account a nologin shell and reach the database through "
+                           "psql as a named role.")
+TEMPLATES.manual("PG-4.2", "Restrict sudo to the commands the DBAs need; no NOPASSWD for a full shell.")
+TEMPLATES.manual("PG-4.3", "ALTER ROLE <name> NOSUPERUSER for every account that does not administer "
+                           "the cluster.")
+TEMPLATES.manual("PG-4.4", "ALTER ROLE <name> NOLOGIN for accounts that are not in use.")
+TEMPLATES.manual("PG-4.5", "REVOKE EXECUTE ON FUNCTION ... FROM PUBLIC and grant it to the roles that "
+                           "need it.")
+TEMPLATES.manual("PG-4.6", "Grant only the DML privileges each role needs on each table.")
+TEMPLATES.manual("PG-4.7", "Enable RLS on the tables that hold per-tenant data and add the policies.")
+TEMPLATES.manual("PG-4.8", "CREATE EXTENSION set_user; and add set_user to shared_preload_libraries.")
+TEMPLATES.manual("PG-4.9", "Use the built-in roles (pg_read_all_data, pg_monitor, ...) instead of "
+                           "ad-hoc grants.")
+TEMPLATES.manual("PG-4.10", "Set a password (or certificate authentication) for every role that can "
+                            "log in.")
+
+# ── 5 Authentication ─────────────────────────────────────────────────────
+
+TEMPLATES.manual("PG-5.1", "Use .pgpass or PGPASSWORD from a protected file, never a password on the "
+                           "command line.")
+TEMPLATES.manual("PG-5.2", "Set listen_addresses to the addresses the clients use, not '*': "
+                           "ALTER SYSTEM SET listen_addresses = '<addresses>'; SELECT pg_reload_conf().")
+TEMPLATES.manual("PG-5.3", "Edit pg_hba.conf: use peer or scram-sha-256 for local socket entries, then "
+                           "SELECT pg_reload_conf(). A wrong file locks administrators out, so this is "
+                           "never applied automatically.")
+TEMPLATES.manual("PG-5.4", "Edit pg_hba.conf: use scram-sha-256 (or cert) for host entries and restrict "
+                           "them by address.")
+TEMPLATES.manual("PG-5.5", "ALTER ROLE <name> CONNECTION LIMIT <n> for the application roles.")
+TEMPLATES.manual("PG-5.6", "Check the passwords with a passwordcheck hook or at the application layer.")
+
+# ── 6 Runtime parameters and TLS ─────────────────────────────────────────
+
+TEMPLATES.manual("PG-6.1", "Review the runtime parameters the applications can set.")
+_setting_fix("6.2", "row_security", "on", "Leave row-level security enforceable.")
+TEMPLATES.manual("PG-6.3", "Review the postmaster-level parameters against the benchmark's table.")
+TEMPLATES.manual("PG-6.4", "Review the SIGHUP-level parameters against the benchmark's table.")
+TEMPLATES.manual("PG-6.5", "Review the superuser-level parameters against the benchmark's table.")
+TEMPLATES.manual("PG-6.6", "Review the user-level parameters against the benchmark's table.")
+_setting_fix("6.7", "ssl_ciphers", "HIGH:!aNULL:!eNULL:!EXPORT:!DES:!RC4:!3DES:!MD5",
+             "Restrict the TLS cipher list to strong suites.")
+_setting_fix("6.8", "ssl", "on", "Turn SSL on (requires the certificate files to be configured).",
+             warning="The server refuses to start if ssl_cert_file / ssl_key_file are missing or unreadable.")
+_setting_fix("6.9", "ssl_min_protocol_version", "TLSv1.2", "Require TLS 1.2 or newer for every SSL connection.")
+_setting_fix("6.10", "ssl_ciphers", "HIGH:!aNULL:!eNULL:!EXPORT:!DES:!RC4:!3DES:!MD5",
+             "Disable the weak TLS cipher suites.")
+TEMPLATES.manual("PG-6.11", "CREATE EXTENSION pgcrypto; in the databases that need it.")
+
+# ── 7 Replication ────────────────────────────────────────────────────────
+
+TEMPLATES.manual("PG-7.1", "CREATE ROLE replicator WITH REPLICATION LOGIN and use it for every standby.")
+TEMPLATES.manual("PG-7.2", "Set log_replication_commands = on.")
+TEMPLATES.manual("PG-7.3", "Take a base backup on a schedule and verify it restores.")
+TEMPLATES.add(HardeningTemplate(
+    check_id="PG-7.4",
+    description="Turn WAL archiving on (an archive_command must already work).",
+    statements=["SQL:ALTER SYSTEM SET archive_mode = 'on'", "SQL:SELECT pg_reload_conf()"],
+    verify_statements=[_verify_setting("archive_mode", "on")],
+    warning="A restart is needed for archive_mode; with no working archive_command the WAL fills the "
+            "volume and the server stops.",
+))
+TEMPLATES.manual("PG-7.5", "Size wal_keep_size and the replication slots for the standby's outage window.")
+
+# ── 8 Backup and configuration ───────────────────────────────────────────
+
+TEMPLATES.manual("PG-8.1", "Move the WAL, log and temporary directories off the data cluster's volume.")
+TEMPLATES.manual("PG-8.2", "Install pgBackRest and configure a stanza for this cluster.")
+TEMPLATES.manual("PG-8.3", "Review the remaining settings the benchmark lists for this release.")
+
+# ── parameters used above ────────────────────────────────────────────────
+
 TEMPLATES.param(ParamMeta(
     name="PG_STATEMENT_TIMEOUT", input_type="number", label="Statement timeout (minutes)",
     description="A query running longer than this is cancelled. 15 minutes suits most application servers.",
     required=True, default="15", min_value=1, max_value=1440))
-
-TEMPLATES.add(HardeningTemplate(
-    check_id="PG-6.7",
-    description="End idle transactions after 15 minutes.",
-    statements=["SQL:ALTER SYSTEM SET idle_in_transaction_session_timeout = '15min'",
-                "SQL:SELECT pg_reload_conf()"],
-    verify_statements=[_verify_setting("idle_in_transaction_session_timeout", "15min")],
-))
-
-# ── permissions that need the file path ──────────────────────────────────
-
-TEMPLATES.add(HardeningTemplate(
-    check_id="PG-2.1",
-    description="Set the data directory to 0700.",
-    statements=["chmod 700 \"$(psql -tAc \"SHOW data_directory\")\""],
-    verify_statements=["[ \"$(stat -c %a \"$(psql -tAc \"SHOW data_directory\")\")\" = 700 ] "
-                       "&& echo PASS || echo FAIL"],
-    requires_restart=False,
-))
-TEMPLATES.add(HardeningTemplate(
-    check_id="PG-2.2",
-    description="Set postgresql.conf to 0600.",
-    statements=["chmod 600 \"$(psql -tAc \"SHOW config_file\")\""],
-    verify_statements=["[ \"$(stat -c %a \"$(psql -tAc \"SHOW config_file\")\")\" = 600 ] "
-                       "&& echo PASS || echo FAIL"],
-))
-TEMPLATES.add(HardeningTemplate(
-    check_id="PG-2.3",
-    description="Set pg_hba.conf to 0600.",
-    statements=["chmod 600 \"$(psql -tAc \"SHOW hba_file\")\""],
-    verify_statements=["[ \"$(stat -c %a \"$(psql -tAc \"SHOW hba_file\")\")\" = 600 ] "
-                       "&& echo PASS || echo FAIL"],
-))
-
-# ── deliberate manual entries ────────────────────────────────────────────
-
-TEMPLATES.manual("PG-4.1", "Revoke SUPERUSER from every role except the service account: "
-                           "ALTER ROLE <name> NOSUPERUSER.")
-TEMPLATES.manual("PG-4.2", "ALTER ROLE <name> NOBYPASSRLS for every role that does not need it.")
-TEMPLATES.manual("PG-4.3", "ALTER ROLE <name> NOREPLICATION for every role that does not replicate.")
-TEMPLATES.manual("PG-4.4", "With password_encryption = 'scram-sha-256', reset each affected role's "
-                           "password (ALTER ROLE <name> PASSWORD '...') so the stored hash is SCRAM.")
-TEMPLATES.manual("PG-4.5", "REVOKE CREATE ON SCHEMA public FROM PUBLIC.")
-TEMPLATES.manual("PG-5.1", "Edit pg_hba.conf: replace every 'trust' entry with scram-sha-256, then "
-                           "SELECT pg_reload_conf(). A wrong file locks administrators out, so this is "
-                           "never applied automatically.")
-TEMPLATES.manual("PG-5.2", "Edit pg_hba.conf: replace every 'password' entry with scram-sha-256.")
-TEMPLATES.manual("PG-5.3", "Edit pg_hba.conf: replace every 'md5' entry with scram-sha-256.")
-TEMPLATES.manual("PG-5.4", "Narrow every host entry in pg_hba.conf to the addresses actually used.")
-TEMPLATES.manual("PG-5.5", "Name the database and role in each host entry instead of 'all all'.")
-TEMPLATES.manual("PG-3.1", "ALTER EXTENSION <name> SET SCHEMA <schema> for each extension in public.")
-TEMPLATES.manual("PG-2.4", "Run PostgreSQL as an unprivileged service account; changing the postmaster's "
-                           "user needs a re-install or a service reconfiguration, so it is not automated.")
-TEMPLATES.manual("PG-1.1", "Upgrade to a supported PostgreSQL major version (15 or newer); older majors "
-                           "no longer receive security fixes.")
-TEMPLATES.manual("PG-1.2", "Use the vendor's packaged PostgreSQL so security updates arrive with the OS.")
-
-TEMPLATES.manual("PG-4.6", "Set CONNECTION LIMIT on application roles so one role cannot exhaust "
-                           "max_connections.")
-TEMPLATES.manual("PG-4.7", "Give contractor accounts a VALID UNTIL date so access ends by itself.")
-TEMPLATES.manual("PG-6.5", "Size max_connections with the connection pool in mind; every connection "
-                           "costs memory, so the right value depends on the host's memory.")
-TEMPLATES.manual("PG-7.3", "Keep the default log_error_verbosity; authentication failures are logged "
-                           "at FATAL and appear either way.")
-_setting_fix("6.8", "row_security", "on", "Leave row-level security enforceable.")
-_setting_fix("7.5", "log_directory", "log", "Keep the log inside the data directory, which is 0700.",
-             warning="If logging_collector is off, PostgreSQL does not create this directory itself.")
-TEMPLATES.add(HardeningTemplate(
-    check_id="PG-6.4",
-    description="Listen on loopback only; widen it when the application needs another interface.",
-    statements=["SQL:ALTER SYSTEM SET listen_addresses = 'localhost'", "SQL:SELECT pg_reload_conf()"],
-    verify_statements=[_verify_setting("listen_addresses", "localhost")],
-    warning="A database reached by an application on another host needs that interface; check the "
-            "application's connection string before applying this.",
-))
-
-# ── the expanded logging and resource set ────────────────────────────────
-
-_setting_fix("7.7", "logging_collector", "on", "Let PostgreSQL write its own log files.")
-_setting_fix("7.8", "log_file_mode", "0640", "Keep the log file private to the postgres group.")
-_setting_fix("7.9", "log_rotation_age", "1d", "Rotate the log daily.")
-_setting_fix("7.10", "log_truncate_on_rotation", "on", "Truncate an old log rather than append.")
-_setting_fix("7.11", "log_checkpoints", "on", "Record each checkpoint.")
-_setting_fix("7.12", "log_lock_waits", "on", "Record a statement blocked on a lock.")
-_setting_fix("7.13", "log_temp_files", "0", "Record every temporary file a query creates.")
-_setting_fix("7.14", "log_hostname", "off", "Do not resolve client names in the log.")
-_setting_fix("7.15", "log_min_duration_statement", "1000", "Record statements slower than one second.")
-_setting_fix("6.9", "superuser_reserved_connections", "3", "Keep connections reserved for an administrator.")
-_setting_fix("6.10", "temp_file_limit", "10GB", "Cap the temporary files one session may create.")
-
-TEMPLATES.manual("PG-7.16", "Set log_timezone to the estate's timezone.")
-TEMPLATES.manual("PG-6.11", "Decide recovery on purpose: archive_mode = on with a working "
-                           "archive_command, or wal_level = minimal.")
-TEMPLATES.manual("PG-6.12", "Keep track_activities and track_counts on.")
-TEMPLATES.manual("PG-6.13", "Review every entry in shared_preload_libraries; each one runs inside "
-                           "the server.")

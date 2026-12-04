@@ -12,7 +12,8 @@ Sections
   PG_SETTINGS    the settings the checks judge (JSON: name -> setting)
   PG_ROLES       sign-in roles and their attributes (JSON array)
   PG_SUPERUSERS  roles with SUPERUSER
-  PG_PUBLIC      privileges granted to PUBLIC on schemas and functions
+  PG_PUBLIC      privileges granted to PUBLIC on schemas
+  PG_PUBLIC_FUNCTIONS  functions PUBLIC can execute
   PG_DATABASES   databases with their public-schema grants
   PG_EXTENSIONS  installed extensions
   PG_HBA         pg_hba.conf, line by line
@@ -20,6 +21,10 @@ Sections
   PG_FILES       data directory, configuration and log file modes and owners
   PG_PROC        the postmaster process owner and command line
   PG_LISTEN      listen_addresses and ssl settings
+  PG_SYSTEMD     the postgresql systemd units and their enablement
+  PG_ENV         profile files that set PGPASSWORD
+  PG_HISTORY     psql history files (mode and owner only)
+  PG_PKGS        whether pgBackRest is installed
 """
 
 import re
@@ -46,7 +51,11 @@ _SETTINGS = (
     "'log_temp_files','data_directory','config_file','hba_file','ident_file','listen_addresses',"
     "'port','max_connections','superuser_reserved_connections','statement_timeout',"
     "'idle_in_transaction_session_timeout','row_security','temp_file_limit','shared_preload_libraries',"
-    "'password_encryption','archive_mode','wal_level','track_activities','track_counts')"
+    "'password_encryption','archive_mode','wal_level','track_activities','track_counts',"
+    "'log_destination','log_filename','log_rotation_size','syslog_facility','syslog_ident',"
+    "'syslog_sequence_numbers','syslog_split_messages','log_min_messages','log_min_error_statement',"
+    "'debug_print_parse','debug_print_rewritten','debug_print_plan','debug_pretty_print',"
+    "'ssl_ciphers','ssl','archive_command','archive_timeout','wal_keep_size')"
 )
 
 _ROLES = (
@@ -70,6 +79,13 @@ _PUBLIC = (
     "FROM pg_namespace n WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema'"
 )
 
+_PUBLIC_FUNCTIONS = (
+    "SELECT COALESCE(json_agg(json_build_object('schema', n.nspname, 'function', p.proname)), '[]') "
+    "FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+    "WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema' "
+    "AND has_function_privilege('public', p.oid, 'EXECUTE')"
+)
+
 _DATABASES = (
     "SELECT COALESCE(json_agg(json_build_object('name', datname, 'allow_conn', datallowconn, "
     "'template', datistemplate, 'encoding', pg_encoding_to_char(encoding), "
@@ -87,6 +103,7 @@ SQL_COMMANDS: Dict[str, str] = {
     "PG_ROLES": _sql(_ROLES),
     "PG_SUPERUSERS": _SUPERUSERS,
     "PG_PUBLIC": _sql(_PUBLIC),
+    "PG_PUBLIC_FUNCTIONS": _sql(_PUBLIC_FUNCTIONS),
     "PG_DATABASES": _sql(_DATABASES),
     "PG_EXTENSIONS": _sql(_EXTENSIONS),
 }
@@ -108,7 +125,28 @@ _PG_PROC_CMD = (
 _PG_HBA_CMD = "psql -tAc \"SHOW hba_file\" 2>/dev/null | head -1 | xargs -r cat 2>/dev/null; echo END"
 _PG_IDENT_CMD = "psql -tAc \"SHOW ident_file\" 2>/dev/null | head -1 | xargs -r cat 2>/dev/null; echo END"
 
+_PG_SYSTEMD_CMD = (
+    "systemctl list-unit-files 'postgresql*' --no-legend --no-pager 2>/dev/null | "
+    "awk '{print $1 \"|\" $2}'; echo END"
+)
+_PG_ENV_CMD = (
+    "grep -rIl 'PGPASSWORD' /etc/profile /etc/profile.d /root/.bashrc /root/.profile "
+    "/root/.bash_profile 2>/dev/null | head -20; echo END"
+)
+_PG_HISTORY_CMD = (
+    "for f in /root/.psql_history /var/lib/postgresql/.psql_history /home/*/.psql_history; do "
+    "[ -e \"$f\" ] && echo \"$f|$(stat -c '%a|%U|%G' \"$f\" 2>/dev/null)\"; done; echo END"
+)
+_PG_PKGS_CMD = (
+    "pgbackrest --version 2>/dev/null | head -1; "
+    "rpm -q pgbackrest 2>/dev/null; dpkg-query -W -f='${Status} ${Version}' pgbackrest 2>/dev/null; echo END"
+)
+
 COLLECT_COMMANDS: Dict[str, str] = {
+    "PG_SYSTEMD": _PG_SYSTEMD_CMD,
+    "PG_ENV": _PG_ENV_CMD,
+    "PG_HISTORY": _PG_HISTORY_CMD,
+    "PG_PKGS": _PG_PKGS_CMD,
     "PG_HBA": _PG_HBA_CMD,
     "PG_IDENT": _PG_IDENT_CMD,
     "PG_FILES": _PG_FILES_CMD,
