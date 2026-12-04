@@ -502,6 +502,20 @@ def _dir_evidence(dump: str) -> str:
 
 # ── the version gate ──────────────────────────────────────────────────────
 
+from app.modules.benchmark.versions import Edition, release_numbers  # noqa: E402
+
+EDITIONS = (
+    Edition("7.0", "CIS Redis 7.0 Benchmark v1.0.0", major=7, minor=0),
+    Edition("7.2", "CIS Redis 7.2 Benchmark v1.0.0", major=7, minor=2),
+    Edition("7.4", "CIS Redis 7.4 Benchmark v1.0.0", major=7, minor=4),
+)
+
+
+def release_of(dump: str) -> tuple:
+    m = re.search(r"redis_version:(\S+)", section(dump, "REDIS_VERSION"))
+    return release_numbers(m.group(1)) if m else (0, 0, 0)
+
+
 def rules_for(dump: str) -> List[BenchmarkRule]:
     raw = section(dump, "REDIS_VERSION")
     if raw.startswith(("NO_REDIS", "CMD_ERROR", "SSH_ERROR")):

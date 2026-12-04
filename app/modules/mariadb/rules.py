@@ -437,6 +437,37 @@ def _version_text(dump: str) -> str:
     return section(dump, "MDB_VERSION").strip()[:120] or "no version"
 
 
+from app.modules.benchmark.versions import Edition, release_numbers  # noqa: E402
+
+# MariaDB's supported lines. 11.4 introduced require_secure_transport, so the
+# "TLS is mandatory, not optional" control is that edition's own.
+
+
+def _secure_transport_rule() -> List[BenchmarkRule]:
+    """11.4's own control: refuse a connection that is not over TLS."""
+    rules: List[BenchmarkRule] = []
+    _rule(rules, "2.11", "TLS is mandatory, not optional", "high",
+          lambda d: (_get(d, "require_secure_transport") or "OFF").upper() == "ON",
+          lambda d: f"require_secure_transport = {_get(d, 'require_secure_transport')}",
+          "Set require_secure_transport = ON (with TLS configured) so a plain connection is "
+          "refused.", ["MDB_VARS"])
+    return rules
+
+
+EDITIONS = (
+    Edition("10.6", "CIS MariaDB 10.6 Benchmark v1.0.0", major=10, minor=6),
+    Edition("10.11", "CIS MariaDB 10.11 Benchmark v1.0.0", major=10, minor=11),
+    Edition("11.4", "CIS MariaDB 11.4 Benchmark v1.0.0", major=11, minor=4,
+            add=(("2.11", _secure_transport_rule()),)),
+)
+
+
+
+def release_of(dump: str) -> tuple:
+    raw = section(dump, "MDB_VERSION").strip()
+    return release_numbers(raw) if re.match(r"^\d+\.\d+", raw) else (0, 0, 0)
+
+
 def rules_for(dump: str) -> List[BenchmarkRule]:
     raw = section(dump, "MDB_VERSION")
     if raw.startswith(("NO_MARIADB", "CMD_ERROR", "SSH_ERROR")):
@@ -447,7 +478,16 @@ def rules_for(dump: str) -> List[BenchmarkRule]:
 
 
 def all_rules() -> List[BenchmarkRule]:
-    return build_rules()
+    """Every rule the module knows, including the ones only an edition carries."""
+    rules = build_rules()
+    seen = {r.id for r in rules}
+    for edition in EDITIONS:
+        for _section, added in edition.add:
+            for rule in added:
+                if rule.id not in seen:
+                    rules.append(rule)
+                    seen.add(rule.id)
+    return rules
 
 
 def describe(dump: str) -> str:

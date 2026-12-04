@@ -519,6 +519,45 @@ def build_rules() -> List[BenchmarkRule]:
     return r
 
 
+from app.modules.benchmark.versions import Edition, release_numbers  # noqa: E402
+
+# The two MySQL 8 lines. 8.4 disables mysql_native_password by default, so the
+# "no account uses the native plugin" control is 8.4's own: on 8.0 the plugin is
+# still the default and the check would fail every host that never changed it.
+
+
+def _native_plugin_rule() -> List[BenchmarkRule]:
+    """8.4's own control: the native plugin is disabled by default there, so an
+    account still on it is a deliberate exception someone has to justify."""
+    rules: List[BenchmarkRule] = []
+    _rule(rules, "2.9", "No account uses the retired native password plugin", "medium",
+          lambda d: not _native_accounts(d),
+          lambda d: "accounts on mysql_native_password: " + (", ".join(_native_accounts(d)) or "none"),
+          "ALTER USER <name> IDENTIFIED WITH caching_sha2_password BY '<password>'.",
+          ["MYSQL_USERS"], level="L2")
+    return rules
+
+
+def _native_accounts(dump: str) -> List[str]:
+    out = []
+    for user in users(dump):
+        if str(user.get("plugin") or "") == "mysql_native_password":
+            out.append(f"{user.get('user')}@{user.get('host')}")
+    return out
+
+
+EDITIONS = (
+    Edition("8.0", "CIS Oracle MySQL Community Server 8.0 Benchmark v1.1.0", major=8, minor=0),
+    Edition("8.4", "CIS Oracle MySQL Community Server 8.4 Benchmark v1.0.0", major=8, minor=4,
+            add=(("2.9", _native_plugin_rule()),)),
+)
+
+
+def release_of(dump: str) -> tuple:
+    v = section(dump, "MYSQL_VERSION").strip()
+    return release_numbers(v) if re.match(r"^\d+\.\d+", v) else (0, 0, 0)
+
+
 def rules_for(dump: str) -> List[BenchmarkRule]:
     """The rules for a dump; ValueError when the mysql client is missing or the server did not answer.
     """
@@ -533,7 +572,16 @@ def rules_for(dump: str) -> List[BenchmarkRule]:
 
 
 def all_rules() -> List[BenchmarkRule]:
-    return build_rules()
+    """Every rule the module knows, including the ones only an edition carries."""
+    rules = build_rules()
+    seen = {r.id for r in rules}
+    for edition in EDITIONS:
+        for _section, added in edition.add:
+            for rule in added:
+                if rule.id not in seen:
+                    rules.append(rule)
+                    seen.add(rule.id)
+    return rules
 
 
 def describe(dump: str) -> str:

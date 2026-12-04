@@ -1,7 +1,7 @@
 """What a benchmark module declares about itself."""
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, FrozenSet, List, Optional
+from typing import Any, Callable, FrozenSet, List, Optional, Tuple
 
 from app.models.audit import DeviceType
 
@@ -34,8 +34,13 @@ class ModuleSpec:
     templates: TemplateSet
 
     # dump -> the benchmark recorded on the session, when the host's own version has
-    # to be named (the rules follow one edition; the host may run a newer release)
+    # to be named (the rules follow one edition; the host may run a newer release).
+    # `editions` + `release_of` are the declarative form of the same thing and are
+    # preferred: the engine resolves the edition, applies its delta and records its
+    # label, so every family behaves the way Windows Server already did.
     benchmark_for: Optional[Callable[[str], str]] = None
+    editions: Tuple[Any, ...] = ()
+    release_of: Optional[Callable[[str], Tuple[int, int, int]]] = None
 
     json_sections: FrozenSet[str] = frozenset()
     redact: Callable[[str], str] = _identity

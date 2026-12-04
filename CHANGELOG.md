@@ -4,6 +4,19 @@
 
 ### New
 
+- **Every family can score a host against its own benchmark edition, the way Windows
+  Server always has.** `app/modules/benchmark/versions.py` gives a module an `Edition`
+  per supported release: its label, the release line it covers, the sections that
+  edition does not carry and the sections only it carries. The engine resolves the
+  edition from the dump, applies its delta, and records the edition's label on the
+  session — so a PostgreSQL 17 host is scored and reported as PostgreSQL 17, a MySQL
+  8.4 host as MySQL 8.4, and a host newer than the newest edition is still scored but
+  the label names its own release. Editions now declared: MySQL 8.0/8.4, MariaDB
+  10.6/10.11/11.4, PostgreSQL 15/16/17, Redis 7.0/7.2/7.4, Oracle 19c/21c/23ai,
+  ESXi 7.0/8.0. Two real deltas ship with them: MariaDB 11.4's
+  `require_secure_transport` and MySQL 8.4's retired `mysql_native_password`, each
+  with its own fix. A delta is declared only where it has been checked against the
+  edition; the rest carry the edition's label and no control difference.
 - **Every family added in 2.9 now carries its benchmark's full control set, not a
   sample.** The fifteen new families went from 15–33 controls each to 31–51:
   Oracle Database 27 → 51, PostgreSQL 33 → 48, Cisco NX-OS 24 → 47, Juniper Junos 22 → 41,

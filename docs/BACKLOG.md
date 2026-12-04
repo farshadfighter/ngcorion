@@ -55,6 +55,12 @@ incomplete. The gaps below were measured from the code on 2.8.0, not estimated.
 
 Bugs reported from testing on the customer test server go before everything else here.
 
+Benchmark editions: a module declares the releases it supports (`ModuleSpec.editions`,
+`app/modules/benchmark/versions.py`), the engine resolves the host's edition, applies its
+delta and records its label. MySQL, MariaDB, PostgreSQL, Redis, Oracle and ESXi declare
+editions now; the remaining families and the per-edition control deltas still need the
+edition's own document to be checked against, so they carry one label and no delta.
+
 Follow-up measured after the 2.9 pass: the controls each family carries are now the
 benchmark's own set as far as the collector can prove it, and
 `tests/test_benchmark_coverage.py` refuses a module that arrives with a rule it cannot

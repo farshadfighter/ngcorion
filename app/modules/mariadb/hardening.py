@@ -104,3 +104,10 @@ TEMPLATES.manual("MDB-5.3", "Set simple_password_check_minimal_length and enable
 TEMPLATES.manual("MDB-6.4", "chmod 640 the error log and 750 its directory.")
 TEMPLATES.manual("MDB-6.5", "chmod 640 the ssl_key file.")
 TEMPLATES.manual("MDB-7.5", "chmod 640 the binary log files.")
+
+
+# ── a control only MariaDB 11.4 carries ─────────────────────────────────
+
+_set("2.11", "require_secure_transport", "ON", "Refuse any connection that is not over TLS.",
+     warning="A client without TLS is refused outright; confirm every client supports TLS "
+             "before applying this.")

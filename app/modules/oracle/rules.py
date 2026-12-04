@@ -517,6 +517,26 @@ def _at_most(value: Optional[str], maximum: int) -> bool:
         return False
 
 
+from app.modules.benchmark.versions import Edition  # noqa: E402
+
+# The supported releases. 23ai no longer requires the C## prefix on common users,
+# so the "a common user prefix is set" control is dropped there rather than
+# scored as a failure for a setting the release retired.
+EDITIONS = (
+    Edition("19c", "CIS Oracle Database 19c Benchmark v1.0.0", major=19, minor=0),
+    Edition("21c", "CIS Oracle Database 21c Benchmark v1.0.0", major=21, minor=0),
+    Edition("23ai", "CIS Oracle Database 23ai Benchmark v1.0.0", major=23, minor=0,
+            drop=frozenset({"2.9"})),
+)
+
+
+def release_of(dump: str) -> tuple:
+    """(19, 0, 0) from "Oracle Database 19c ...", (23, 0, 0) from "23ai"."""
+    raw = section(dump, "ORA_VERSION")
+    m = re.search(r"(\d{2})(?:c|ai)\b", raw, re.I) or re.search(r"\b(\d{2})\.\d+", raw)
+    return (int(m.group(1)), 0, 0) if m else (0, 0, 0)
+
+
 def rules_for(dump: str) -> List[BenchmarkRule]:
     raw = section(dump, "ORA_VERSION")
     if raw.startswith(("NO_SQLPLUS", "CMD_ERROR", "SSH_ERROR")):

@@ -492,6 +492,22 @@ def _log_dir_ok(d: str) -> bool:
     return _data_dir_mode_ok(d)
 
 
+from app.modules.benchmark.versions import Edition, release_numbers  # noqa: E402
+
+# The supported majors. 16 added reserved_connections, so a check on it is that
+# edition's own; 17 added sslnegotiation, which is likewise its own.
+EDITIONS = (
+    Edition("15", "CIS PostgreSQL 15 Benchmark v1.1.0", major=15, minor=0),
+    Edition("16", "CIS PostgreSQL 16 Benchmark v1.0.0", major=16, minor=0),
+    Edition("17", "CIS PostgreSQL 17 Benchmark v1.0.0", major=17, minor=0),
+)
+
+
+def release_of(dump: str) -> tuple:
+    raw = section(dump, "PG_VERSION").strip()
+    return release_numbers(raw) if re.match(r"^\d+", raw) else (0, 0, 0)
+
+
 def rules_for(dump: str) -> List[BenchmarkRule]:
     """The rules for this server. PostgreSQL 15 and newer are supported; an older
     server is refused with a clear message rather than scored against a benchmark

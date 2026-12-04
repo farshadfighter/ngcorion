@@ -42,6 +42,26 @@ def _status_for(finding: Dict[str, Any]) -> CheckStatus:
     return CheckStatus.PASS if finding["compliant"] else CheckStatus.FAIL
 
 
+def _edition_of(spec, dump):
+    """(edition, release) for a family that declares editions, else (None, (0, 0, 0)).
+
+    A host below the oldest edition is refused by the module's own rules_for (it knows
+    the message to give); a host newer than the newest is scored against the newest and
+    the label says so. Any failure here leaves the audit running with the shared set.
+    """
+    if not spec.editions or not spec.release_of:
+        return None, (0, 0, 0)
+    try:
+        from app.modules.benchmark.versions import resolve
+        release = spec.release_of(dump)
+        if not release or release == (0, 0, 0):
+            return None, (0, 0, 0)
+        return resolve(spec.editions, release), release
+    except Exception:  # noqa: BLE001 - an edition must never fail an audit
+        logger.warning("[%s] edition could not be resolved", spec.key, exc_info=True)
+        return None, (0, 0, 0)
+
+
 class BenchmarkAuditService:
     """Audit runs of one benchmark module: execute (connect, collect, evaluate, store), and the session
     queries the routers serve.
@@ -87,6 +107,10 @@ class BenchmarkAuditService:
 
             dump = spec.redact(raw_dump)
             rules = filter_by_profile(spec.rules_for(dump), profile)
+            edition, release = _edition_of(spec, dump)
+            if edition is not None:
+                from app.modules.benchmark.versions import apply_edition
+                rules = filter_by_profile(apply_edition(edition, rules), profile)
             # The organisation's own benchmark is scored next to the standard one; a
             # broken row must not stop the audit.
             try:
@@ -108,7 +132,10 @@ class BenchmarkAuditService:
 
             session.status = "completed"
             benchmark_version = spec.benchmark
-            if spec.benchmark_for:
+            if edition is not None:
+                from app.modules.benchmark.versions import label_for
+                benchmark_version = label_for(edition, release, spec.label)
+            elif spec.benchmark_for:
                 try:
                     benchmark_version = spec.benchmark_for(dump) or spec.benchmark
                 except Exception:  # noqa: BLE001 - a label must never fail an audit

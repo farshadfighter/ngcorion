@@ -80,7 +80,7 @@ def mysql_vars(**fields):
 class TestRules:
     def test_rule_set(self):
         rules = R.all_rules()
-        assert len({r.id for r in rules}) == len(rules) == 74
+        assert len({r.id for r in rules}) == len(rules) == 75
         assert sum(r.manual for r in rules) == 21
 
     def test_real_capture(self):

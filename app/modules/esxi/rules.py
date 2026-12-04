@@ -502,6 +502,17 @@ def build_rules() -> List[BenchmarkRule]:
     return r
 
 
+from app.modules.benchmark.versions import release_numbers  # noqa: E402
+
+
+def release_of(dump: str) -> tuple:
+    """(major, minor, patch) of the host's ESXi release, or (0, 0, 0) when unknown."""
+    v = version(dump)
+    if not v or v == NOT_ESXI:
+        return (0, 0, 0)
+    return release_numbers(v)
+
+
 def rules_for(dump: str) -> List[BenchmarkRule]:
     """The rules for a dump (ESXi 7 or 8); ValueError when the host is not ESXi."""
     v = version(dump)

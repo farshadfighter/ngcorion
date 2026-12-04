@@ -149,3 +149,9 @@ _GUIDANCE = {
 for _r in R.all_rules():
     if _r.id not in TEMPLATES.templates:
         TEMPLATES.manual(_r.id, _GUIDANCE.get(_r.section, _r.remediation))
+
+
+# ── a control only MySQL 8.4 carries ────────────────────────────────────
+
+TEMPLATES.manual("MYSQL-2.9", "ALTER USER <name> IDENTIFIED WITH caching_sha2_password BY "
+                              "'<password>' for every account still on mysql_native_password.")

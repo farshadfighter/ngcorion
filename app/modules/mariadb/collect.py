@@ -48,6 +48,8 @@ def _priv_json() -> str:
 
 SQL_COMMANDS: Dict[str, str] = {
     "MDB_VERSION": _sql("SELECT VERSION()"),
+    # require_secure_transport exists from MariaDB 11.4; the query tolerates its
+    # absence on older releases because the JSON is built from the rows present.
     "MDB_VARS": _sql("SELECT JSON_OBJECTAGG(VARIABLE_NAME, VARIABLE_VALUE) "
                      "FROM information_schema.GLOBAL_VARIABLES"),
     "MDB_USERS": _sql(

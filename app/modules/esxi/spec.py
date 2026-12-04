@@ -8,9 +8,20 @@ from app.modules.benchmark.spec import ModuleSpec
 from app.modules.shared.hardening_backup import bundle_header
 from app.modules.software.hooks import save_single
 
+from app.modules.benchmark.versions import Edition
+
 from . import collect as C
 from . import rules as R
 from .hardening import TEMPLATES
+
+# The two benchmarks the module knows and the release each one covers. No control
+# delta is declared between them yet: every section the shared set carries is in
+# both documents, and a delta is only added once it has been checked against the
+# edition's own text.
+EDITIONS = (
+    Edition("7.0", "CIS VMware ESXi 7.0 Benchmark v1.3.0", major=7, minor=0),
+    Edition("8.0", "CIS VMware ESXi 8.0 Benchmark v1.0.0", major=8, minor=0),
+)
 
 # What a hardening run can change: advanced settings, services, firewall,
 # NTP/syslog/SNMP, boot and FIPS settings, vSwitch policies, and root's
@@ -56,7 +67,9 @@ SPEC = ModuleSpec(
     device_type=DeviceType.ESXI,
     log_module="esxi_cis",
     connector="ssh_esxi",
-    benchmark="CIS VMware ESXi 7.0 Benchmark v1.3.0 / ESXi 8.0 Benchmark v1.0.0",
+    benchmark="CIS VMware ESXi 7.0 Benchmark v1.3.0",
+    editions=EDITIONS,
+    release_of=R.release_of,
     collect=C.collect,
     rules_for=R.rules_for,
     all_rules=R.all_rules,
