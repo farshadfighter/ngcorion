@@ -1,63 +1,108 @@
 """
-Cisco IOS XR remediation.
+Cisco IOS XR remediation, one entry per control of the CIS Cisco IOS XR
+Benchmark v1.0.1.
 
-Every fix is written out as the exact configuration commands. None runs
-automatically: an IOS XR change is applied in a commit that takes effect at once,
-and this product has no guard that can roll a commit back yet. An AAA line with an
-unreachable server or an access-group on the management interface locks the
-operator out.
+Every fix is written out as the exact configuration commands and none runs
+automatically: an IOS XR change is applied in a commit that takes effect at
+once, and this product has no guard that can roll a commit back yet. An AAA line
+with an unreachable server or an access-group on the management interface locks
+the operator out.
 """
 
 from app.modules.benchmark.templates import TemplateSet
 
 TEMPLATES = TemplateSet()
 
-TEMPLATES.manual("IOSXR-1.1", "Upgrade to a supported IOS XR release (7.x or newer).")
-TEMPLATES.manual("IOSXR-1.2", "Change the default username and password at first login.")
-TEMPLATES.manual("IOSXR-2.1", "ssh server v2")
-TEMPLATES.manual("IOSXR-2.2", "telnet vrf default ipv4 server disable")
-TEMPLATES.manual("IOSXR-2.3", "http server disable")
-TEMPLATES.manual("IOSXR-3.1", "aaa authentication login default group <tacacs-group> local")
-TEMPLATES.manual("IOSXR-3.2", "username <name> group <group> secret 10 <hash>")
-TEMPLATES.manual("IOSXR-3.3", "Store secrets as type 10 (or 9); a type 7 secret is trivially "
-                              "reversible.")
-TEMPLATES.manual("IOSXR-4.1", "logging <address>")
-TEMPLATES.manual("IOSXR-4.2", "logging trap informational")
-TEMPLATES.manual("IOSXR-4.3", "ntp server <address>")
-TEMPLATES.manual("IOSXR-4.4", "ntp authentication-key <id> md5 <key>")
-TEMPLATES.manual("IOSXR-5.1", "no snmp-server community <name>; use SNMPv3 users instead.")
-TEMPLATES.manual("IOSXR-5.2", "snmp-server user <name> <group> v3 auth sha <key> priv aes 128 <key>")
-TEMPLATES.manual("IOSXR-6.1", "banner motd ^ Authorized access only ^")
-TEMPLATES.manual("IOSXR-6.2", "line console; exec-timeout 10; line default; exec-timeout 10")
-TEMPLATES.manual("IOSXR-7.1", "no cdp (or cdp on the specific interfaces that need it).")
-TEMPLATES.manual("IOSXR-7.2", "shutdown every interface that is not in use.")
-TEMPLATES.manual("IOSXR-8.1", "control-plane; management-plane; allow <peer> <protocol>")
-TEMPLATES.manual("IOSXR-8.2", "vty-pool default 0 99 line-template default")
-TEMPLATES.manual("IOSXR-9.1", "Apply an access-list to the management interfaces and the VTY lines.")
-TEMPLATES.manual("IOSXR-9.2", "Keep the commit history and set a commit comment on every change; "
-                              "enable auto-rollback.")
+# Beyond the benchmark: the release gate this rule set adds.
+TEMPLATES.manual("IOSXR-0.1", "Upgrade to a supported IOS XR release (7.x or newer).")
 
-# ── the expanded set ────────────────────────────────────────────────────
+# 1.1 authentication
+TEMPLATES.manual("IOSXR-1.1.1.1", "tacacs-server host <address> (two or more); aaa group server "
+                                  "tacacs+ <group> with both; aaa authentication login default "
+                                  "group <group> local")
+TEMPLATES.manual("IOSXR-1.1.1.2", "radius-server host <address> (two or more); aaa group server "
+                                  "radius <group> with both; aaa authentication login default "
+                                  "group <group> local")
+TEMPLATES.manual("IOSXR-1.1.3.1", "aaa authorization commands default group <group> local; "
+                                  "line default; authorization commands default")
+TEMPLATES.manual("IOSXR-1.1.5", "Define a group with only the task IDs each role needs and put "
+                                "every administrator in their own account.")
 
-TEMPLATES.manual("IOSXR-1.3", "Commit every change; an uncommitted change is lost at reload.")
-TEMPLATES.manual("IOSXR-1.4", "Track the IOS XR security advisories for the installed release.")
-TEMPLATES.manual("IOSXR-2.4", "ssh server algorithms <modern set>")
-TEMPLATES.manual("IOSXR-2.5", "line default: access-class <acl> ingress")
-TEMPLATES.manual("IOSXR-3.4", "tacacs-server host <address> key 7 <key>")
-TEMPLATES.manual("IOSXR-3.5", "aaa authorization commands default group <group> local")
-TEMPLATES.manual("IOSXR-3.6", "Give each administrator their own account.")
-TEMPLATES.manual("IOSXR-4.5", "logging console informational")
-TEMPLATES.manual("IOSXR-4.6", "clock timezone <zone> and keep NTP authenticated.")
-TEMPLATES.manual("IOSXR-5.3", "snmp-server user <name> <group> v3 auth sha <key> priv aes 128 <key>")
-TEMPLATES.manual("IOSXR-5.4", "snmp-server host <address> traps version 3 auth <user>")
-TEMPLATES.manual("IOSXR-6.3", "Store secrets with type 9 or 10 instead of clear text.")
-TEMPLATES.manual("IOSXR-6.4", "banner motd ^ Authorized access only ^")
-TEMPLATES.manual("IOSXR-6.5", "line console: exec-timeout 10 0")
-TEMPLATES.manual("IOSXR-7.3", "Shut down unused interfaces and remove their addresses.")
-TEMPLATES.manual("IOSXR-7.4", "management-plane: allow only ssh and snmp from the management "
-                             "prefixes.")
-TEMPLATES.manual("IOSXR-8.3", "Add control-plane policing for ICMP and management protocols.")
-TEMPLATES.manual("IOSXR-8.4", "radius-server host <address> key 7 <key> when RADIUS is the second "
-                             "AAA source.")
-TEMPLATES.manual("IOSXR-9.3", "commit comment '<ticket> <what changed>' on every change.")
-TEMPLATES.manual("IOSXR-9.4", "Configure commit auto-rollback.")
+# 1.2 device name and SSH
+TEMPLATES.manual("IOSXR-1.2.1", "hostname <name>")
+TEMPLATES.manual("IOSXR-1.2.2", "crypto key generate rsa modulus 2048 (or larger).")
+TEMPLATES.manual("IOSXR-1.2.3", "ssh timeout 60 (or less)")
+
+# 1.3 discovery and small servers
+TEMPLATES.manual("IOSXR-1.3.1", "no cdp (or cdp only on the interfaces that need discovery).")
+TEMPLATES.manual("IOSXR-1.3.2", "Remove every tcp-small-servers and udp-small-servers directive.")
+
+# 1.4 logging
+TEMPLATES.manual("IOSXR-1.4.1", "logging trap informational")
+TEMPLATES.manual("IOSXR-1.4.2", "logging buffered 64000 (or larger)")
+TEMPLATES.manual("IOSXR-1.4.3", "logging console critical")
+TEMPLATES.manual("IOSXR-1.4.4", "logging host <address> (or logging <address> vrf <vrf>)")
+TEMPLATES.manual("IOSXR-1.4.5", "logging trap informational")
+TEMPLATES.manual("IOSXR-1.4.6", "service timestamps log datetime msec")
+TEMPLATES.manual("IOSXR-1.4.7", "logging source-interface <interface>")
+
+# 1.5 SNMP
+TEMPLATES.manual("IOSXR-1.5.1", "no snmp-server community private")
+TEMPLATES.manual("IOSXR-1.5.2", "no snmp-server community public")
+TEMPLATES.manual("IOSXR-1.5.3", "Give every community read-only access (RO), and prefer SNMPv3 "
+                                "users.")
+TEMPLATES.manual("IOSXR-1.5.4", "snmp-server community <name> RO <ipv4-acl>")
+TEMPLATES.manual("IOSXR-1.5.5", "snmp-server host <address> traps version 3 priv <user>")
+TEMPLATES.manual("IOSXR-1.5.6", "snmp-server traps snmp authentication")
+TEMPLATES.manual("IOSXR-1.5.7", "snmp-server group <name> v3 priv")
+TEMPLATES.manual("IOSXR-1.5.8", "snmp-server user <name> <group> v3 auth sha <key> priv aes 128 "
+                                "<key>")
+
+# 1.6 administrative access
+TEMPLATES.manual("IOSXR-1.6.1", "telnet vrf default ipv4 server disable; line default; "
+                                "transport input ssh")
+TEMPLATES.manual("IOSXR-1.6.2", "line default; access-class <acl> ingress")
+TEMPLATES.manual("IOSXR-1.6.3", "line console; exec-timeout 10 0")
+
+# 1.7 banners
+TEMPLATES.manual("IOSXR-1.7.1", "banner login ^ Authorized access only. All activity is logged. ^")
+TEMPLATES.manual("IOSXR-1.7.2", "banner exec ^ Authorized access only. All activity is logged. ^")
+
+# 1.8 local credentials
+TEMPLATES.manual("IOSXR-1.8.1", "service password-encryption (AES); store every secret as type 10.")
+TEMPLATES.manual("IOSXR-1.8.2", "username <name> group <group> secret 10 <hash> for every local "
+                                "account.")
+TEMPLATES.manual("IOSXR-1.8.3", "password-policy minimum-length 15, upper-case 1, lower-case 1, "
+                                "digits 1, special-char 1.")
+
+# 1.9 management plane
+TEMPLATES.manual("IOSXR-1.9", "control-plane; management-plane; under each interface allow only "
+                              "ssh and snmp from the management prefixes.")
+
+# 2.1 routing protocol authentication
+TEMPLATES.manual("IOSXR-2.1.1.1", "router eigrp <asn>; address-family ipv4; interface <name>; "
+                                  "authentication keychain <chain>")
+TEMPLATES.manual("IOSXR-2.1.2.1", "router ospf <id>; area <area> authentication keychain <chain>")
+TEMPLATES.manual("IOSXR-2.1.3.1", "neighbor <peer>; password <key>")
+TEMPLATES.manual("IOSXR-2.1.4.1", "router isis <id>; lsp-password keychain <chain>; interface "
+                                  "<name>; hello-password keychain <chain>")
+TEMPLATES.manual("IOSXR-2.1.5.1", "router rip; interface <name>; authentication keychain <chain> "
+                                  "mode md5")
+TEMPLATES.manual("IOSXR-2.1.6", "key chain <name>; key <id>; key-string <type> <value>")
+
+# 2.2 NTP authentication
+TEMPLATES.manual("IOSXR-2.2.1.1", "ntp authenticate")
+TEMPLATES.manual("IOSXR-2.2.1.2", "ntp authentication-key <id> md5 <key>")
+TEMPLATES.manual("IOSXR-2.2.1.3", "ntp trusted-key <id>")
+TEMPLATES.manual("IOSXR-2.2.1.4", "ntp server <address> key <id>")
+TEMPLATES.manual("IOSXR-2.2.2", "ntp server <address> (an address, not a name)")
+
+# 2.3 and 2.4 first-hop redundancy
+TEMPLATES.manual("IOSXR-2.3.1", "router vrrp; interface <name>; address-family ipv4; vrrp <id>; "
+                                "text-authentication <password>")
+TEMPLATES.manual("IOSXR-2.4.1", "router hsrp; interface <name>; address-family ipv4; hsrp "
+                                "<group>; authentication <password>")
+
+# 3 forwarding plane
+TEMPLATES.manual("IOSXR-3.1", "interface <name>; ipv4 verify unicast source reachable-via rx (or "
+                              "loose where the design needs it).")

@@ -1,0 +1,626 @@
+[
+{
+"section": "1.1.1.1",
+"title": "Syslog logging should be configured",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Server Profiles > Syslog Ensure that a valid Syslog profile\nis configured, and that it points to a valid Syslog host. Navigate to Device > Log\nSettings Under System, verify that at least one Syslog entry exists and that at least\none entry has \"All Logs\" selected. Each Syslog entry must have a valid Syslog Profile\nattached.\nUnder Configuration, verify that at least one Syslog entry exists and that at least one\nentry has \"All Logs\" selected. Each Syslog entry must have a valid Syslog Profile\nattached.\nUnder User-ID, verify that at least one Syslog entry exists and that at least one entry\nhas \"All Logs\" selected. Each Syslog entry must have a valid Syslog Profile attached.\n\n                                                                                      Page 18\n\nUnder HIP Match (Host Information Profile), verify that at least one Syslog entry exists\nand that at least one entry has \"All Logs\" selected. Each Syslog entry must have a valid\nSyslog Profile attached.\nUnder IP-Tag, verify that at least one Syslog entry exists and that at least one entry has\n\"All Logs\" selected. Each Syslog entry must have a valid Syslog Profile attached.",
+"remediation": "Navigate to Device > Server Profiles > Syslog Choose Add Assign a Name to the\nProfile. Choose Add, and assign a server name in the Name field, add an IP address or\nFQDN in the Syslog Server field. Edit other fields as appropriate for your server.\nRepeat if multiple Syslog destinations are required.\nNavigate to Device > Log Settings Under System, add an entry. Define a Name and\na Filter setting. Under Forward Methods, add a Syslog Profile in the Syslog\nsection. Ensure that at least one of the Log Settings Configuration entries has it's\nFilter setting at All Logs\nUnder Configuration, add an entry. Define a Name and a Filter setting. Under\nForward Methods, add a Syslog Profile in the Syslog section. Ensure that at least\none of the Log Settings Configuration entries has it's Filter setting at All Logs\nUnder User-ID, add an entry. Define a Name and a Filter setting. Under Forward\nMethods, add a Syslog Profile in the Syslog section. Ensure that at least one of the\nLog Settings Configuration entries has it's Filter setting at All Logs\nUnder HIP Match (Host Information Profile), add an entry. Define a Name and a Filter\nsetting. Under Forward Methods, add a Syslog Profile in the Syslog section.\nEnsure that at least one of the Log Settings Configuration entries has it's Filter setting\nat All Logs\nUnder IP-Tag, add an entry. Define a Name and a Filter setting. Under Forward\nMethods, add a Syslog Profile in the Syslog section. Ensure that at least one of the\nLog Settings Configuration entries has it's Filter setting at All Logs"
+},
+{
+"section": "1.1.1.2",
+"title": "SNMPv3 traps should be configured",
+"kind": "Automated",
+"level": "L2",
+"audit": "Navigate to Device > Server Profiles > SNMP Traps\nEnsure that a valid SNMP profile is configured, that version V3 is selected, and that it\npoints to a valid SNMPv3 host. User, EngineID and Password fields should be\ncompleted appropriately\nNavigate to Device > Log Settings Under System, verify that at least one SNMP\nentry exists, corresponding to an SNMPv3 Server Profile and that at least one entry has\n\"All Logs\" selected.\n\n                                                                                      Page 21\n\nUnder Configuration, verify that at least one SNMP entry exists, corresponding to an\nSNMPv3 Server Profile and that at least one entry has \"All Logs\" selected.\nUnder User-ID, verify that at least one SNMP entry exists, corresponding to an\nSNMPv3 Server Profile and that at least one entry has \"All Logs\" selected.\nUnder HIP Match (Host Information Profile), verify that at least one SNMP entry exists,\ncorresponding to an SNMPv3 Server Profile and that at least one entry has \"All Logs\"\nselected.\nUnder IP-Tag, verify that at least one SNMP entry exists, corresponding to an SNMPv3\nServer Profile and that at least one entry has \"All Logs\" selected.",
+"remediation": "Navigate to Device > Server Profiles > SNMP Trap Choose Add Assign a Name to\nthe Profile, and specify version V3. Choose Add, and assign a server name in the Name\nfield, add an IP address or FQDN in the SNMP Manager field. Edit the Password fields\nas appropriate for your server. Repeat if multiple Syslog destinations are required.\nNavigate to Device > Log Settings Under System, add an entry. Define a Name and\na Filter setting. Under Forward Methods, add a SNMP Profile in the SNMP\nsection. Ensure that at least one of the Log Settings Configuration entries has its\nFilter setting at All Logs\nUnder Configuration, add an entry. Define a Name and a Filter setting. Under\nForward Methods, add a SNMP Profile in the SNMP section. Ensure that at least one\nof the Log Settings Configuration entries has its Filter setting at All Logs\nUnder User-ID, add an entry. Define a Name and a Filter setting. Under Forward\nMethods, add a SNMP Profile in the SNMP section. Ensure that at least one of the Log\nSettings Configuration entries has its Filter setting at All Logs\nUnder HIP Match (Host Information Profile), add an entry. Define a Name and a Filter\nsetting. Under Forward Methods, add a SNMP Profile in the SNMP section. Ensure\nthat at least one of the Log Settings Configuration entries has its Filter setting at All\nLogs\nUnder IP-Tag, add an entry. Define a Name and a Filter setting. Under Forward\nMethods, add a SNMP Profile in the SNMP section. Ensure that at least one of the Log\nSettings Configuration entries has its Filter setting at All Logs"
+},
+{
+"section": "1.1.2",
+"title": "Ensure 'Login Banner' is set",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Management > General Settings.\nVerify that Login Banner is set appropriately for your organization.",
+"remediation": "Navigate to Device > Setup > Management > General Settings.\nSet Login Banner as appropriate for your organization."
+},
+{
+"section": "1.1.3",
+"title": "Ensure 'Enable Log on High DP Load' is enabled",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Management > Logging and Reporting Settings\n> Log Export and Reporting.\nVerify Enable Log on High DP Load is checked.",
+"remediation": "Navigate to Device > Setup > Management > Logging and Reporting Settings\n> Log Export and Reporting.\nSet the Enable Log on High DP Load box to checked."
+},
+{
+"section": "1.2.1",
+"title": "Ensure 'Permitted IP Addresses' is set to those necessary for device management",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Interfaces > Management.\nVerify that Permitted IP Addresses is limited only to those necessary for device\nmanagement.",
+"remediation": "Navigate to Device > Setup > Interfaces > Management.\nSet Permitted IP Addresses to only those necessary for device management for the\nSSH and HTTPS protocols. If no profile exists, create one that has these addresses set."
+},
+{
+"section": "1.2.2",
+"title": "Ensure 'Permitted IP Addresses' is set for all management profiles where SSH, HTTPS, or SNMP is enabled",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Network > Network Profiles > Interface Management.\nIn each profile, for each of the target protocols (SNMP, HTTPS, SSH), verify that\nPermitted IP Addresses is limited to those necessary for device management.",
+"remediation": "Navigate to Network > Network Profiles > Interface Management.\nIn each profile, for each of the target protocols (SNMP, HTTPS, SSH), set Permitted\nIP Addresses to only include those necessary for device management. If no profile\nexists, create one that has these options set."
+},
+{
+"section": "1.2.3",
+"title": "Ensure HTTP and Telnet options are disabled for the management interface",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Interfaces > Management.\nVerify that the HTTP and Telnet options are both unchecked.",
+"remediation": "Navigate to Device > Setup > Interfaces > Management.\nSet the HTTP and Telnet boxes to unchecked."
+},
+{
+"section": "1.2.4",
+"title": "Ensure HTTP and Telnet options are disabled for all management profiles",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Network > Network Profiles > Interface Management. For each\nInterface Management profile verify that the HTTP and Telnet options are both\nunchecked.",
+"remediation": "Navigate to Network > Network Profiles > Interface Management. For each\nProfile, set the HTTP and Telnet boxes to unchecked."
+},
+{
+"section": "1.2.5",
+"title": "Ensure valid certificate is set for browser-based administrator interface",
+"kind": "Automated",
+"level": "L2",
+"audit": "Verify that the certificate used to secure HTTPS sessions meets the criteria by\nreviewing the appropriate certificate:\nNavigate to Device > Certificate Management > Certificates\nVerify that this Certificate is properly applied to the Management Interface:\nNavigate to Device > Setup > Management > General Settings > SSL/TLS\nService Profile",
+"remediation": "Create or acquire a certificate that meets the stated criteria and set it:\nNavigate to Device > Certificate Management > Certificates\n\n\n\n                                                                                       Page 37\n\nImport an appropriate Certificate for your administrative session, from a trusted\nCertificate Authority.\nNavigate to Device > Certificate Management > SSL/TLS Service Profile\nChoose or import the certificate you want to use for the web based administrative\nsession.\nNavigate to Device > Setup > Management > General Settings > SSL/TLS\nService Profile\nChoose the Service Profile that you have configured"
+},
+{
+"section": "1.3.1",
+"title": "Ensure 'Minimum Password Complexity' is enabled",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Management > Minimum Password Complexity.\nVerify Enabled is checked\nEnsure that the various password settings to values that are appropriate to your\norganization. Non-zero values should be set for Minimum Uppercase, Lowercase and\nSpecial Characters. \"Block Username Inclusion\" should be enabled.",
+"remediation": "Navigate to Device > Setup > Management > Minimum Password Complexity.\nSet Enabled to be checked\n\n\n\n\n                                                                                Page 40\n\nSet that the various password settings to values that are appropriate to your\norganization. It is suggested that there at least be some special characters enforced,\nand that a minimum length be set. Ensure that non-zero values are set for Minimum\nUppercase, Lowercase and Special Characters. \"Block Username Inclusion\" should be\nenabled.\nOperationally, dictionary words should be avoided for all passwords - passphrases are a\nmuch better alternative."
+},
+{
+"section": "1.3.2",
+"title": "Ensure 'Minimum Length' is greater than or equal to 12",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Management > Minimum Password Complexity.\nVerify Minimum Length is greater than or equal to 12",
+"remediation": "Navigate to Device > Setup > Management > Minimum Password Complexity.\nSet Minimum Length to greater than or equal to 12"
+},
+{
+"section": "1.3.3",
+"title": "Ensure 'Minimum Uppercase Letters' is greater than or equal to 1",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Management > Minimum Password Complexity\nVerify Minimum Uppercase Letters is greater than or equal to 1",
+"remediation": "Navigate to Device > Setup > Management > Minimum Password Complexity\nSet Minimum Uppercase Letters to greater than or equal to 1"
+},
+{
+"section": "1.3.4",
+"title": "Ensure 'Minimum Lowercase Letters' is greater than or equal to 1",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Management > Minimum Password Complexity\nVerify Minimum Lowercase Letters is greater than or equal to 1",
+"remediation": "Navigate to Device > Setup > Management > Minimum Password Complexity\nSet Minimum Lowercase Letters to greater than or equal to 1"
+},
+{
+"section": "1.3.5",
+"title": "Ensure 'Minimum Numeric Letters' is greater than or equal to 1",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Management > Minimum Password Complexity`\nVerify Minimum Numeric Letters is greater than or equal to 1",
+"remediation": "Navigate to Device > Setup > Management > Minimum Password Complexity\nSet Minimum Numeric Letters to greater than or equal to 1"
+},
+{
+"section": "1.3.6",
+"title": "Ensure 'Minimum Special Characters' is greater than or equal to 1",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Management > Minimum Password Complexity\nVerify Minimum Special Characters is greater than or equal to 1",
+"remediation": "Navigate to Device > Setup > Management > Minimum Password Complexity\nSet Minimum Special Characters to greater than or equal to 1"
+},
+{
+"section": "1.3.7",
+"title": "Ensure 'Required Password Change Period' is less than or equal to 90 days",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Management > Minimum Password Complexity.\nVerify Required Password Change Period (days) is less than or equal to 90",
+"remediation": "Navigate to Device > Setup > Management > Minimum Password Complexity.\nSet Required Password Change Period (days) to less than or equal to 90"
+},
+{
+"section": "1.3.8",
+"title": "Ensure 'New Password Differs By Characters' is greater than or equal to 3",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Management > Minimum Password Complexity\nVerify New Password Differs By Characters is set to greater than or equal to 3",
+"remediation": "Navigate to Device > Setup > Management > Minimum Password Complexity\nSet New Password Differs By Characters to 3 or more"
+},
+{
+"section": "1.3.9",
+"title": "Ensure 'Prevent Password Reuse Limit' is set to 24 or more passwords",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Management > Minimum Password Complexity.\nVerify Prevent Password Reuse Limit is greater than or equal to 24",
+"remediation": "Navigate to Device > Setup > Management > Minimum Password Complexity.\nSet Prevent Password Reuse Limit to greater than or equal to 24"
+},
+{
+"section": "1.3.10",
+"title": "Ensure 'Password Profiles' do not exist",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Password Profiles.\nVerify Password Profiles weaker than the recommended minimum password complexity\nsettings do not exist.",
+"remediation": "Navigate to Device > Password Profiles.\nEnsure Password Profiles weaker than the recommended minimum password\ncomplexity settings do not exist."
+},
+{
+"section": "1.4.1",
+"title": "Ensure 'Idle timeout' is less than or equal to 10 minutes for device management",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Management > Authentication Settings.\nVerify Idle Timeout is less than or equal to 10.",
+"remediation": "Navigate to Device > Setup > Management > Authentication Settings.\nSet Idle Timeout to less than or equal to 10."
+},
+{
+"section": "1.4.2",
+"title": "Ensure 'Failed Attempts' and 'Lockout Time' for Authentication Profile are properly configured",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Authentication Profile.\nVerify Failed Attempts is set a non-zero organization-defined value.\nVerify Lockout Time is set to a non-zero organization-defined value.",
+"remediation": "Navigate to Device > Authentication Profile.\nSet Failed Attempts to the non-zero organization-defined value.\nSet Lockout Time to the non-zero organization-defined value."
+},
+{
+"section": "1.5.1",
+"title": "Ensure 'V3' is selected for SNMP polling",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Operations > Miscellaneous > SNMP Setup\nVerify V3 is selected.",
+"remediation": "Navigate to Device > Setup > Operations > Miscellaneous > SNMP Setup\nSelect V3.\nIn order to be usable, the User and View sections of this dialog should also be\ncompleted. These settings need to match the settings in the organization's NMS\n(Network Management System)"
+},
+{
+"section": "1.6.1",
+"title": "Ensure 'Verify Update Server Identity' is enabled",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Services > Services.\nVerify that the Verify Update Server Identity box is checked.",
+"remediation": "Navigate to Device > Setup > Services > Services.\nSet the Verify Update Server Identity box to checked."
+},
+{
+"section": "1.6.2",
+"title": "Ensure redundant NTP servers are configured appropriately",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Services > Services.\nVerify Primary NTP Server Address is set appropriately.\nVerify Secondary NTP Server Address is set appropriately.",
+"remediation": "Navigate to Device > Setup > Services > Services.\nSet Primary NTP Server Address appropriately.\nSet Secondary NTP Server Address appropriately."
+},
+{
+"section": "1.6.3",
+"title": "Ensure that the Certificate Securing Remote Access VPNs is Valid",
+"kind": "Manual",
+"level": "L1",
+"audit": "Verify that the certificate being used to secure the VPN meets the criteria listed above:\nNavigate to Device > Certificate Management > Certificates\nEnsure that a valid certificate is applied to the HTTPS portal:\n\n\n\n                                                                                       Page 73\n\nNavigate to Network > GlobalProtect > Portals > Portal Configuration >\n(Select the Portal being assessed) > Authentication > SSL/TLS Profile\nEnsure that a valid certificate is applied to the GlobalProtect Gateway:\nNavigate to Network > GlobalProtect > Gateways > (Select the Gateway\nbeing Assessed) > Authentication > SSL/TLS Service Profile\nEnsure that the correct Certificate is selected. Ensure that the Minimum TLS version is\nconfigured to be 1.1 or higher (TLSv1.2 is recommended).",
+"remediation": "Create a CSR and install a certificate from a public CA (Certificate Authority) here:\nNavigate to Device > Certificate Management > Certificates\nApply a valid certificate to the HTTPS portal:\nNavigate to Network > GlobalProtect > Portals > Portal Configuration >\nAuthentication > SSL/TLS Profile\nApply a valid certificate to the GlobalProtect Gateway:\nNavigate to Network > GlobalProtect > Gateways > Authentication > SSL/TLS\nService Profile Configure the Service Profile to use the correct certificate\nEnsure that the Minimum TLS version is set to 1.1 or 1.2 (1.2 is recommended)."
+},
+{
+"section": "1.7.1",
+"title": "Enabling Post-Quantum (PQ) on IKEv2 VPNs",
+"kind": "Manual",
+"level": "L2",
+"audit": "Navigate to Network > Network Profiles > IKE Gateways.\nOn gateways that has IKEv2 enabled, click into it and navigate to Advanced Options.\nOn IKEv2 section, navigate to PQ PPK section.\nVerify that Enable Post-Quantum Pre-Shared Key (PPK) is checked.\nNegotiation mode should be set to Mandatory if both sides of VPN supports PQ.\nNegotiation mode should be set to Preferred if you don't know or don't have control\nover whether the peer supports RFC 8784. Preferred mode preserves backward\ncompatibility to ensure connections fall back instead of dropping.\nIf both sides of VPN supports more than 1 PPK key ID, then multiple PPK key ID should\nbe configured. Configuring multiple PQ PPKs is most secure because it adds a random\nelement to PQ PPK selection.\n\n\n\n                                                                                   Page 77",
+"remediation": "Navigate to Network > Network Profiles > IKE Gateways.\nOn gateways that has IKEv2 enabled, click into it and navigate to Advanced Options.\nOn IKEv2 section, navigate to PQ PPK section.\nCheck Enable Post-Quantum Pre-Shared Key (PPK) option.\nNegotiation mode should be set to Mandatory if both sides of VPN supports PQ.\nNegotiation mode should be set to Preferred if you don't know or don't have control\nover whether the peer supports RFC 8784. Preferred mode preserves backward\ncompatibility to ensure connections fall back instead of dropping.\nIf both sides of VPN supports more than 1 PPK key ID, then multiple PPK key ID should\nbe configured. Configuring multiple PQ PPKs is most secure because it adds a random\nelement to PQ PPK selection."
+},
+{
+"section": "2.1",
+"title": "Ensure that IP addresses are mapped to usernames",
+"kind": "Automated",
+"level": "L2",
+"audit": "To validate if this recommendation has been met, look at the Source User column in\nthe URL Filtering or Traffic logs (Monitor > Logs > URL Filtering and Logs >\nTraffic Logs, respectively.)\nUser traffic originating from a trusted zone should identify a username.",
+"remediation": "To Set User-ID Agents:\nNavigate to Device > User Identification > User-ID Agents\nSet the Name, IP Address and Port of the User-ID Agent`\nEnable User Identification for each monitored zone that will have user accounts:\nNavigate to Network > Zone, for each relevant zone enable User\nIdentification\nTo Set Terminal Services Agents:\n\n\n\n                                                                                   Page 80\n\nNavigate to Device > Terminal Services Agents Set the Name, IP Address and\nPort of the Terminal Services Agent\nEnable User Identification for each monitored zone that will have Terminal Servers:\nNavigate to Network > Zone, enable User Identification"
+},
+{
+"section": "2.2",
+"title": "Ensure that WMI probing is disabled",
+"kind": "Automated",
+"level": "L2",
+"audit": "Navigate to Device > User Identification > User Mapping > Palo Alto\nNetworks User ID Agent Setup.\nVerify that Enable Probing is not checked.",
+"remediation": "Navigate to Device > User Identification > User Mapping > Palo Alto\nNetworks User ID Agent Setup.\nSet Enable Probing so it is unchecked."
+},
+{
+"section": "2.3",
+"title": "Ensure that User-ID is only enabled for internal trusted interfaces",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Network > Network Profiles > Interface Management.\nVerify that User-ID is only enabled for interfaces that are both internal and trusted.",
+"remediation": "Navigate to Network > Network Profiles > Interface Management.\nSet User-ID to be checked only for interfaces that are both internal and trusted;\nuncheck it for all other interfaces."
+},
+{
+"section": "2.4",
+"title": "Ensure that 'Include/Exclude Networks' is used if User-ID is enabled",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > User Identification > User Mapping > Include/Exclude\nNetworks.\nVerify that all trusted internal networks have a Discovery value of Include.\nVerify that all untrusted external networks have a Discovery value of Exclude. Note that\nany value in the trusted networks list implies that all other networks are untrusted.",
+"remediation": "Navigate to Device > User Identification > User Mapping > Include/Exclude\nNetworks.\nSet all trusted internal networks to have a Discovery value of Include.\nSet all untrusted external networks to have a Discovery value of Exclude. Note that any\nvalue in the trusted networks list implies that all other networks are untrusted."
+},
+{
+"section": "2.5",
+"title": "Ensure that the User-ID Agent has minimal permissions if User-ID is enabled",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to Active Directory Users and Computers for the Active Directory under\nconsideration.\nVerify that the service account for the User-ID agent is not a member of any groups\nother than Event Log Readers, Distributed COM Users, and Domain Users (for the\nintegrated, on-device User-ID agent) or Event Log Readers, Server Operators, and\nDomain Users (for the Windows User-ID agent.)",
+"remediation": "Navigate to Active Directory Users and Computers.\n\n\n\n\n                                                                                    Page 88\n\nSet the service account for the User-ID agent so that it is only a member of the Event\nLog Readers, Distributed COM Users, and Domain Users (for the integrated, on-device\nUser-ID agent) or the Event Log Readers, Server Operators, and Domain Users groups\n(for the Windows User-ID agent.)"
+},
+{
+"section": "2.6",
+"title": "Ensure that the User-ID service account does not have interactive logon rights",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Active Directory Group Policies.\nVerify that Group Policies restricts the interactive logon privilege for the User-ID service\naccount.\nor\nNavigate to Active Directory Managed Service Accounts.\nVerify that Managed Service Accounts restricts the interactive logon privilege for the\nUser-ID service account.",
+"remediation": "Navigate to Active Directory Group Policies.\nSet Group Policies to restrict the interactive logon privilege for the User-ID service\naccount.\nor\nNavigate to Active Directory Managed Service Accounts.\nSet Managed Service Accounts to restrict the interactive logon privilege for the User-ID\nservice account."
+},
+{
+"section": "2.7",
+"title": "Ensure remote access capabilities for the User-ID service account are forbidden.",
+"kind": "Manual",
+"level": "L1",
+"audit": "ing is operating-system dependent. For instance, in Windows Active Directory, this\naccount should not be included in any group that grants the account access to VPN or\nWireless access. In addition, domain administrative accounts should not have remote\ndesktop (RDP) access to all domain member workstations.",
+"remediation": "Remove this account from all groups that might grant remote access to the network, or\nto any network services or hosts. Remediation is operating-system dependent. For\ninstance, in Windows Active Directory, this account should be removed from any group\nthat grants the account access to VPN or Wireless access. In addition, domain\nadministrative accounts by default have remote desktop (RDP) access to all domain\nmember workstations - this should be explicitly denied for this account."
+},
+{
+"section": "2.8",
+"title": "Ensure that security policies restrict User-ID Agent traffic from crossing into untrusted zones",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Services > Services Features > Service Route\nConfiguration > Customize.\nClick on the protocol in use (IPv4 and/or IPv6).\nClick UID Agent.\nClick on the address object for the UID Agent's IP address.\nVerify SOURCE/NAME is set to 'Deny msrpc to untrusted'.\nVerify SOURCE/ZONE is set to 'INSIDE'.\nVerify SOURCE/Address is set to the Address object for the UID Agent.\nVerify DESTINATION/ZONE is set to 'GUEST' and 'OUTSIDE'.\nVerify DESTINATION/Address is set to 'any'.\nVerify DESTINATION/Application is set to 'msrpc'.\nVerify DESTINATION/Service is set to 'application-default'.\nVerify DESTINATION/Action is set to 'Block' (red circle with diagonal line).\n\n\n\n                                                                                       Page 94",
+"remediation": "Navigate to Device > Setup > Services > Services Features > Service Route\nConfiguration > Customize.\nClick on the protocol in use (IPv4 and/or IPv6).\nClick UID Agent.\nClick on the address object for the UID Agent's IP address.\nSet SOURCE/NAME to 'Deny msrpc to untrusted'.\nSet SOURCE/ZONE to 'INSIDE'.\nSet SOURCE/Address to the Address object for the UID Agent.\nSet DESTINATION/ZONE to 'GUEST' and 'OUTSIDE'.\nSet DESTINATION/Address to 'any'.\nSet DESTINATION/Application to 'msrpc'.\nSet DESTINATION/Service to 'application-default'.\nSet DESTINATION/Action to 'Block' (red circle with diagonal line)."
+},
+{
+"section": "3.1",
+"title": "Ensure a fully-synchronized High Availability peer is configured",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > High Availability > HA Communications.\nIn the HA Communications. >Data Link (HA2) section, verify that the correct\ninterface is selected. Verify the desired protocol (IPv4 or IPv6) is selected. Verify\nthe correct Transport is selected. Verify the Enable Session Synchronization box is\nchecked.",
+"remediation": "Navigate to Device > High Availability > HA Communications.\nClick HA Communications. Click Data Link (HA2). Select the correct interface.\nSelect the desired protocol (IPv4 or IPv6). Select the correct Transport. Set the\nEnable Session Synchronization box to be checked.\nChoose Save Configuration."
+},
+{
+"section": "3.2",
+"title": "Ensure 'High Availability' requires Link Monitoring and/or Path Monitoring",
+"kind": "Automated",
+"level": "L1",
+"audit": "To verify Link Monitoring from GUI:\nNavigate to Device > High Availability > Link and Path Monitoring. In the\nLink Monitoring section, verify the correct interfaces are in the Link Group and\nGroup Failure Conditions Under the Link Monitoring section, verify Failure\nCondition is set to Any. Verify Enabled button is checked.\nTo verify Path Monitoring from GUI:\nNavigate to Device > High Availability > Link and Path Monitoring. In the\nPath Monitoring section, verify Option is set correctly. Verify Failure Condition is\nset to Any. Verify Name, IP Address, Failure Condition is set correctly. Verify\nDefault setting is set to Any. Verify Enabled button is checked.",
+"remediation": "To set Link Monitoring from GUI:\n\n\n\n\n                                                                                       Page 100\n\nNavigate to Device > High Availability > Link and Path Monitoring. Click\nLink Monitoring. Set the correct interfaces to the Link Group and Group Failure\nConditions. Click Link Monitoring. Set Failure Condition to Any. Check Enabled\nbutton.\nTo set Path Monitoring from GUI:\nNavigate to Device > High Availability > Link and Path Monitoring. Click\nPath Monitoring. Set Option correctly. Set Failure Condition to Any. Set Name,\nIP Address, Failure Condition correctly. Set Default setting to Any. Check\nEnabled button."
+},
+{
+"section": "3.3",
+"title": "Ensure 'Passive Link State' and 'Preemptive' are configured appropriately",
+"kind": "Manual",
+"level": "L1",
+"audit": "To ensure Active/Passive Settings are configured correctly:\nNavigate to Device > High Availability > General > Active/Passive\nSettings.\nVerify Passive Link State is set to auto.\nTo ensure Election Settings are configured correctly:\nNavigate to Device > High Availability > Election Settings.\nVerify Preemptive is disabled.",
+"remediation": "To set Active/Passive Settings correctly:\nNavigate to Device > High Availability > General > Active/Passive\nSettings.\nSet Passive Link State to auto.\nTo set Election Settings correctly:\nNavigate to Device > High Availability > Election Settings.\nSet Preemptive to be disabled.\n\n\n                                                                                       Page 102"
+},
+{
+"section": "4.1",
+"title": "Ensure 'Antivirus Update Schedule' is set to download and install updates hourly",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Dynamic Updates > Antivirus Update Schedule.\nVerify that Action is set to Download and Install.\nVerify that Recurrence is set to Hourly.",
+"remediation": "Navigate to Device > Dynamic Updates > Antivirus Update Schedule.\nSet Action to Download and Install.\nSet Recurrence to Hourly."
+},
+{
+"section": "4.2",
+"title": "Ensure 'Applications and Threats Update Schedule' is set to download and install updates at daily or shorter intervals",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Dynamic Updates > Application and Threats Update\nSchedule.\nVerify that Action is set to Download and Install.\nVerify that Recurrence is set to Daily, Hourly or Every 30 Minutes",
+"remediation": "Navigate to Device > Dynamic Updates > Application and Threats Update\nSchedule.\nSet Action to Download and Install.\nSet Recurrence to Daily, Hourly or Every 30 Minutes"
+},
+{
+"section": "5.1",
+"title": "Ensure that WildFire file size upload limits are maximized",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > WildFire.\nNavigate to the General Settings sections.\nVerify the maximum size for each file type at the defaults or larger, to a size that is as\nlarge enough to account for \"large\" files, but not large enough to affect performance of\nthe hardware.",
+"remediation": "Navigate to Device > Setup > WildFire.\nClick the General Settings edit icon.\nSet the maximum size for each file type are larger than the defaults, to a size that is as\nlarge enough to account for \"large\" files, but not large enough to affect performance of\nthe hardware.\nIn PAN-OS 9.x and higher, the default file sizes for WildFire are:\n\n   \u2022     pe (Portable Executable) - 16MB\n\n                                                                                     Page 110\n\n   \u2022   apk (Android Application)- 10MB\n   \u2022   pdf (Portable Document Format) - 3072KB\n   \u2022   ms-office (Microsoft Office) \u2014 16384KB\n   \u2022   jar (Packaged Java class file) \u2014 5MB\n   \u2022   flash (Adobe Flash) \u2014 5MB\n   \u2022   MacOSX (DMG/MAC-APP/MACH-O PKG files) \u2014 10MB\n   \u2022   archive (RAR and 7z files) \u2014 50MB\n   \u2022   linux (ELF files) \u2014 50MB\n   \u2022   script (JScript, VBScript, PowerShell, and Shell Script)- 20KB\n\nIn PAN-OS 9.x and higher, the maximum file sizes for Wildfire are:\n\n   \u2022   pe (Portable Executable) - 50MB\n   \u2022   apk (Android Application)- 50MB\n   \u2022   pdf (Portable Document Format) - 51200KB\n   \u2022   ms-office (Microsoft Office) \u2014 51200KB\n   \u2022   jar (Packaged Java class file) \u2014 20MB\n   \u2022   flash (Adobe Flash) \u2014 10MB\n   \u2022   MacOSX (DMG/MAC-APP/MACH-O PKG files) \u2014 50MB\n   \u2022   archive (RAR and 7z files) \u2014 50MB\n   \u2022   linux (ELF files) \u2014 50MB\n   \u2022   script (JScript, VBScript, PowerShell, and Shell Script)- 4096KB"
+},
+{
+"section": "5.2",
+"title": "Ensure a WildFire Analysis profile is enabled for all security policies",
+"kind": "Automated",
+"level": "L1",
+"audit": "To verify WildFire Analysis Profile:\n\n   \u2022     Navigate to Objects > Security Profiles > WildFire Analysis Profile\n         verify that a profile exists.\n\nTo verify File Blocking Rules:\n\n   \u2022     For each Security Policy were the action is set to Allow, edit the Rule and\n         navigate to Actions > Profile Setting. Ensure that the WildFire\n         Analysis is set to Allow and verify that a profile is set.\n\nIf Group Profiles are used:\n\n   \u2022     Navigate to Policies > Security\n   \u2022     For each Security Policy were the action is set to Allow, edit the Rule and\n         navigate to Actions > Profile Setting. Ensure that the Profile Type is set\n         to Group.\n   \u2022     Navigate to Objects > Security Profile Groups. Open the Security Profile Group\n         used above, and ensure that the Wildfire Analysis Profile is set.",
+"remediation": "To Set File Blocking Profile:\n\n   \u2022     Navigate to Objects > Security Profiles > WildFire Analysis Profile.\n\n\n                                                                                     Page 113\n\n   \u2022    Create a WildFire profile that has 'Application Any', 'File Types Any', and\n        'Direction Both'\n\nTo Set WildFire Analysis Rules:\n\n   \u2022    Navigate to Policies > Security.\n   \u2022    For each Security Policy Rule where the action is \"Allow\", Navigate to Actions >\n        Profile Setting > WildFire Analysis and set a WildFire Analysis profile.\n\nGroup Profiles can also be used. To take this approach:\n\n   \u2022    Navigate to Objects > Security Profile Groups. Create a Security Profile\n        Group, and ensure that (among other settings) the Wildfire Analysis\n        Profile is set to the created profile.\n   \u2022    Navigate to Policies > Security. For each Security Policy Rule where the\n        action is \"Allow\", Navigate to Actions > Profile Setting. Modify the Profile\n        Type to Group, and set the Group Profile to the created Security Profile Group."
+},
+{
+"section": "5.3",
+"title": "Ensure forwarding of decrypted content to WildFire is enabled",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > Content-ID > Content-ID Settings.\nVerify that Allow forwarding of decrypted content is checked.",
+"remediation": "Navigate to Device > Setup > Content-ID > Content-ID Settings.\nSet Allow forwarding of decrypted content to be checked. Note that SSL\nForward Proxy must be configured for this setting to be effective."
+},
+{
+"section": "5.4",
+"title": "Ensure all WildFire session information settings are enabled",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Setup > WildFire > Session Information Settings.\nVerify that every option is enabled.",
+"remediation": "Navigate to Device > Setup > WildFire > Session Information Settings.\nSet every option to be enabled."
+},
+{
+"section": "5.5",
+"title": "Ensure alerts are enabled for malicious files detected by WildFire",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Objects > Log Forwarding.\nVerify that the WildFire log type is configured to generate alerts using the desired\nalerting mechanism(s).",
+"remediation": "From GUI, configure some combination of the following Server Profiles:\nConfigure the Email Server: Select Device > Server Profiles > Email Click Add\nEnter a name for the Profile. Select the virtual system from the Location drop down\nmenu (if applicable) Click Add\nConfigure the Syslog Server: Select Device > Server Profiles > Syslog > Add\nEnter Name, Display Name, Syslog Server, Transport, Port, Format,\nFacility Click OK Click Commit to save the configuration\nConfigure the SMTP Server: Select Device > Server Profiles > Email Select\nAdd, Name, Display Name, From, To, Additional Recipients, Gateway IP\nor Hostname Click OK Click Commit to save the configuration\n\n\n                                                                                  Page 119\n\nNavigate to Objects, Log Forwarding Choose Add, set the log type to \"wildfire\", add\nthe filter \"(verdict neq benign)\", then add log destinations for SNMP, Syslog, Email or\nHTTP as required."
+},
+{
+"section": "5.6",
+"title": "Ensure 'WildFire Update Schedule' is set to download and install updates in real-time",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Dynamic Updates > WildFire Update Schedule.\nVerify that Recurrence is set to Real-time.",
+"remediation": "Navigate to Device > Dynamic Updates > WildFire Update Schedule.\nSet Recurrence is set to Real-time."
+},
+{
+"section": "5.7",
+"title": "Choosing Wildfire public cloud region",
+"kind": "Manual",
+"level": "L2",
+"audit": "Navigate to Device > Setup > WildFire.\nNavigate to the General Settings sections.\nVerify that WildFire Public Cloud is set to your appropriate region.",
+"remediation": "Navigate to Device > Setup > WildFire.\nNavigate to the General Settings sections.\nClick the General Settings edit icon.\nChange the WildFire Public Cloud to your appropriate region."
+},
+{
+"section": "6.1",
+"title": "Ensure that antivirus profiles are set to reset-both on all decoders except 'imap' and 'pop3'",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Objects > Security Profiles > Antivirus\nVerify that antivirus profiles have all decoders set to reset-both for both Action and\nWildfire Action. If imap and pop3 are required in the organization, verify that the\nimap and pop3 decoders are set to alert for both Action and Wildfire Action.",
+"remediation": "Navigate to Objects > Security Profiles > Antivirus.\nSet antivirus profiles to have all decoders set to reset-both for both Action and\nWildfire Action. If imap and pop3 are required in the organization, set the imap and\npop3 decoders to alert for both Action and Wildfire Action."
+},
+{
+"section": "6.2",
+"title": "Ensure a secure antivirus profile is applied to all relevant security policies",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to Policies > Security . For each policy, navigate to [Policy Name] >\nActions Verify there is a secure Antivirus profile applied to all security policies\npassing traffic - regardless of protocol. This can be set by Profiles or by Profile Group.",
+"remediation": "Navigate to Policies > Security . For each policy, navigate to [Policy Name] >\nActions\nSet an Antivirus profile or a Profile Group containing an AV profile for each\nsecurity policy passing traffic - regardless of protocol."
+},
+{
+"section": "6.3",
+"title": "Ensure an anti-spyware profile is configured to block on specified spyware severity levels, categories, and threats",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Objects > Security Profiles > Anti-Spyware. Click on existing\nprofile in used or create a new profile.\nNavigate to Signature Policies tab. Add new policy by giving it a name Policy\nName.\nVerify a Policy Name exists within the anti-spyware profile that is configured to perform\nthe reset-both on Critical, High, and Medium Severity level, any\nCategory, and any Threat Name.",
+"remediation": "Navigate to Objects > Security Profiles > Anti-Spyware. Click on existing\nprofile in used or create a new profile.\nNavigate to Signature Policies tab. Add new policy by giving it a name Policy\nName.\nSet a Policy Name exists within the anti-spyware profile that is configured to perform\nthe reset-both on Critical, High, and Medium Severity level, any\nCategory, and any Threat Name.\n\n\n\n\n                                                                                  Page 130"
+},
+{
+"section": "6.4",
+"title": "Ensure DNS sinkholing is configured on all anti-spyware profiles in use",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Objects > Security Profiles > Anti-Spyware.\nWithin the each anti-spyware profile, under its DNS Policies tab, verify the Signature\nSource List: default-paloalto-dns should have as its Policy Action set to\nsinkhole If licensed, the DNS Security should have as its Policy Action set to\nsinkhole\nVerify the 'Sinkhole IPv4' IP address is correct. This should be set to\nsinkhole.paloaltnetworks.com, or if an internal host is set then that host IP or\nFQDN should be in that field\nVerify the 'Sinkhole IPv6' IP address is correct. This should be set to IPv6 Loopback\nIP (::1), or if an internal DNS Sinkhole host is set then that host IP or FQDN should\nbe in that field\nNavigate to Policies > Security Policies For each outbound security Policy, in\nthe Actions tab, verify that the Anti-Spyware setting includes the Spyware Profile\ncreated, either explicitly or as a Group Profile\nTo verify correct operation of DNS Security, from an internal station make a DNS\nrequest to each of the following hosts:\n\n   \u2022     test-malware.testpanw.com to test Malware DNS Signature checks\n   \u2022     test-c2.testpanw.com to test C2 DNS Signature checks\n\n\n\n                                                                                    Page 132\n\n   \u2022   test-dga.testpanw.com to test DGA (Domain Generation Algorithm) DNS attack\n       checks\n   \u2022   test-dnstun.testpanw.com to test DNS Tunneling attack checks Each of\n       these DNS requests should be redirected to the configured DNS Sinkhole server\n       IP address Each of these DNS requests should appear in the firewall logs, under\n       Monitor > Logs > Threat. If configured, each of these requests should\n       generate an alert in the organization's SIEM.",
+"remediation": "Navigate to Objects > Security Profiles > Anti-Spyware.\nWithin the each anti-spyware profile, under its DNS Policies tab, set the Signature\nSource List: default-paloalto-dns should have as its Policy Action set to\nsinkhole If licensed, the DNS Security should have as its Policy Action set to\nsinkhole\nVerify the 'Sinkhole IPv4' IP address is correct. This should be set to\nsinkhole.paloaltnetworks.com, or if an internal host is set then that host IP or\nFQDN should be in that field\nVerify the 'Sinkhole IPv6' IP address is correct. This should be set to IPv6 Loopback\nIP (::1), or if an internal DNS Sinkhole host is set then that host IP or FQDN should\nbe in that field\nNavigate to Policies > Security Policies For each outbound security Policy, in\nthe Actions tab, set the Anti-Spyware setting to include the Spyware Profile created,\neither explicitly or as a Group Profile"
+},
+{
+"section": "6.5",
+"title": "Ensure a secure anti-spyware profile is applied to all security policies permitting traffic to the Internet",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Objects > Security Profiles > Anti-Spyware.\nAlso navigate to Policies > Security.\nVerify there are one or more anti-spyware profiles that collectively apply to all inside to\noutside traffic from any address to any address and any application and service.",
+"remediation": "Navigate to Objects > Security Profiles > Anti-Spyware.\nAlso navigate to Policies > Security.\nSet one or more anti-spyware profiles to collectively apply to all inside to outside traffic\nfrom any address to any address and any application and service."
+},
+{
+"section": "6.6",
+"title": "Ensure a Vulnerability Protection Profile is set to block attacks against critical and high vulnerabilities, and set to default on medium, low, and informational vulnerabilities",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Objects > Security Profiles > Vulnerability Protection.\nVerify a Vulnerability Protection Profile is set to block attacks against any critical or high\nvulnerabilities (minimum), and set to default on attacks against any medium, low, or\ninformational vulnerabilities.",
+"remediation": "Navigate to Objects > Security Profiles > Vulnerability Protection.\nSet a Vulnerability Protection Profile to block attacks against any critical or high\nvulnerabilities (minimum), and to default on attacks against any medium, low, or\ninformational vulnerabilities."
+},
+{
+"section": "6.7",
+"title": "Ensure a secure Vulnerability Protection Profile is applied to all security rules allowing traffic",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Policies > Security.\nFor each Policy, under the Actions tab, select Vulnerability Protection.\nVerify either the 'Strict' or the 'Default' profile is selected, or a custom profile that\ncomplies with the organization's policies, legal and regulatory requirements.",
+"remediation": "Navigate to Policies > Security.\nFor each Policy, under the Actions tab, select Vulnerability Protection.\nSet it to use either the 'Strict' or the 'Default' profile, or a custom profile that complies\nwith the organization's policies, legal and regulatory requirements."
+},
+{
+"section": "6.8",
+"title": "Ensure that PAN-DB URL Filtering is used",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Device > Licenses.\nClick on PAN-DB URL Filtering.\nVerify Active is set to Yes.",
+"remediation": "Navigate to Device > Licenses.\nClick on PAN-DB URL Filtering.\nSet Active to Yes."
+},
+{
+"section": "6.9",
+"title": "Ensure that URL Filtering uses the action of \u201cblock\u201d or \u201coverride\u201d on the URL categories",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Objects > Security Profiles > URL Filtering.\nVerify that all URL categories designated by the organization are listed, and the action\nis set to Block.",
+"remediation": "Navigate to Objects > Security Profiles > URL Filtering.\nSet a URL filter so that all URL categories designated by the organization are listed.\nNavigate to the Actions tab.\nSet the action to Block."
+},
+{
+"section": "6.10",
+"title": "Ensure that access to every URL is logged",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Objects > Security Profiles > URL Filtering.\nVerify that the for all allowed categories, that the Site Access action is set to alert",
+"remediation": "Navigate to Objects > Security Profiles > URL Filtering.\nFor each permitted category, set the Site Access actioun to alert"
+},
+{
+"section": "6.11",
+"title": "Ensure all HTTP Header Logging options are enabled",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Objects > Security Profiles > URL Filtering > URL Filtering\nProfile > URL Filtering Settings.\nVerify these four settings:\na. Log container page only box is un-checked\nb. User-Agent box is checked\nc. Referer box is checked\nd. X-Forwarded-For box is checked",
+"remediation": "Navigate to Objects > Security Profiles > URL Filtering > URL Filtering\nProfile > URL Filtering Settings.\n\n\n                                                                                  Page 147\n\nSet the following four settings:\na. Log container page only box is un-checked\nb. Check the User-Agent box\nc. Check the Referer box\nd. Check the X-Forwarded-For box"
+},
+{
+"section": "6.12",
+"title": "Ensure secure URL filtering is enabled for all security policies allowing traffic to the Internet",
+"kind": "Automated",
+"level": "L1",
+"audit": "To Verify URL Filtering:\nFor each Security Policy that transits traffic to the public internet, navigate to Policies\n> Security > Security Profiles > [Policy Name] > Actions.\nVerify there is a URL Filtering profile that complies with the policies of the organization\nis applied to all Security Policies that transit traffic to the public internet.",
+"remediation": "To Set URL Filtering: For each Security Profile that transits traffic to the internet,\nnavigate to Policies > Security > Security Profiles > [Policy Name] >\nActions.\nSet a URL Filtering profile that complies with the policies of the organization is applied\nto all Security Policies that transit traffic to the public internet."
+},
+{
+"section": "6.13",
+"title": "Ensure alerting after a threshold of credit card or Social Security numbers is detected is enabled",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Objects > Custom Objects > Data Patterns.\nVerify an appropriate Data Pattern has been created that accounts for sensitive\ninformation within your organization. In most cases this will include Credit Card\nNumbers, and your jurisdiction's equivalent of Social Insurance Numbers. In many\ncases these can simply be picked from the list of Predefined Patterns.\nNavigate to Objects > Security Profiles > Data Filtering.\nVerify an appropriate Data Filtering Profile has been created, using the created\nData Patterns. Ensure that an Alert Threshold is set that generates alerts\nappropriately. A typical starting value for Alert Threshold is 20, but this should be\nadjusted after appropriate testing.",
+"remediation": "Navigate to Objects > Custom Objects > Data Patterns.\nCreate an appropriate Data Pattern that accounts for sensitive information within your\norganization. In most cases this will include Credit Card Numbers, and your jurisdiction's\nequivalent of Social Insurance Numbers. In many cases these can simply be picked\nfrom the list of Predefined Patterns.\nNavigate to Objects > Security Profiles > Data Filtering.\n\n\n\n\n                                                                                 Page 151\n\nCreate appropriate Data Filtering Profile, using the created Data Patterns.\nEnsure that an Alert Threshold is set that generates alerts appropriately. A typical\nstarting value for Alert Threshold is 20, but this should be adjusted after appropriate\ntesting."
+},
+{
+"section": "6.14",
+"title": "Ensure a secure Data Filtering profile is applied to all security policies allowing traffic to or from the Internet",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Objects > Custom Objects > Data Patterns. Verify that the patterns\ndefined match the various data that you wish to monitor or make blocking decisions on.\nNavigate to Objects > Security Profiles > Data Filtering For each Filtering\nProfile, verify that the Data Patterns defined matches the data you wish to monitor,\nwith appropriate values for Alert Threshold (typically 20), Block Threshold\n(typically 0) and Log Severity.\nFinally, navigate to Policies > Security. Open all appropriate policies, for each\nPolicy choose the Actions tab, and verify that the appropriate Data Filtering\nPolicy is applied (either as an individual Profile or as part of a Group Profile)",
+"remediation": "Navigate to Objects > Custom Objects > Data Patterns. Add patterns to match\nthe various data that you wish to monitor or make blocking decisions on.\n\n\n\n                                                                                      Page 153\n\nNavigate to Objects > Security Profiles > Data Filtering Add a Filtering\nProfile that matches the data you wish to monitor, with appropriate values for Alert\nThreshold (typically 20), Block Threshold (typically 0) and Log Serverity\nFinally, apply the Filtering Profile to a Security Profile. Navigate to Policies >\nSecurity. Edit all appropriate policies, and for each Policy choose the Actions tab,\nand add the appropriate Data Filtering Policy (either as an individual Profile or\nas part of a Group Profile)"
+},
+{
+"section": "6.15",
+"title": "Ensure that a Zone Protection Profile with an enabled SYN Flood Action of SYN Cookies is attached to all untrusted zones",
+"kind": "Automated",
+"level": "L1",
+"audit": "From GUI:\nNavigate to Network > Network Profiles > Zone Protection > Zone\nProtection Profile > Flood Protection tab.\nVerify the SYN box is checked. Verify the Action dropdown is SYN Cookies. Verify Alert\nis 20000 (or appropriate for org). Verify Activate is 25000 (50% of maximum for firewall\nmodel). Verify Maximum is 1000000 (or appropriate for org).\nNavigate to Network > Zones. Open the zone facing any untrusted network. Verify that\nZone Protection has the Zone Protection Profile set to the Profile created.",
+"remediation": "From GUI:\nNavigate to Network > Network Profiles > Zone Protection > Zone\nProtection Profile > Flood Protection tab.\nCheck the SYN box. Set the Action dropdown to SYN Cookies Set Alert to 20000 (or\nappropriate for org). Set Activate to 25000 (50% of maximum for firewall model). Set\nMaximum to 1000000 (or appropriate for org)\nNavigate to Network > Zones. Open the zone facing any untrusted network, if one\ndoes not exist create it. Set Zone Protection to the Zone Protection Profile\ncreated."
+},
+{
+"section": "6.16",
+"title": "Ensure that a Zone Protection Profile with tuned Flood Protection settings enabled for all flood types is attached to all untrusted zones",
+"kind": "Automated",
+"level": "L2",
+"audit": "In the GUI:\nNavigate to Network > Network Profiles > Zone Protection > Flood\nProtection.\nEnsure that all settings are enabled with at least the default values.\nNavigate to Network > Zones, select each untrusted zone in turn, and ensure that the\nZone Protection Profile is set.\n\n                                                                                     Page 158",
+"remediation": "In the GUI:\nNavigate to Network > Network Profiles > Zone Protection > Flood\nProtection.\nSet all settings to \"enabled\" with at least the default values.\nNavigate to Network > Zones, select each untrusted zone in turn, and set the Zone\nProtection Profile."
+},
+{
+"section": "6.17",
+"title": "Ensure that all zones have Zone Protection Profiles with all Reconnaissance Protection settings enabled, tuned, and set to appropriate actions",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Network > Network Profiles > Zone Protection > Zone\nProtection Profile > Reconnaissance Protection.\nVerify that TCP Port Scan is enabled, its Action is set to block-ip, its Interval is set to\n5, and its Threshold is set to 20. For block-ip, ensure the \"Track By\" is set to source\nand \"Duration\" is set to 600 seconds.\nVerify that Host Sweep is enabled, its Action is set to block, its Interval is set to 10,\nand its Threshold is set to 30.\nVerify that UDP Port Scan is enabled, its Action is set to alert, its Interval is set to 10,\nand its Threshold is set to 20.",
+"remediation": "Navigate to Network > Network Profiles > Zone Protection > Zone\nProtection Profile > Reconnaissance Protection.\n\n\n                                                                                    Page 160\n\nSet TCP Port Scan to enabled, its Action to block-ip, its Interval to 5, and its\nThreshold to 20. For block-ip, set the \"Track By\" is set to source and \"Duration\" is set\nto 600 seconds.\nSet Host Sweep to enabled, its Action to block, its Interval to 10, and its Threshold to\n30.\nSet UDP Port Scan to enabled, its Action to alert, its Interval to 10, and its Threshold\nto 20."
+},
+{
+"section": "6.18",
+"title": "Ensure all zones have Zone Protection Profiles that drop specially crafted packets",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Network > Network Profiles > Zone Protection > Zone\nProtection Profile > Packet Based Attack Protection > TCP/IP Drop.\nVerify Spoofed IP address is checked.\nVerify Mismatched overlapping TCP segment is checked.\nUnder IP Option Drop, verify that Strict Source Routing, Loose Source\nRouting, and Malformed are all checked. Additional options may also be checked.",
+"remediation": "Navigate to Network > Network Profiles > Zone Protection > Zone\nProtection Profile > Packet Based Attack Protection > TCP/IP Drop.\nSet Spoofed IP address to be checked.\nSet Mismatched overlapping TCP segment to be checked.\nUnder IP Option Drop, set Strict Source Routing, Loose Source Routing, and\nMalformed to all be checked. Additional options may also be set if desired."
+},
+{
+"section": "6.19",
+"title": "Ensure that User Credential Submission uses the action of \u201cblock\u201d or \u201ccontinue\u201d on the URL categories",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Objects > Security Profiles > URL Filtering.\nChoose the Categories tab. Verify that the User Credential Submitting action on\nall enabled URL categories is set to either block or continue.\nUnder the User Credential Detection tab ensure the User Credential\nDetection is set to a value appropriate to your organization, and is not set to\nDisabled. Verify that the Log Severity value is set to a value appropriate to your\norganization and your logging or SIEM solution.",
+"remediation": "Navigate to Objects > Security Profiles > URL Filtering.\nChoose the Categories tab. Set the User Credential Submitting action on all\nenabled URL categories is either block or continue, as appropriate to your\norganization and the category.\n\n\n                                                                                   Page 164\n\nUnder the User Credential Detection tab set the User Credential Detection\nvalue to a setting appropriate to your organization, any value except Disabled. Set the\nLog Severity to a value appropriate to your organization and your logging or SIEM\nsolution."
+},
+{
+"section": "6.20",
+"title": "Ensure that 'Wildfire Inline ML Action' on antivirus profiles are set to reset-both on all decoders except 'imap' and 'pop3'",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to Objects > Security Profiles > Antivirus\nVerify that antivirus profiles have all decoders set to reset-both for Wildfire Inline\nML Action. If imap and pop3 are required in the organization, verify that the imap and\npop3 decoders are set to alert for Wildfire Inline ML Action.",
+"remediation": "Navigate to Objects > Security Profiles > Antivirus\nSet antivirus profiles to have all decoders set to reset-both for Wildfire Inline ML\nAction. If imap and pop3 are required in the organization, set the imap and pop3\ndecoders are set to alert for Wildfire Inline ML Action."
+},
+{
+"section": "6.21",
+"title": "Ensure that 'Wildfire Inline ML' on antivirus profiles are set to enable for all file types",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Objects > Security Profiles > Antivirus\nGo to Wildfire Inline ML tab. Verify that all Action Setting are set to enable\n(inherit per-protocol actions).",
+"remediation": "Navigate to Objects > Security Profiles > Antivirus\nGo to Wildfire Inline ML tab. Set enable (inherit per-protocol actions) for\nall Model on Action Setting."
+},
+{
+"section": "6.22",
+"title": "Ensure that 'Inline Cloud Analysis' on Vulnerability Protection profiles are enabled if 'Advanced Threat Prevention' is available",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Objects > Security Profiles > Vulnerability Protection\nGo to Inline Cloud Analysis tab. Verify that it is enabled and all Model action is set\nas alert.",
+"remediation": "Navigate to Objects > Security Profiles > Vulnerability Protection\nGo to Inline Cloud Analysis tab. Tick the checkbox for Enable cloud inline\nanalysis. Verify that all Model action is set as alert."
+},
+{
+"section": "6.23",
+"title": "Ensure that 'Cloud Inline Categorization' on URL Filtering profiles are enabled if 'Advanced Threat Prevention' is available",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Objects > Security Profiles > URL Filtering\nGo to Inline Categorization tab. Verify that it is enabled for both Enable local\ninline categorization and Enable cloud inline categorization.",
+"remediation": "Navigate to Objects > Security Profiles > URL Filtering\nGo to Inline Categorization tab. Tick the checkbox for both Enable local inline\ncategorization and Enable cloud inline categorization."
+},
+{
+"section": "6.24",
+"title": "Ensure that 'Inline Cloud Analysis' on Anti-Spyware profiles are enabled if 'Advanced Threat Prevention' is available",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Objects > Security Profiles > Anti-Spyware\nGo to Inline Cloud Analysis tab. Verify that it is enabled and all Model action is set\nas reset-both.",
+"remediation": "Navigate to Objects > Security Profiles > Anti-Spyware\nGo to Inline Cloud Analysis tab. Tick the checkbox for Enable cloud inline\nanalysis. Verify that all Model action is set as reset-both."
+},
+{
+"section": "6.25",
+"title": "Ensure that 'DNS Policies' is configured on Anti-Spyware profiles if 'DNS Security' license is available",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to Objects > Security Profiles > Anti-Spyware\nGo to DNS Policies tab. Verify that policy action is set to sinkhole for all DNS\nSecurity categories.\nOn Command and control Domains category, verify that the packet capture option to\nextended-capture.Navigate to Objects > Security Profiles > Anti-Spyware\nGo to DNS Policies tab. Configure policy action to sinkhole for all DNS Security\ncategories.\nOn Command and control Domains category, set the packet capture option to\nextended-capture",
+"remediation": "Navigate to Objects > Security Profiles > Anti-Spyware\nGo to DNS Policies tab. Configure policy action to sinkhole for all DNS Security\ncategories.\nOn Command and control Domains category, set the packet capture option to\nextended-capture.\n\n\n\n\n                                                                                   Page 176"
+},
+{
+"section": "7.1",
+"title": "Ensure application security policies exist when allowing traffic from an untrusted zone to a more trusted zone",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Policies > Security.\n\n\n\n\n                                                                                     Page 179\n\nFor all Security Policies that transit from a less trusted to a more trusted interface, that\nthe appropriate Application and Service values are set. For instance, for a web\nserver exposed to the internet from a DMZ: Source tab: Zone set to OUTSIDE / Address\nset to Any Destination tab: Zone set to DMZ / Address set to [DMZ Host Object]\nApplication tab: set to web-browsing Service/URL Category tab: set Service to\nether:\n\n   \u2022   application-default or:\n   \u2022   service-http and/or service-https\n\n**Enhanced Security Recommendation: **\nAssess this setting for Policies on all Interfaces, for traffic in all directions. Ensure that\nfor each Security Policy that the appropriate settings are set for both Application and\nService",
+"remediation": "Navigate to Policies > Security.\nFor all Security Policies that transit from a less trusted to a more trusted interface,\nset the Application and Service values to match the exposed application. For\ninstance, for a web server exposed to the internet from a DMZ: Source tab: Zone set to\nOUTSIDE / Address set to Any Destination tab: Zone set to DMZ / Address set to [DMZ\nHost Object] Application tab: set to web-browsing Service/URL Category tab:\nset Service to ether:\n\n   \u2022   application-default or:\n   \u2022   service-http and/or service-https\n\n**Enhanced Security Recommendation: **\nSet these values for Policies on all Interfaces, for traffic in all directions. For each\nSecurity Policy, set the Application and Service values to match the exposed\napplication."
+},
+{
+"section": "7.2",
+"title": "Ensure 'Service setting of ANY' in a security policy allowing traffic does not exist",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Policies > Security.\nFor each exposed host, verify that a Security Policy exists with:\n\n   \u2022     Source tab: Zone set to OUTSIDE Address set to any\n   \u2022     Destination tab: Zone set to DMZ / Address set to <DMZ Host Object>\n   \u2022     Application tab: Application set to web-browsing (or appropriate\n         application)\n   \u2022     Service tab: Service set to application-default. The value of any should\n         never be used",
+"remediation": "Navigate to Policies > Security.\nFor each exposed host, set a Security Policy exists with:\n\n   \u2022     Source tab: Zone set to OUTSIDE Address set to any\n   \u2022     Destination tab: Zone set to DMZ / Address set to <DMZ Host Object>\n   \u2022     Application tab: Application set to web-browsing (or appropriate\n         application)\n\n                                                                                        Page 182\n\n   \u2022    Service tab: Service set to application-default. The value of any should\n        never be used"
+},
+{
+"section": "7.3",
+"title": "Ensure 'Security Policy' denying any/all traffic to/from IP addresses on Trusted Threat Intelligence Sources Exists",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Policies > Security\nVerify a Security Policy exists similar to:\n\n   \u2022     General tab: Name set to Deny to Malicious IP\n   \u2022     Source tab: Source Zone set to Any,\n   \u2022     Destination tab: Destination Zone set to Any, Destination Address set to\n         Palo Alto Networks - Known malicious IP addresses,Palo Alto\n         Networks - High risk IP addresses, Palo Alto Networks - Tor exit\n         IP addresses, Palo Alto Networks - Bulletproof IP addresses\n   \u2022     Application tab: Application set to Any\n   \u2022     Service/URL Category tab: Service set to Any\n   \u2022     Actions tab: Action set to Block, Profile Type set to None\n\nVerify a Security Policy exists similar to:\n\n                                                                                       Page 184\n\n   \u2022   General tab: Name set to Deny from Malicious IP\n   \u2022   Source tab: Source Zone set to Any, Source Address set to Palo Alto\n       Networks - Known malicious IP addresses,Palo Alto Networks - High\n       risk IP addresses, Palo Alto Networks - Tor exit IP addresses, Palo\n       Alto Networks - Bulletproof IP addresses\n   \u2022   Destination tab: Destination Zone set to Any\n   \u2022   Application tab: Application set to Any\n   \u2022   Service/URL Category tab: Service set to Any\n   \u2022   Actions tab: Action set to Block, Profile Type set to None",
+"remediation": "Navigate to Policies > Security\nCreate a Security Policy similar to:\n\n   \u2022   General tab: Name set to Deny to Malicious IP\n   \u2022   Source tab: Source Zone set to Any,\n   \u2022   Destination tab: Destination Zone set to Any, Destination Address set to\n       Palo Alto Networks - Known malicious IP addresses,Palo Alto\n       Networks - High risk IP addresses, Palo Alto Networks - Tor exit\n       IP addresses, Palo Alto Networks - Bulletproof IP addresses\n   \u2022   Application tab: Application set to Any\n   \u2022   Service/URL Category tab: Service set to Any\n   \u2022   Actions tab: Action set to Block, Profile Type set to None\n\nCreate a Security Policy similar to:\n\n   \u2022   General tab: Name set to Deny from Malicious IP\n   \u2022   Source tab: Source Zone set to Any, Source Address set to Palo Alto\n       Networks - Known malicious IP addresses,Palo Alto Networks - High\n       risk IP addresses, Palo Alto Networks - Tor exit IP addresses, Palo\n       Alto Networks - Bulletproof IP addresses\n   \u2022   Destination tab: Destination Zone set to Any\n   \u2022   Application tab: Application set to Any\n   \u2022   Service/URL Category tab: Service set to Any\n   \u2022   Actions tab: Action set to Block, Profile Type set to None"
+},
+{
+"section": "7.4",
+"title": "Ensure that logging is enabled on built-in default security policies",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to Policies > Security\nGo to default policies intrazone-default and interzone-default. On Actions tab,\nverify that log setting has Log at Session End is enabled.",
+"remediation": "Navigate to Policies > Security\nGo to default policies intrazone-default and interzone-default. On Actions tab,\nenable Log at Session End on log setting."
+},
+{
+"section": "8.1",
+"title": "Ensure 'SSL Forward Proxy Policy' for traffic destined to the Internet is configured",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to Policies > Decryption. Verify SSL Forward Proxy is set for all traffic\ndestined to the Internet.\nVerify each Decryption Policy Rule:\n\n   \u2022     Source tab: The Source Zone and/or Source Address should include all target\n         internal networks. Source User should include all target internal users\n   \u2022     Destination tab: The Destination Zone should include the untrusted target\n         zone (usually the internet). Destination Address is typically Any for an\n         internet destination.\n\n\n                                                                                 Page 190\n\n   \u2022    Service/URL Category tab: Verify that all URL Category entries are included\n        except financial-services, government and health-and-medicine (this list\n        may vary depending on your organization and its policies).\n   \u2022    Options tab: Verify that the Type is set to SSL Forward Proxy",
+"remediation": "Navigate to Policies > Decryption. Create a Policy for all traffic destined to the\nInternet. This Policy should include:\n\n   \u2022    Source tab: The Source Zone and/or Source Address should include all target\n        internal networks. Source User should include all target internal users\n   \u2022    Destination tab: The Destination Zone should include the untrusted target\n        zone (usually the internet). Destination Address is typically Any for an\n        internet destination.\n   \u2022    Service/URL Category tab: all URL Category entries should be included\n        except financial-services, government and health-and-medicine (this list\n        may vary depending on your organization and its policies).\n   \u2022    Options tab: Type set to SSL Forward Proxy"
+},
+{
+"section": "8.2",
+"title": "Ensure 'SSL Inbound Inspection' is required for all untrusted traffic destined for servers using SSL or TLS",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to Policies > Decryption.\nVerify SSL Inbound Inspection is set appropriately for all untrusted traffic destined for\nservers using SSL or TLS.\nNavigate to Policies > Decryption. For each service published to the internet (or\nother untrusted zones), verify the following settings:\n\n   \u2022     General tab: Name set to a descriptive name\n   \u2022     Source: Source Zone set to the target zone (Internet in many cases). Source\n         Address set to the target address space (Any for internet traffic)\n   \u2022     Destination tab: Destination Zone should be set to the appropriate zone, or\n         Any. Destination Address set to the target host address\n   \u2022     Options tab: Type set to SSL Inbound Inspection",
+"remediation": "Navigate to Policies > Decryption.\nSet SSL Inbound Inspection appropriately for all untrusted traffic destined for servers\nusing SSL or TLS.\nNavigate to Policies > Decryption. For each service published to the internet (or\nother untrusted zones), create a Policy and set the following options:\n\n\n                                                                                 Page 193\n\n   \u2022    General tab: Name set to a descriptive name\n   \u2022    Source: Source Zone set to the target zone (Internet in many cases). Source\n        Address set to the target address space (Any for internet traffic)\n   \u2022    Destination tab: Destination Zone should be set to the appropriate zone, or\n        Any. Destination Address set to the target host address\n   \u2022    Options tab: Type set to SSL Inbound Inspection"
+},
+{
+"section": "8.3",
+"title": "Ensure that the Certificate used for Decryption is Trusted",
+"kind": "Automated",
+"level": "L1",
+"audit": "Verify the CA Certificate(s):\nNavigate to Device > Certificate Management > Certificates\n\n   \u2022     Verify that appropriate internal certificates are imported, and that all certificates in\n         the list are valid. In particular, verify the Subject, Issuer, CA, Expires,\n         Algorithm and Usage fields\n\n\n\n                                                                                        Page 195\n\n   \u2022   Alternatively, if an internal CA is implemented on the firewall, verify that target\n       clients have the root certificate for this CA imported into their list of trusted\n       certificate authorities.\n\nVerify the Certificate Profile needed for the SSL Forward Proxy:\n\n   \u2022   Navigate to Device > Certificate Management > Certificate Profile.\n       Verify that an appropriate profile is created.",
+"remediation": "Set the CA Certificate(s):\nNavigate to Device > Certificate Management > Certificates. Import the\nappropriate CA Certificates from any internal Certificate Authorities.\nAlternatively, generate a self-signed certificate for an internal CA on the firewall, and\nthen import the root certificate for that CA into the trusted CA list of target clients. In an\nActive Directory environment this can be facilitated using a Group Policy.\nSet the Certificate Profile needed for the SSL Forward Proxy:\n\n   \u2022   Navigate to Device > Certificate Management > Certificate Profile.\n\nSet the decryption profile to include the settings described in the SSL Forward Proxy\nguidance in this document"
+}
+]

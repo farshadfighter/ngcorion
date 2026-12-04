@@ -1,0 +1,290 @@
+[
+{
+"section": "1.1.1",
+"title": "Ensure admin session 'logout' for inactivity and 'block' is             configured for failed sign-in",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to `System > Administration > Admin and user settings > Login\n            security`\n\n            Verify that `Logout admin session after _ Minutes of inactivity` is checked\n            and configured with no more than 10 minutes of default value.\n\n            Verify that `Block login` is checked.\n\n            Verify that `After _ unsuccessful attempts from same IP in __ Seconds (1-\n            120)` is configured with values of 5 and 60 respectively.\n\n            Verify that `Block login access for __ minutes [1-60]` is set to at least 5.",
+"remediation": "Navigate to `System > Administration > Admin and user settings > Login\n            security`.\n\n            Set `Logout admin session after _ Minutes of inactivity` is checked and\n            configured with no more than 10 minutes of default value.\n\n            Set `Block login` is checked.\n\n            Set `After _ unsuccessful attempts from same IP in __ Seconds (1-120)` is\n            configured with values of 5 and 60 respectively.\n\n            Set `Block login access for __ minutes [1-60]` to at least 5"
+},
+{
+"section": "1.1.2",
+"title": "Ensure login disclaimer is set",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to `System > Administration > Admin and User Settings > Login\n            Disclaimer Settings`.\n            Verify `Enable login disclaimer` is checked and disclaimer message is set\n            appropriately.",
+"remediation": "Navigate to `System > Administration > Admin and User Settings > Login\n            Disclaimer Settings`.\n            `Enable login disclaimer` is checked and set the disclaimer message\n            appropriately."
+},
+{
+"section": "1.1.3",
+"title": "Ensure NTP servers are configured appropriately",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to `System > Administration > Time`.\n\n            Verify that `Time Zone` is set correctly.\n\n            Verify that `Use pre-defined NTP Server` Or `Use custom NTP Server` is\n            checked and synchronize the device's clock.",
+"remediation": "Navigate to `System > Administration > Time`.\n\n            Set `Time Zone` correctly.\n\n            Set `Use pre-defined NTP Server` Or `Use custom NTP Server` is checked and\n            synchronize the device's clock."
+},
+{
+"section": "1.1.4",
+"title": "Ensure SSL server certificate for remote SSL VPN is             configured correctly",
+"kind": "Manual",
+"level": "L2",
+"audit": "Verify that the certificate being used to secure the SSL VPN meets the\n            criteria listed.\n\n            Navigate to `System > Administration > Admin and User settings > Admin\n            console and end-user interaction > Certificate`\n\n            Ensure that a valid certificate is applied to the User portal.\n\n            Navigate to `Configure > Remote Access VPN > SSL VPN                              > SSL VPN global\n            settings > SSL server certificate`.\n\n            Ensure that a valid certificate is used for the SSL VPN Gateway.",
+"remediation": "Create a CSR and install a certificate from a public CA.\n\n            Navigate to `System > Administration > Admin and User settings > Admin\n            console and end-user interaction > Certificate`.\n\n            Set a valid certificate to the User portal.\n\n            Navigate to `Configure > Remote Access VPN > SSL VPN > SSL VPN global\n            settings > SSL server certificate`.\n\n            Set a valid certificate for the SSL VPN Gateway."
+},
+{
+"section": "1.1.5",
+"title": "Ensure password complexity check is enabled",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to `System > Administration > Admin and user settings >\n            Administrator password complexity settings > Enable password complexity\n            check`.\n\n            Verify that `Enable password complexity check` is enabled.\n\n            Ensure that the various password settings to values that are appropriate to\n            your organization. Should be checked for use at least one uppercase and one\n            lowercase letter, include at least 1 numeric character and include at least 1\n            special character like @,$,!,etc.",
+"remediation": "Navigate to `System > Administration > Admin and user settings >\n            Administrator password complexity settings > Enable password complexity\n            check`.\n\n            Set Enable password complexity check.\n\n            Set that the various password settings to values that are appropriate to your\n            organization. It is suggested that there at least be some special characters\n            enforced, and that a minimum length be set. Ensure that Minimum Uppercase,\n            Lowercase and Special Characters.\n            Operationally, dictionary words should be avoided for all passwords -\n            passphrases are a much better alternative."
+},
+{
+"section": "1.1.6",
+"title": "Ensure management access to the device is restricted from             selected IP addresses and disable from WAN Zone",
+"kind": "Automated",
+"level": "L1",
+"audit": "Navigate to `System > Administration > Device Access > Local service ACL`.\n\n            Verify `HTTPS,SSH,PING/PING6,DNS,SMTP RELAY, SNMP` on `WAN Zone` is\n            unchecked.\n\n            Navigate to `Local service ACL exception rule`.\n\n            Verify that `Added exception rule` only allows limited IP addresses for\n            device management.",
+"remediation": "Navigate to `System > Administration > Device Access > Local service ACL`.\n\n            Uncheck `HTTPS,SSH,PING/PING6,DNS,SMTP RELAY, SNMP` on `WAN Zone`."
+},
+{
+"section": "1.1.7",
+"title": "Ensure valid certificate is set for web browser used to             access Webadmin interface",
+"kind": "Automated",
+"level": "L2",
+"audit": "Navigate to `System > Certificates > Certificates`.\n\n            Verify that the certificate used to secure HTTPS sessions meets the criteria\n            by reviewing the appropriate certificate.\n\n            Navigate to `System > Administration > Admin settings > Admin console and\n            end-user interaction > Certificate`.\n\n            Verify that correct Certificate is used for Webadmin, user portal, captive\n            portal and SPX reply portal.",
+"remediation": "If a new administrative Certificate is needed, acquire a Certificate that\n            meets the stated criteria and upload it to the Sophos Firewall. Optionally,\n            download the appliance Certificate Authority to the web browser used for\n            administration.\n\n            Navigate to `System > Certificates > Certificates > Add`\n\n            Import an appropriate Certificate for your administrative session, from a\n            trusted Certificate Authority.\n\n            Navigate to `System > Administration > Admin settings > Admin console and\n            end-user interaction > Certificate`\n\n            Choose the correct certificate to use for the web based administrative\n            session."
+},
+{
+"section": "1.2.1",
+"title": "Ensure SNMPv3 is selected for queries and traps",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to `System > Administration > SNMP`.\n\n            Verify that SNMPv1 and v2 are not configured.\n\n            Verify that `SNMPv3 users and traps > Encryption algorithm` is configured\n            with either AES or DES. Set appropriate password strength for both\n            authentication and encryption.",
+"remediation": "Navigate to `System > Administration > SNMP`.\n\n            Remove insecure SNMPv1 and v2 configurations.\n\n            Set `SNMPv3 users and traps > Encryption algorithm` is configured with either\n            AES or DES. Set appropriate password strength for both authentication and\n            encryption."
+},
+{
+"section": "1.2.2",
+"title": "Ensure notification is configured to send system and             security events",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to `System > Administration > Notification settings > Mail server\n            settings`.\n\n            Verify that `Send notification via > Built-in email server` or `External\n            email server` is checked and configure email settings appropriately.\n\n            Navigate to `Configure > System services > Notification list`.\n\n            Verify that appropriate admin, system and security events are checked to send\n            email notification and/or SNMP traps.",
+"remediation": "Navigate to `System > Administration > Notification settings`.\n\n            When `built-in email server` is used.\n\n            Set the `from email address` of the sender.\n\n            Set the `Send notifications to email address` of the administrators\u2019 email\n            address.\n\n            Set `Management interface IP address` to send notification from.\n\n            When `External mail server` is used.\n\n            Set the `Mail server IPv4 address/FQDN \u2013 Port` is set to the outgoing mail\n            server.\n\n            Set `username` and `password` to authenticate to the outgoing mail server.\n            Set `connection security` to `STARTTLS` or `SSL/TLS`.\n\n            Navigate to `Configure > System services > Notification list`.\n\n            Set the appropriate admin, system and security events to send email\n            notification and/or SNMP traps."
+},
+{
+"section": "2.1",
+"title": "Ensure Firewall rules are configured to identify users before             authorizing access",
+"kind": "Manual",
+"level": "L2",
+"audit": "Validate allowed firewall rules with source zone (LAN/DMZ) are configured\n            with user identification. Source network where users are located must\n            authenticate to Sophos Firewall first before accessing network resources.\n\n            Verify that `Protect > Rules and policies > Firewall rules` and within the\n            firewall rule ensure `Match known users` is checked and add authorized `User\n            or groups`. Captive portal redirects to unknown users by ensuring `Use web\n            authentication for unknown users` is checked.",
+"remediation": "To enable user based firewall rule:\n\n            Navigate to `Protect > Rules and policies > Firewall rules` edit existing\n            policies or when creating a new firewall policy `match known users` is\n            checked.\n            `Log firewall traffic` is checked to log for allowed traffic.\n\n            Configure authentication server to use for firewall connections.\n\n            Navigate to `Configure > Authentication > Services > Firewall authentication\n            methods` move the primary authentication server at the top.\n\n            Configure Clientless users for devices such as printers and IoT devices that\n            unable to authenticate with standard authentication options.\n\n            To add the devices to clientless users, navigate to `Configure >\n            Authentication > Clientless users > Add or Add range`\n\n            In Active directory environment AD SSO can be configured to allow\n            unauthenticated web access.\n\n            Navigate to `Configure > Authentication > Web Authentication > Authorize\n            unauthenticated users for web access > Kerberos & NTLM` and `show captive\n            portal link` is checked.\n\n            In Window only environment clientless SSO can be configured to authenticate\n            with Sophos Firewall based on security logon events at the Domain\n            Controllers.\n\n            Navigate to `Configure > Authentication > STAS > Enable Sophos Transparent\n            Authentication Suite > Add new collector` and `Restrict client traffic during\n            identity probe > Yes`.\n\n            Refer to the reference section for more information with the configuration."
+},
+{
+"section": "2.2",
+"title": "Ensure Encrypted connection is used in connecting external             Active Directory and LDAP",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to `Configure > Authentication > Servers > Edit` and verify that\n            `Connection security` is selected with either `SSL/TLS` or `STARTTLS` is used\n            and `Validate server certificate` is checked.",
+"remediation": "Navigate to `Configure > Authentication > Servers > Edit or Add` and set\n            `Connection security` with either `SSL/TLS` or `STARTTLS` and `Validate\n            server certificate` is checked."
+},
+{
+"section": "3.1",
+"title": "Ensure Firewall rules are configured to identify users before             authorizing access",
+"kind": "Manual",
+"level": "L2",
+"audit": "Validate allowed firewall rules with source zone (LAN/DMZ) are configured\n            with user identification. Source network where users are located must\n            authenticate to Sophos Firewall first before accessing network resources.\n\n            Verify that `Protect > Rules and policies > Firewall rules` and within the\n            firewall rule ensure `Match known users` is checked and add authorized `User\n            or groups`. Captive portal redirects to unknown users by ensuring `Use web\n            authentication for unknown users` is checked.",
+"remediation": "To enable user based firewall rule:\n\n            Navigate to `Protect > Rules and policies > Firewall rules` edit existing\n            policies or when creating a new firewall policy `match known users` is\n            checked.\n            `Log firewall traffic` is checked to log for allowed traffic.\n\n            Configure authentication server to use for firewall connections.\n\n            Navigate to `Configure > Authentication > Services > Firewall authentication\n            methods` move the primary authentication server at the top.\n\n            Configure Clientless users for devices such as printers and IoT devices that\n            unable to authenticate with standard authentication options.\n\n            To add the devices to clientless users, navigate to `Configure >\n            Authentication > Clientless users > Add or Add range`\n\n            In Active directory environment AD SSO can be configured to allow\n            unauthenticated web access.\n\n            Navigate to `Configure > Authentication > Web Authentication > Authorize\n            unauthenticated users for web access > Kerberos & NTLM` and `show captive\n            portal link` is checked.\n\n            In Window only environment clientless SSO can be configured to authenticate\n            with Sophos Firewall based on security logon events at the Domain\n            Controllers.\n\n            Navigate to `Configure > Authentication > STAS > Enable Sophos Transparent\n            Authentication Suite > Add new collector` and `Restrict client traffic during\n            identity probe > Yes`.\n\n            Refer to the reference section for more information with the configuration."
+},
+{
+"section": "3.2",
+"title": "Ensure Encrypted connection is used in connecting external             Active Directory and LDAP",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to `Configure > Authentication > Servers > Edit` and verify that\n            `Connection security` is selected with either `SSL/TLS` or `STARTTLS` is used\n            and `Validate server certificate` is checked.",
+"remediation": "Navigate to `Configure > Authentication > Servers > Edit or Add` and set\n            `Connection security` with either `SSL/TLS` or `STARTTLS` and `Validate\n            server certificate` is checked."
+},
+{
+"section": "4.1",
+"title": "Ensure \"Fully Synchronized\" High Availability peer is             configured",
+"kind": "Manual",
+"level": "L2",
+"audit": "Navigate to `Configure > System Services > High Availability > High\n            Availability Status`.\n            Verify that `HA status` is either `Established[Active-Passive]` or\n            `Established[Active-Active]` and confirm `Local` and `Peer` devices are not\n            showing `Standalone` or `Faulty`.\n\n\n            Navigate to `High Availability Configuration > Select ports to be monitored`.\n            Verify that correct interfaces are monitored.\n\n            `Keepalive request interval` and `Keepalive attempts` should be set to\n            optimal setting or remain default value of `250` milliseconds and `16`\n            attempts respectively.",
+"remediation": "HA can be configured in two modes: QuickHA mode and Interactive mode.\n\n\n\n            In QuickHA mode, Initial device role, Node name and Dedicated HA link is\n            specified on each device.\n\n            In Interactive mode, all the settings are specified such as monitored port,\n            keep alive values and the preferred primary device.\n\n            Navigate to `Configure > System Services > High Availability > High\n            Availability Status`.\n            When `Local` and `Peer` devices are shown as `Standalone` or `Faulty`,\n            connection to the auxiliary device could be lost or becomes a faulty node,\n            re-configure HA and sync auxiliary device to a working state.\n\n\n            Navigate to `High Availability Configuration > Select ports to be monitored`.\n            Set the correct interfaces to be monitored.\n\n            Configure default value of `Keepalive request interval` to `250` milliseconds\n            and `Keepalive attempts` to `16` attempts or set to optimal setting\n            respectively."
+},
+{
+"section": "4.2",
+"title": "Ensure 'Pattern updates' is set to download and install             updates every 15 minutes",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to `System > Backup & Firmware > Pattern Updates`.\n\n            Verify that `Pattern download/installation > Auto update` is set to `ON`.\n\n            Verify that `Interval` is set to `Every 15 minutes`.\n\n            Verify that `Pattern` `Last successful update` is showing `Success`\n\n            For an Air-gap environment patterns can also be downloaded manually. The\n            pattern file can be downloaded from the below link\n\n            https://docs.sophos.com/nsg/sophos-firewall/21.0/Help/en-\n            us/webhelp/onlinehelp/AdministratorHelp/BackupAndFirmware/PatternManage/index\n            .html#manual-pattern-update\n\n            Navigate to 'System > Backup & Firmware > Manual pattern updates > Upload the\n            pattern file'",
+"remediation": "Navigate to `System > Backup & Firmware > Pattern Updates`.\n\n            Set `Pattern download/installation > Auto update` to `ON`.\n\n            Set the download `Interval` to `Every 15 minutes`.\n\n            When the `Pattern` `Last successful update` is not showing `Success`, click\n            `Update pattern now` to download the updates manually."
+},
+{
+"section": "4.3",
+"title": "Ensure \u2018Hotfix\u2019 is set to \u2018Allow Automatic Installation of             hotfixes\u2019",
+"kind": "Manual",
+"level": "L1",
+"audit": "Access Sophos CLI `Select Option 4> system hotfix show`.\n\n\n            Verify that `system hotfix show output is Hotfix is enabled`.",
+"remediation": "Access Sophos CLI `Select Option 4> system hotfix show`.\n\n\n            Verify that `system hotfix show output is Hotfix is enabled`."
+},
+{
+"section": "4.4",
+"title": "Ensure Sophos Firewall takes encrypted backup of the             configuration and send to designated email address with             scheduled frequency",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to `System > Backup & Firmware > Backup & Restore > Backup`.\n            Backup mode is set to either `FTP` or `Email`.\n\n            When `Backup mode` is set to `FTP`, verify that `FTP server IP`, `Username`\n            or `FTP password` is set.\n\n            When `Backup mode` is set to `Email` verify that `Email Address` is set to\n            the administrators' email address.\n\n            Verify that `Frequency` is set to `Daily, Weekly or Monthly`.\n\n            Verify that `Encryption password` is set and ensure that encrypted backup can\n            be sent successfully.",
+"remediation": "Navigate to `System > Backup & Firmware > Backup & Restore > Backup`.\n            Backup mode is set to either `FTP` or `Email`.\n\n            When `Backup mode` is set to `FTP`, configure `FTP server IP`, `Username` or\n            `FTP password`.\n\n            When `Backup mode` is set to `Email`, configure `Email Address` to the\n            administrators' email address.\n\n            `Frequency` is set to `Daily, Weekly or Monthly`.\n\n            Set strong `Encryption password` and ensure that encrypted backup can be sent\n            successfully. Store the `Encryption password` in secure location for future\n            recovery."
+},
+{
+"section": "4.5",
+"title": "Ensure No Expired Subscription Licenses",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to `System > Administration > Licensing`.\n\n            Verify under `Module subscription details` under `Status` to ensure there is\n            no expired licenses for all the subscriptions.",
+"remediation": "Navigate to `System > Administration > Licensing`.\n\n\n            Under `Module subscription details` and click `Synchronize` to connect to the\n            licensing server to get latest subscription details. Or contact Sophos\n            immediately to renew the expired licenses."
+},
+{
+"section": "4.6",
+"title": "Ensure Site-to-Site IPSec VPN is not configured with             \"Aggressive Mode\"",
+"kind": "Manual",
+"level": "L2",
+"audit": "Navigate to `System > Profiles > IPsec profiles`.\n            Verify that active `IPsec Profile` in used is not configured with `Key\n            exchange` `IKEv1` and `Authentication mode` `Aggressive mode`.",
+"remediation": "Navigate to `System > Profiles > IPsec profiles`.\n            Remove any active `IPsec Profiles` configured with `Key exchange` `IKEv1` and\n            `Authentication mode` `Aggressive mode` and replace with `IKEv2` or `Main\n            mode`."
+},
+{
+"section": "4.7",
+"title": "Ensure Logging is enabled on firewall rules and configured to             send logs to the external syslog server",
+"kind": "Manual",
+"level": "L2",
+"audit": "Navigate to `Protect > Rules and policies`.\n            Verify the configured Firewall rules and ensure `Log firewall traffic` is\n            checked.\n\n\n            Navigate to `Configure > System services > Log settings`.\n            Verify that external syslog server is configured and sending system, security\n            events to external syslog server.",
+"remediation": "Navigate to `Protect > Rules and policies`.\n            Set `Log firewall traffic` is checked for configured firewall rules.\n\n\n            Navigate to `Configure > System services > Log settings`.\n            Configure external syslog server and set to send system, security events to\n            external syslog server."
+},
+{
+"section": "5.1",
+"title": "Ensure 'Sophos X-Ops threat feeds (Advanced threat             protection)' is set to \u2018Enabled\u2019 and Policy is set to \u2018Log and drop\u2019",
+"kind": "Manual",
+"level": "L2",
+"audit": "Navigate to `Protect > Advanced threat response > Sophos X-Ops threat feeds\n            (Advanced threat protection) > Sophos X-Ops threat feeds`.\n\n\n            Verify that `Sophos X-Ops threat feeds` is 'Enabled'\n\n\n            Verify that action is set to `Log and drop`.\n\n\n            Verify that wide range of network/host IP addresses are not added to `Host\n            and network Exceptions`.\n\n            Verify that wide range of domains, URLs or IP addresses are not added to\n            `Threat Exceptions` that may expose network to the security risks.",
+"remediation": "Navigate to `Advanced threat response > Sophos X-Ops threat feeds (Advanced\n            threat protection) > Sophos X-Ops threat feeds`.\n\n\n            Enable Sophos X-Ops threat feeds\n\n\n            Set the action to `Log and drop`.\n\n\n            Remove unnecessary exemption from network and threat exceptions."
+},
+{
+"section": "5.2",
+"title": "Ensure Zero-day protection is enabled at the firewall rule for             web protection and does not exclude any file type from zero-day             protection analysis",
+"kind": "Manual",
+"level": "L2",
+"audit": "For firewall rules that allowed outbound traffic to the internet should be\n            enabled with \u2018Use zero-day protection\u2019.\n\n            Navigate to `Protect > Rules and policies > Firewall rules` existing firewall\n            rule with allowed outbound traffic and verify `Security features > Web\n            filtering > Malware and content scanning > Scan HTTP and decrypted HTTPS`,\n            `Use zero-day protection` and `Scan FTP for malware` is checked.\n\n\n            Navigate to `Monitor & Analyze > Zero-day protection > Protection Settings`\n            and verify `Exclude file types` to ensure there are no file type is exempted\n            from Sandbox analysis.",
+"remediation": "Navigate to `Protect > Rules and policies > Firewall rules` existing firewall\n            rule with allowed outbound traffic and configure `Security features > Web\n            filtering > Malware and content scanning > Scan HTTP and decrypted HTTPS`,\n            `Use Zero-day protection` and `Scan FTP for malware` is checked.\n\n\n            Navigate to `Monitor & Analyze > Zero-day protection > Protection Settings`\n            and remove file type exceptions from `Exclude file types`."
+},
+{
+"section": "5.3",
+"title": "Ensure Zero-day protection is enabled for Email Protection             and set to MTA mode",
+"kind": "Manual",
+"level": "L2",
+"audit": "This configuration option is only applicable when the device is configured\n            with `MTA mode` and set `Sophos` as primary malware scanning engine.\n\n\n\n            Navigate to `Protect > Email`. Verify the existing SMTP policy `Malware\n            protection > Scanning > Single anti-virus (this set the scan engine to Sophos\n            ) is set and Selected antivirus action` to `Drop`. Email attachment\n            successfully verified by antivirus engine as malicious should be set to\n            `Drop`.\n\n            `Quarantine unscannable content` is checked to prevent files with multiple\n            layers of compression and password protected archives files that cannot be\n            scanned by antivirus engine should be `quarantined`.\n\n\n            Verify that `Use zero-day protection` should be checked",
+"remediation": "This configuration option is only applicable when the device is configured\n            with `MTA mode` and set `Sophos` as primary malware scanning engine.\n\n\n\n            Navigate to `Protect > Email`. Verify the existing SMTP policy and set\n            `Malware protection > Scanning > Single anti-virus( this set the scan engine\n            to Sophos) is set and Selected antivirus action` to `Drop`. Email attachment\n            successfully verified by antivirus engine as malicious should be set to\n            `Drop`.\n\n            `Quarantine unscannable content` is checked to prevent files with multiple\n            layers of compression and password protected archives files that cannot be\n            scanned by antivirus engine should be `quarantined`.\n\n\n            Set `Use zero-day protection` is checked"
+},
+{
+"section": "5.4",
+"title": "Ensure Synchronized Security Heartbeat is enforced on             Firewall Rules",
+"kind": "Manual",
+"level": "L2",
+"audit": "Navigate to `System > Sophos Central '.\n            Verify that `Security Heartbeat` is turned `ON`.\n\n            Check that Sophos firewall is registered to Sophos Central, configured to\n            receive Heartbeat from the Sophos Endpoints.\n\n\n            Navigate to `Protect > Rules and Policies > Firewall rules`.\n            Filter `Rule type >` `Network` and `User`, filter `source zone > LAN` and\n            `DMZ`.\n            Verify on the configured firewall rule `Configure Synchronized Security\n            Heartbeat` and check that `Minimum source HB permitted` is set to `Green` or\n            `Yellow`.\n\n            If the rule is configured to allow Egress traffic with clients are connecting\n            resources on `WAN` zone, `Minimum source HB permitted` should be configured\n            with either `Green` or `Yellow` for tighter security control.\n\n            If the rule is configured to allow traffic between `LAN` to `DMZ` zones with\n            communication between Sophos protected Endpoints and Server, please consider\n            additional control with setting both `Minimum source HB permitted` and\n            `Minimum destination HB permitted` to either `Green` or `Yellow`.",
+"remediation": "Navigate to `System > Sophos Central > Register    .\n\n            Register Sophos Firewall to Sophos Central, set `Security Heartbeat` to `ON`.\n\n            Navigate to `Protect > Rules and Policies`.\n            Filter `Rule type > Network` and `User`, filter `source zone > LAN` and\n            `DMZ`.\n            Navigate to configured firewall rule with `Configure Synchronized Security\n            Heartbeat`.\n\n\n            Set `Minimum source HB permitted` to `Green` or `Yellow`.\n\n\n            If the rule is configured to allow Egress traffic with Sophos Endpoints are\n            connecting resources on `WAN` zone, set `Minimum source HB permitted` to\n            either `Green` or `Yellow` for tighter security control.\n\n\n            If the rule is configured to allow traffic between `LAN` to `DMZ` zones with\n            communication between Sophos protected Endpoints and Server, configure\n            additional control with setting both `Minimum source HB permitted` and\n            `Minimum destination HB permitted` to either `Green` or `Yellow`."
+},
+{
+"section": "5.5",
+"title": "MDR Threat Feeds",
+"kind": "Manual",
+"level": "L2",
+"audit": "Navigate to Protect > Active threat response > MDR threat feeds\n\n            Enable 'MDR threat feeds'\n\n            Select the Action 'Log Only' or 'Log and drop'\n\n            Log only: Only logs the threats.\n            Log and drop: Logs and blocks threats.",
+"remediation": "Navigate to Protect > Active threat response > MDR threat feeds\n\n            Enable 'MDR threat feeds'\n\n            Select the Action 'Log Only' or 'Log and drop'\n\n            Log only: Only logs the threats.\n            Log and drop: Logs and blocks threats."
+},
+{
+"section": "5.6",
+"title": "Third-party threat feeds",
+"kind": "Manual",
+"level": "L2",
+"audit": "Navigate to Protect > Active threat response > Third-party feeds > Add\n\n            Select the Action either 'Block' or 'Monitor'\n\n            Indicator type from 'IPv4 address' , 'Domain'     or 'URL'\n\n            Enter the 'External URL' where the threat feed file is hosted.\n\n            Under ' Authorization' select the authentication type to authorize the threat\n            feed update.\n\n            Select 'Validate server certificate' if you want to validate the server\n            certificate\n\n            Select the polling interval to synchronize the threat feed.\n\n            Click on 'Test Connection' to test the connection and then Save the\n            configuration.",
+"remediation": "Navigate to Protect > Active threat response > Third-party feeds > Add\n\n            Select the Action either 'Block' or 'Monitor'\n\n            Indicator type from 'IPv4 address' , 'Domain'     or 'URL'\n\n            Enter the 'External URL' where the threat feed file is hosted.\n\n            Under ' Authorization' select the authentication type to authorize the threat\n            feed update.\n\n            Select 'Validate server certificate' if you want to validate the server\n            certificate\n\n            Select the polling interval to synchronize the threat feed.\n\n            Click on 'Test Connection' to test the connection and then Save the\n            configuration."
+},
+{
+"section": "6.1",
+"title": "Ensure Web Policy is configured to block inappropriate URLs,             Malware and content scanning is configured correctly.",
+"kind": "Manual",
+"level": "L2",
+"audit": "Navigate to `Protect > Web`.\n\n            Verify that configured web policies have categories with `objectionable\n            classification` is set to block. Ensure that Status is set to `ON` with the\n            block rule is on top.\n\n\n            Within the web policy `Advanced settings > Enable logging and reporting` is\n            checked.\n\n\n            Navigate to `Protect > Web > General settings > Protection > Malware and\n            content scanning`.\n\n\n            Verify that `Action on malware scan failure` is set to `Block(best\n            protection)`.\n\n\n            Verify that `Block potentially unwanted applications` is checked.\n\n\n            Navigate to `Protect > Web > Exceptions`.\n\n\n            Verify that configured exceptions do not have dangerous `URL patterns, web\n            site categories and wide range of destination IP address(website address)`\n            that will have security impact to the `source IP addresses (end-users'\n            address)` with skipped `HTTPS decryption, HTTPS certificate validation,\n            malware and content scanning, Zero-day protection and policy check`.",
+"remediation": "Navigate to `Protect > Web`\n\n            Set the web policy to block categories with `objectionable classification`\n            and change the status to `ON`.\n\n            Within the web policy set the `Enable logging and reporting`.\n\n            Navigate to `Protect > Web > General settings > Protection > Malware and\n            content scanning`\n\n            Action on `malware scan failure` is set to `Block(best protection)`.\n\n            Enable `Block potentially unwanted applications`.\n\n            Navigate to `Protect > Web > Exceptions`\n\n            Remove/edit `exceptions` with `URL patterns, website categories and\n            destination IP address (website address)` that could reduce security\n            effectiveness to the `source IP address (end-users' address)`."
+},
+{
+"section": "6.2",
+"title": "Ensure SSL/TLS inspection rules is enabled to all relevant             firewall policies",
+"kind": "Manual",
+"level": "L2",
+"audit": "Navigate to `Protect > Rules and policies > SSL/TLS inspection rules >\n            SSL/TLS inspection settings`.\n\n\n            Verify that `Non-decryptable traffic > SSL 2.0 and SSL 3.0` is set to\n            `Reject` or `Drop`.\n\n\n            Verify that `SSL compression` is set to `Reject` or `Drop`.\n\n\n            Verify that `When SSL/TLS connections exceed limit` is set to `Drop` or\n            `Reject`.\n\n\n            Verify that `TLS 1.3 decryption` is set to `Decrypt as 1.3`.\n\n\n            Verify that `Advanced settings > SSL/TLS engine` is set to `Enabled`.\n\n\n            Verify the configured `SSL/TLS inspection rule` and check the `Action` to\n            `Decrypt` and `Log connections` is checked. The rule position should be above\n            rules configured with `Action` set to `Don't decrypt`.\n\n\n            Verify the configured Firewall rules and `Scan HTTP and decrypted HTTPS` and\n            `Use zero-day protection` is checked.",
+"remediation": "Page 96\n\nInternal Only - General\n\n            Navigate to `Rules and policies > SSL/TLS inspection rules > SSL/TLS\n            inspection settings`.\n\n\n            Set `Non-decryptable traffic > SSL 2.0 and SSL 3.0` to `Reject` or `Drop`.\n\n\n            Set `SSL compression` to `Reject` or `Drop`.\n\n\n            Set `When SSL/TLS connections exceed limit` to `Drop` or `Reject`.\n\n\n            Set `TLS 1.3 decryption` to `Decrypt as 1.3`.\n\n\n            Set `Advanced settings > SSL/TLS engine` to `Enabled`.\n\n\n            Navigate to configured `SSL/TLS inspection rule` and set the `Action` to\n            `Decrypt` and `Log connections` is checked. Set the rule position to above\n            rules configured with `Action` set to `Don't decrypt`.\n\n\n            Navigate to the configured Firewall rules. Set `Scan HTTP and decrypted\n            HTTPS` and `Use zero-day protection` is checked."
+},
+{
+"section": "6.3",
+"title": "Ensure Application filter is set to block high risk (Risk Level 4             and 5) applications",
+"kind": "Manual",
+"level": "L2",
+"audit": "Navigate to `Rules and policies > Firewall rules`.\n\n            Verify that configured outgoing firewall rules with `Identify and control\n            applications (App control)` is set to `Block high risk (Risk Level 4 and 5)\n            apps`.",
+"remediation": "Navigate to `Rules and policies > Firewall rules`.\n\n            Set the configured outgoing firewall rules with `Identify and control\n            applications (App control)` to `Block high risk (Risk Level 4 and 5) apps`."
+},
+{
+"section": "6.4",
+"title": "Ensure Intrusion Prevention(IPS) policy is configured on             active firewall rules",
+"kind": "Manual",
+"level": "L2",
+"audit": "Navigate to `Rules and policies > Firewall rules`.\n\n\n            Navigate to configured firewall rules. Verify that `Detect and prevent\n            exploits (IPS)` is configured with appropriate IPS rule based on the\n            direction of the traffic. Either one of these rule should be present\n            generalpolicy, lantowan_strict, lantowan_general, dmzpolicy, LAN TO WAN, LAN\n            TO DMZ, WAN TO DMZ, WAN TO LAN, DMZ TO WAN, DMZ TO LAN or \u201ccustom IPS rule\u201d.\n\n            It's recommended to have IPS rule with client-side exploitation protection\n            policy for user network with allowed outgoing. And similar policy with server\n            side protection for any incoming firewall rules from WAN zone.",
+"remediation": "Navigate to 'Protect > Intrusion prevention > IPS policies > Enable IPS\n            protection'\n\n            Navigate to `Rules and policies > Firewall rules`.\n\n\n            Navigate to configured firewall rules. Set `Detect and prevent exploits\n            (IPS)` with appropriate IPS rule based on the direction of the traffic.\n            Configure IPS policy with generalpolicy, lantowan_strict, lantowan_general,\n            dmzpolicy, LAN TO WAN, LAN TO DMZ, WAN TO DMZ, WAN TO LAN, DMZ TO WAN, DMZ TO\n            LAN or \u201ccustom IPS rule\u201d.\n\n            Set IPS rule with client-side exploitation protection policy for user network\n            with outgoing allowed. And similar policy with server side protection for any\n            incoming firewall rules from WAN zone."
+},
+{
+"section": "6.5",
+"title": "Ensure Web Application Firewall (WAF) is configured with             appropriate protection policies in all the WAF rules in use",
+"kind": "Manual",
+"level": "L2",
+"audit": "Page 104\n\nInternal Only - General\n\n            Navigate to `Protect > Web server > General settings > SlowHTTP protection\n            settings`.\n\n            Verify that `Time-out for request headers` is `ON`.\n\n\n            Verify the minimum amount of time to receive a request `Soft limit` is set to\n            optimal configuration. Default setting is `10`.\n\n\n            Verify the maximum amount of time to receive the request header `Hard limit`\n            is set to optimal configuration. Default setting is `30`.\n\n\n            Verify the amount of data, in bytes, to extend the time-out set by the soft\n            limit. Every time the rate is exceeded, the soft limit is increased by one\n            second. The default extension rate is `5000`.\n\n\n            Verify that `TLS version settings > TLS version` is set to TLS 1.2. Select\n            the minimum TLS version that is allowed to connect to the WAF. Note that if\n            TLS version 1.2 is selected, clients like Microsoft Internet Explorer 8 or\n            earlier and those running on Window XP won\u2019t be able to connect to the WAF.\n\n\n            Navigate to the configure WAF rules `Rules and policies > Firewall rules`,\n            filter `Rule type > WAF`. Verify under `Advanced > Protection > edit\n            protection policy` to check `Mode` is set to `Reject`.\n\n            Verify that `Cookie signing` is set to `ON`.\n\n\n            Verify that `Static URL hardening` is set to `ON` with specify the URLs you\n            want to serve. Note that this feature isn\u2019t effective for dynamic URLs\n            created by the client, for example, using JavaScript.\n\n            Verify that `Form hardening` is set to `ON`.\n\n            Verify that `Antivirus` is set to `ON` with `Mode` set to either `Sophos` or\n            `Dual scan`. And Direction of the scanning is set to `Uploads and Downloads`.\n\n            Verify that `Block unscannable content` is set to `ON`.\n\n            Verify that `Block clients with bad reputation` is set to `ON`.\n\n            Verify that `Common threat filter` is set to `ON`. And confirm that these\n            rule IDs\n            (901100,901110,949100,949190,949110,959100,980100,980110,980120,980130,980140\n            ) are not added to the Skip filter rules.\n\n            Verify that `Application attacks` is checked.\n\n            Verify that `SQL injection attacks` is checked.\n\n            Verify that `XSS attacks` is checked.\n\n            Verify that `Protocol enforcement` is checked.\n\n                                                                                  Page 105\n\nInternal Only - General\n\n            Verify that `Scanner detection` is checked.\n\n            Verify that `Data leakage` is checked.\n\n            Verify that 'HTTP Strict Transport Security' is checked to make sure your\n            site is accessed using only HTTPS.\n\n            Enable 'MIME-type sniffing protection' to instruct the browser to use the\n            MIME type indicated in the web server's response\n\n            Within the configured firewall rule with WAF verify that Intrusion prevention\n            is set to either `WAN TO LAN` or `WAN TO DMZ` or custom IPS rule with target\n            server platform.\n\n\n\n\n                                                                                  Page 106\n\nInternal Only - General",
+"remediation": "Page 107\n\nInternal Only - General\n\n            Navigate to `Protect > Web server > General settings > SlowHTTP protection\n            settings`.\n\n            Set `Time-out for request headers` to `ON`.\n\n\n            Set the minimum amount of time to receive a request `Soft limit` to optimal\n            configuration. Default setting is `10`.\n\n\n            Set the maximum amount of time to receive the request header `Hard limit` to\n            optimal configuration. Default setting is `30`.\n\n\n            Set the amount of data, in bytes, to extend the time-out set by the soft\n            limit. Every time the rate is exceeded, the soft limit is increased by one\n            second. The default extension rate is `5000`.\n\n\n            Set `TLS version settings > TLS version` to TLS 1.2. Select the minimum TLS\n            version that is allowed to connect to the WAF. Note that if TLS version 1.2\n            is selected, clients like Microsoft Internet Explorer 8 or earlier and those\n            running on Window XP won\u2019t be able to connect to the WAF.\n\n\n            Navigate to the configure WAF rules `Rules and policies > Firewall rules`,\n            filter `Rule type > WAF`. Under `Advanced > Protection > edit protection\n            policy` set `Mode` to `Reject`.\n\n            Set `Cookie signing` to `ON`.\n\n\n            Set `Static URL hardening` to `ON` with specify the URLs you want to serve."
+},
+{
+"section": "6.6",
+"title": "Ensure Email protection is configured with appropriate             protection policies",
+"kind": "Manual",
+"level": "L2",
+"audit": "Navigate to `Protect > Email > General settings`. Verify that appropriate\n            `SMTP deployment mode` is used. Note that `legacy mode` is not compatible\n            with Zero-day protection for Email.\n\n\n            Navigate to `SMTP settings`.\n\n\n            Verify that `Reject based on IP reputation`. Sophos Firewall checks the\n            sender's IP reputation before the spam checks specified in the SMTP policy.\n\n\n            Verify that `SMTP DoS settings` is Enable. Sophos Firewall protects the\n            network from SMTP denial-of-service attacks.\n\n\n            Navigate to `SMTP TLS configuration`. Verify that `Disable legacy TLS\n            protocols` is Enable. To overcome TLS vulnerabilities, it is recommended to\n            turn off legacy TLS protocols.\n\n\n            Navigate to `POP and IMAP TLS configuration`. Verify that `Disable legacy TLS\n            protocols` is Enable.\n\n\n            Navigate to `Malware protection`. Verify that `Primary antivirus engine` is\n            set to `Sophos`. If `Avira` is selected Sophos Firewall will turn off\n            Sandstorm in SMTP policies with single antivirus scan.\n\n\n            Navigate to `DKIM verification`. Verify that DKIM verification is `ON` and\n            `DKIM verification failed`, `Invalid DKIM signature`, `No DKIM signature\n            found` should be set to `Quarantine` or `Reject`. With DKIM the firewall\n            validates the source domain name and message integrity through cryptographic\n            authentication, preventing email spoofing. DKIM verification is applied to\n            inbound emails. Note that Sophos Firewall quarantines DKIM-signed emails that\n            use RSA SHA-1 or have key length less than 1024 or more than 2048 bits.\n\n\n            Navigate to `Protect > Email > Relay settings > Host based relay`. Verify\n            that `ANY` is not added to the `allow relay from hosts/networks`. Adding\n            `ANY` will result in an open relay, allowing anyone on the internet to send\n            emails through Sophos Firewall.\n\n            Navigate to `Protect > Email > Policy & exceptions`. Verify the configured\n            SMTP policy `Malware protection > Selected antivirus action` is set to `Drop`\n            and `Quarantine unscannable content` is checked and `Use zero-day protection'\n            is enabled.",
+"remediation": "Page 111\n\nInternal Only - General\n\n            Navigate to `Protect > Email > General settings`. Set the appropriate `SMTP\n            deployment mode` to `MTA mode` when possible. `legacy mode` is not compatible\n            with Zero-day protection for Email and reduce the security effectiveness.\n\n\n            Navigate to `SMTP settings`.\n\n\n            Set `Reject based on IP reputation` to Enable. Sophos Firewall checks the\n            sender's IP reputation before the spam checks specified in the SMTP policy.\n\n\n            Set `SMTP DoS settings` to Enable. Sophos Firewall protects the network from\n            SMTP denial-of-service attacks.\n\n\n            Navigate to `SMTP TLS configuration`. Set `Disable legacy TLS protocols` to\n            Enable. To overcome TLS vulnerabilities, it is recommended to turn off legacy\n            TLS protocols.\n\n\n            Navigate to `POP and IMAP TLS configuration`. Set `Disable legacy TLS\n            protocols` to Enable.\n\n\n            Navigate to `Malware protection`. Set `Primary antivirus engine` to `Sophos`.\n            If `Avira` is selected Sophos Firewall will turn off Zero-day protection in\n            SMTP policies with single antivirus scan.\n\n\n            Navigate to `DKIM verification`. Set `DKIM verification` to `ON` and `DKIM\n            verification failed`, `Invalid DKIM signature`, `No DKIM signature found` are\n            set to `Quarantine` or `Reject`. With DKIM the firewall validates the source\n            domain name and message integrity through cryptographic authentication,\n            preventing email spoofing. DKIM verification is applied to inbound emails."
+},
+{
+"section": "6.7",
+"title": "Ensure DoS & Spoof Protection is enabled with the             appropriate settings",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to `Protect > Intrusion Prevention > DoS & Spoof Protection`\n            Verify that `Enable spoof prevention` is checked on LAN and DMZ zones.\n\n            Under DoS settings > Verify that `Apply Flag` is checked on `SYN flood`, `UDP\n            flood`, `TCP flood`, `ICMP/ICMPv6` flood on both Source and Destination.\n\n            Under DoS settings > Verify that `Apply Flag` is checked on `Dropped source\n            routed packets`, `Disable ICMP/ICMPv6 redirect packet`, `ARP hardening` on\n            Destination.\n\n            Verify that `DoS bypass rule` is not added with wide range of source or\n            destination networks that will reduce integrity of overall DoS protection.",
+"remediation": "Navigate to `Protect > Intrusion Prevention > DoS & Spoof Protection`\n            Set `Enable spoof prevention` is checked on LAN and DMZ zones.\n\n            Under DoS settings > Set `Apply Flag` is checked on `SYN flood`, `UDP flood`,\n            `TCP flood`, `ICMP/ICMPv6` flood on both Source and Destination.\n\n            Under DoS settings > Set `Apply Flag` is checked on `Dropped source routed\n            packets`, `Disable ICMP/ICMPv6 redirect packet`, `ARP hardening` on\n            Destination.\n\n            Validate `DoS bypass rule` is not added with wide range of source or\n            destination networks that will reduce integrity of overall DoS protection."
+},
+{
+"section": "6.8",
+"title": "Ensure Firewall Rules with SMB, Netbios, RDP and other             unencrypted protocols should not be directly accessible from             WAN Zone",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to `Rules and policies > Firewall rules`.\n            Verify the `Firewall rules` with `Source zone` `WAN` with service ports\n            `TCP/UDP 445,137-139,3389,21,79,23,113,135,513,389,1433,5800,5900` exists in\n            the allowed rules.",
+"remediation": "Navigate to `Rules and policies > Firewall rules`.\n            Disable or only allow with specific source IP address in `Firewall rules`\n            with `Source zone` `WAN` with service ports `TCP/UDP 445,137-\n            139,3389,21,79,23,113,135,513,389,1433,5800,5900`. When absolute necessary to\n            allow access from Internet, consider the use of VPN."
+},
+{
+"section": "6.9",
+"title": "Ensure Wireless Protection is configured with secure             configuration",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to `Protect > Wireless > Wireless networks`\n            Verify the existing `Wireless` settings with `Security mode`, either `WPA2\n            Personal` or `WPA2 Enterprise` should be used.\n\n            Under `Advanced settings`\n            Verify that `Encryption` is set to `AES[secure]`\n            Verify that `Time-based access` is `Enable` with `Select active time` and\n            appropriate schedule to limit the availability.\n\n            Verify that `Client isolation` is `Enabled`.",
+"remediation": "Navigate to `Protect > Wireless > Wireless networks`\n            Set the existing `Wireless` settings with `Security mode`, either `WPA2\n            Personal` or `WPA2 Enterprise`.\n\n            Under `Advanced settings`\n            Set `Encryption` to `AES[secure]`\n            Set `Time-based access` to `Enable` with `Select active time` and configure\n            appropriate schedule to limit the availability.\n\n            Set `Client isolation` to `Enabled`."
+},
+{
+"section": "6.10",
+"title": "Ensure No Firewall Rules with source `ANY`, service `ANY`             and destination `ANY` from `WAN` Zone",
+"kind": "Manual",
+"level": "L1",
+"audit": "Navigate to `Protect > Rules and policies > Firewall rules`.\n            Filter `Destination zone` to `LAN` or `DMZ`.\n\n            Verify that no allowed firewall rules from `WAN` zone with service definition\n            `ANY` to `LAN` or `DMZ` zone with destination network set to `ANY`.",
+"remediation": "Navigate to `Protect > Rules and policies > Firewall rules`.\n            Filter `Destination zone` to `LAN` or `DMZ`.\n\n            Remove allowed firewall rules from `WAN` zone with service definition `ANY`\n            to `LAN` or `DMZ` zone with destination network set to `ANY`. Or change the\n            rule to specific source/destination with target service definition."
+}
+]

@@ -1,13 +1,25 @@
 """
-Cisco IOS XR audit rules after the CIS Cisco IOS XR Benchmark.
+Cisco IOS XR audit rules after the CIS Cisco IOS XR Benchmark v1.0.1.
 
-Sections: 1 installation, 2 management protocols, 3 AAA and accounts, 4 logging
-and time, 5 SNMP, 6 the login surface, 7 discovery and ports, 8 the control
-plane, 9 access control.
+One rule per control, numbered the way the benchmark numbers it: 1.x the local
+device (authentication, the device name and SSH, discovery, logging, SNMP,
+administrative access, banners, local credentials, the management plane), 2.x
+routing protocol authentication, 3.x unicast reverse-path forwarding.
 
-A rule reads a configuration block, the version output or the interface brief.
-A command the router rejected is reported as not evaluated, never as compliant.
-Checks that need a judgment the configuration cannot make are manual.
+A rule reads a configuration block or a show command. A command the router
+rejected is reported as not evaluated, never as compliant. The benchmark marks
+28 controls automated and 19 manual; the manual ones are reported for review
+with the evidence the audit collected.
+
+Three readings are this module's own and are stated where they apply:
+  * 1.1.1.1, 1.1.1.2 and the 2.1/2.3/2.4 authentication controls say the device
+    must be protected where the feature is used. A router that does not run that
+    protocol (or does not use that AAA server family) passes; one that runs it
+    must authenticate.
+  * 1.4.1 asks whether syslog is enabled, so it reads `show logging`, not the
+    configuration - an enabled logger with no trap destination is still enabled.
+  * 1.6.3 passes when exec-timeout is absent, because the benchmark says the
+    default of 10 minutes applies then.
 """
 
 import re
@@ -22,11 +34,18 @@ JSON_SECTIONS: frozenset = frozenset()
 
 def _rule(rules: List[BenchmarkRule], sec: str, title: str, severity: str,
           check: Callable[[str], bool], evidence: Callable[[str], str], remediation: str,
-          sections: List[str], level: str = "L1", manual: bool = False) -> None:
+          sections: List[str], level: str = "L1", manual: bool = False,
+          source: str = "CIS") -> None:
     rules.append(BenchmarkRule(
         id=f"IOSXR-{sec}", section=sec, title=title, severity=severity, level=level,
         check_fn=check, evidence_fn=evidence, remediation=remediation, description=title,
-        manual=manual, data_sections=list(sections), source="CIS"))
+        manual=manual, data_sections=list(sections), source=source))
+
+
+def _show(name: str, limit: int = 220) -> Callable[[str], str]:
+    def evidence(dump: str) -> str:
+        return P.text(dump, name).strip()[:limit] or "(nothing configured)"
+    return evidence
 
 
 def _release(dump: str) -> str:
@@ -38,301 +57,433 @@ def _version_ok(dump: str) -> bool:
     return bool(m) and int(m.group(1)) >= 7
 
 
-def _ssh_v2(dump: str) -> bool:
-    return P.has(dump, "IOSXR_SSH", r"^\s*ssh\s+server\s+v2\b")
-
-
-def _telnet_off(dump: str) -> bool:
-    text = P.text(dump, "IOSXR_TELNET")
-    if not text.strip():
-        return True
-    return bool(re.search(r"^\s*telnet\b.*\bserver\s+disable\b", text, re.I | re.M)) and \
-        not re.search(r"^\s*telnet\b.*\bserver\s+enable\b", text, re.I | re.M)
-
-
-def _http_off(dump: str) -> bool:
-    text = P.text(dump, "IOSXR_HTTP")
-    return not text.strip() or bool(re.search(r"http\s+server\s+disable", text, re.I))
-
-
-def _aaa_login(dump: str) -> bool:
-    return P.has(dump, "IOSXR_AAA", r"^\s*aaa authentication login \S+ .+")
-
-
-def _users_have_secrets(dump: str) -> bool:
-    """`show running-config username` prints a block per account; a secret on its
-    own line belongs to the username above it."""
-    blocks, current = [], []
-    for line in P.lines(dump, "IOSXR_USERS"):
-        if line == "!":
-            if current:
-                blocks.append(current)
-            current = []
+def _blocks(text: str, header: str) -> List[List[str]]:
+    """Split an indented IOS XR configuration block into one list per header line
+    (the header itself is the first element)."""
+    out, current = [], None
+    for line in text.splitlines():
+        if not line.strip() or line.strip() == "!":
             continue
-        if line.startswith("username"):
-            if current:
-                blocks.append(current)
-            current = [line]
-        elif current:
-            current.append(line)
-    if current:
-        blocks.append(current)
-    users = [b for b in blocks if b and b[0].startswith("username")]
-    return bool(users) and all(any(" secret " in f" {ln} " for ln in b) for b in users)
+        indent = len(line) - len(line.lstrip())
+        if indent == 0:
+            if current is not None:
+                out.append(current)
+            current = [line.strip()]
+        elif current is not None:
+            current.append(line.strip())
+    if current is not None:
+        out.append(current)
+    return [b for b in out if b[0].lower().startswith(header.lower())]
 
 
-def _password_encryption(dump: str) -> bool:
-    return P.has(dump, "IOSXR_AAA", r"service\s+password-encryption") or \
-        P.has(dump, "IOSXR_USERS", r"secret\s+(9|10)\b")
+# ── 1.1 authentication ─────────────────────────────────────────────────────
+
+def _server_family_ok(dump: str, family: str) -> bool:
+    text = P.text(dump, "IOSXR_AAA")
+    hosts = re.findall(rf"^[ \t]*{family}-server[ \t]+host[ \t]+(\S+)", text, re.M | re.I)
+    if not hosts:
+        return True
+    if len(hosts) < 2:
+        return False
+    token = r"tacacs\+" if family == "tacacs" else "radius"
+    groups = re.findall(rf"^[ \t]*aaa[ \t]+group[ \t]+server[ \t]+{token}[ \t]+(\S+)",
+                        text, re.M | re.I)
+    if not groups:
+        return False
+    return any(re.search(rf"aaa[ \t]+authentication[ \t]+login[ \t]+default[ \t]+group[ \t]+"
+                         rf"{re.escape(g)}\b", text, re.I) for g in groups)
+
+
+def _authorization(dump: str) -> bool:
+    """An authorization list is defined and the line templates use it."""
+    aaa = P.text(dump, "IOSXR_AAA")
+    lines = P.text(dump, "IOSXR_LINES")
+    if not re.search(r"aaa[ \t]+authorization[ \t]+(commands|exec)[ \t]+\S+[ \t]+group", aaa, re.I):
+        return False
+    return bool(re.search(r"authorization[ \t]+(commands|exec)[ \t]+\S+", lines, re.I))
+
+
+# ── 1.2 device name and SSH ────────────────────────────────────────────────
+
+def _hostname(dump: str) -> bool:
+    return P.has(dump, "IOSXR_HOSTNAME", r"^[ \t]*hostname[ \t]+\S+")
+
+
+def _ssh_timeout(dump: str) -> bool:
+    m = re.search(r"^[ \t]*ssh[ \t]+timeout[ \t]+(\d+)", P.text(dump, "IOSXR_SSH"), re.M | re.I)
+    return bool(m) and int(m.group(1)) <= 60
+
+
+# ── 1.3 discovery and small servers ────────────────────────────────────────
+
+def _small_servers_off(dump: str) -> bool:
+    text = P.text(dump, "IOSXR_SMALL_SERVERS")
+    return not re.search(r"^[ \t]*(tcp|udp)-small-servers", text, re.M | re.I)
+
+
+# ── 1.4 logging ────────────────────────────────────────────────────────────
+
+def _logging_enabled(dump: str) -> bool:
+    return bool(re.search(r"Syslog logging:\s*enabled", P.text(dump, "IOSXR_LOGGING_STATE"), re.I))
+
+
+def _logging_buffer(dump: str) -> bool:
+    m = re.search(r"^[ \t]*logging[ \t]+buffered[ \t]+(\d+)", P.text(dump, "IOSXR_LOGGING"), re.M | re.I)
+    return bool(m) and int(m.group(1)) >= 64000
 
 
 def _logging_host(dump: str) -> bool:
-    return P.has(dump, "IOSXR_LOGGING", r"^\s*logging\s+\d+\.\d+\.\d+\.\d+") or \
-        P.has(dump, "IOSXR_LOGGING", r"^\s*logging\s+host\b")
+    return bool(re.search(r"^[ \t]*logging[ \t]+(host[ \t]+)?\d+\.\d+\.\d+\.\d+",
+                          P.text(dump, "IOSXR_LOGGING"), re.M | re.I))
 
 
 def _logging_trap(dump: str) -> bool:
-    return P.has(dump, "IOSXR_LOGGING", r"^\s*logging\s+trap\s+(informational|notifications|warnings|errors|critical|alerts|emergencies)\b")
+    m = re.search(r"^[ \t]*logging[ \t]+trap[ \t]+(\S+)", P.text(dump, "IOSXR_LOGGING"), re.M | re.I)
+    if not m:
+        return False
+    return m.group(1).lower() in ("informational", "debugging", "info")
 
 
-def _ntp(dump: str) -> bool:
-    return P.has(dump, "IOSXR_NTP", r"^\s*ntp\s+server\s+\S+")
+def _timestamps(dump: str) -> bool:
+    return bool(re.search(r"^[ \t]*service[ \t]+timestamps[ \t]+log[ \t]+datetime",
+                          P.text(dump, "IOSXR_TIMESTAMPS"), re.M | re.I))
 
 
-def _ntp_auth(dump: str) -> bool:
-    return P.has(dump, "IOSXR_NTP", r"^\s*ntp\s+authentication-key\s+\d+\s+\S+\s+\S+")
+def _logging_source(dump: str) -> bool:
+    return bool(re.search(r"^[ \t]*logging[ \t]+source-interface[ \t]+\S+",
+                          P.text(dump, "IOSXR_LOGGING"), re.M | re.I))
 
 
-def _snmp_v1v2(dump: str) -> bool:
-    return not P.has(dump, "IOSXR_SNMP", r"^\s*snmp-server\s+community\b")
+# ── 1.5 SNMP ───────────────────────────────────────────────────────────────
+
+def _community_absent(dump: str, name: str) -> bool:
+    return not re.search(rf"^[ \t]*snmp-server[ \t]+community[ \t]+{name}\b",
+                         P.text(dump, "IOSXR_SNMP"), re.M | re.I)
 
 
-def _snmp_v3(dump: str) -> bool:
-    return P.has(dump, "IOSXR_SNMP", r"^\s*snmp-server\s+user\b")
+def _snmp_traps(dump: str) -> bool:
+    return bool(re.search(r"^[ \t]*snmp-server[ \t]+traps[ \t]+snmp\b",
+                          P.text(dump, "IOSXR_SNMP"), re.M | re.I))
 
 
-def _banner(dump: str) -> bool:
-    return P.has(dump, "IOSXR_BANNER", r"^\s*banner\s+motd\b")
+def _snmp_groups_priv(dump: str) -> bool:
+    groups = re.findall(r"^[ \t]*snmp-server[ \t]+group[ \t]+(\S+)[ \t]+v3(.*)$",
+                        P.text(dump, "IOSXR_SNMP"), re.M | re.I)
+    if not groups:
+        return True
+    return all(re.search(r"\bpriv\b", rest, re.I) for _name, rest in groups)
 
 
-def _exec_timeout(dump: str) -> bool:
-    values = re.findall(r"^\s*exec-timeout\s+(\d+)", P.text(dump, "IOSXR_LINES"), re.M)
-    return bool(values) and all(int(v) <= 10 for v in values)
+def _snmp_users_aes(dump: str) -> bool:
+    users = re.findall(r"^[ \t]*snmp-server[ \t]+user[ \t]+\S+[ \t]+\S+[ \t]+v3(.*)$",
+                       P.text(dump, "IOSXR_SNMP"), re.M | re.I)
+    if not users:
+        return True
+    return all(re.search(r"\bpriv[ \t]+aes[ \t]+128\b", rest, re.I) for rest in users)
 
 
-def _cdp_off(dump: str) -> bool:
-    """CDP is on by default; the configuration says so only when it was turned off."""
-    return bool(re.search(r"^\s*no cdp\b", P.text(dump, "IOSXR_CDP"), re.M))
+# ── 1.6 administrative access ──────────────────────────────────────────────
 
+def _telnet_off(dump: str) -> bool:
+    telnet = P.text(dump, "IOSXR_TELNET")
+    if re.search(r"^[ \t]*telnet\b.*\bserver[ \t]+enable\b", telnet, re.M | re.I):
+        return False
+    if not re.search(r"^[ \t]*telnet\b.*\bserver[ \t]+disable\b", telnet, re.M | re.I):
+        return False
+    return bool(re.search(r"^[ \t]*transport[ \t]+input[ \t]+(ssh|none)\b",
+                          P.text(dump, "IOSXR_LINES"), re.M | re.I))
+
+
+def _console_timeout(dump: str) -> bool:
+    """Absent exec-timeout means the benchmark's default of 10 minutes applies."""
+    text = P.text(dump, "IOSXR_LINES")
+    block = re.search(r"^[ \t]*line[ \t]+console\b(.*?)(?=^[ \t]*line[ \t]|\Z)", text, re.M | re.S | re.I)
+    if not block:
+        return True
+    m = re.search(r"exec-timeout[ \t]+(\d+)", block.group(1), re.I)
+    return not m or int(m.group(1)) <= 10
+
+
+# ── 1.7 banners ────────────────────────────────────────────────────────────
+
+def _banner(kind: str) -> Callable[[str], bool]:
+    return lambda d: P.has(d, "IOSXR_BANNER", rf"^[ \t]*banner[ \t]+{kind}\b")
+
+
+# ── 1.9 management plane ───────────────────────────────────────────────────
 
 def _mpp(dump: str) -> bool:
-    return P.has(dump, "IOSXR_CONTROL", r"^\s*management-plane\b")
-
-
-def _vty_acl(dump: str) -> bool:
-    return P.has(dump, "IOSXR_ACL", r"access-group\s+\S+\s+ingress") or P.has(
-        dump, "IOSXR_ACL", r"access-class\s+\S+")
-
-
-def _vty_pool(dump: str) -> bool:
-    return P.has(dump, "IOSXR_VTY", r"^\s*vty-pool\s+\S+")
-
-
-def _ssh_algorithms(dump: str) -> bool:
-    text = P.text(dump, "IOSXR_SSH")
-    if not text.strip():
+    text = P.text(dump, "IOSXR_CONTROL")
+    if not re.search(r"^[ \t]*management-plane\b", text, re.M | re.I):
         return False
-    return not re.search(r"(diffie-hellman-group1|des|3des|rc4)", text, re.I)
+    return bool(re.search(r"^[ \t]*allow[ \t]+\S+[ \t]+\S+", text, re.M | re.I))
 
 
-def _mpp_restricted(dump: str) -> bool:
-    text = P.text(dump, "IOSXR_MGMT")
-    if not text.strip():
-        return False
-    allows = re.findall(r"^\s*allow\s+(\S+)\s+(\S+)", text, re.M)
-    if not allows:
-        return False
-    protocols = {p.lower() for _peer, p in allows}
-    return protocols <= {"ssh", "snmp"}
+# ── 2 routing protocol authentication ──────────────────────────────────────
 
+def _every_block_has(text: str, header: str, pattern: str):
+    """Whether every block opened by `header` (at any indent) carries a line
+    matching `pattern`. None when the text has no such block."""
+    lines = text.splitlines()
+    matched = False
+    for index, line in enumerate(lines):
+        m = re.match(header, line, re.I)
+        if not m:
+            continue
+        matched = True
+        base = len(line) - len(line.lstrip())
+        body = []
+        for following in lines[index + 1:]:
+            if not following.strip():
+                continue
+            if len(following) - len(following.lstrip()) <= base:
+                break
+            body.append(following.strip())
+        if not any(re.search(pattern, entry, re.I) for entry in body):
+            return False
+    return True if matched else None
+
+
+def _protocol_authenticated(dump: str, name: str, header: str, pattern: str) -> bool:
+    """A protocol the router does not run passes; one it runs must authenticate
+    every block it peers on. `header` is the block that carries the setting; an
+    empty header means the setting is global to the protocol."""
+    text = P.text(dump, name)
+    if not re.search(r"^[ \t]*router[ \t]+\S+", text, re.M | re.I):
+        return True
+    if not header:
+        return bool(re.search(pattern, text, re.I))
+    result = _every_block_has(text, header, pattern)
+    if result is None:
+        return bool(re.search(pattern, text, re.I))
+    return result
+
+
+def _key_chains(dump: str) -> bool:
+    """Where authentication is configured, the key chain it names must exist."""
+    referenced = set()
+    for name in ("IOSXR_EIGRP", "IOSXR_OSPF", "IOSXR_ISIS", "IOSXR_RIP"):
+        referenced |= set(re.findall(r"keychain[ \t]+(\S+)", P.text(dump, name), re.I))
+    if not referenced:
+        return True
+    text = P.text(dump, "IOSXR_KEYCHAIN")
+    for chain in referenced:
+        block = re.search(rf"^[ \t]*key[ \t]+chain[ \t]+{re.escape(chain)}\b(.*?)(?=^[ \t]*key[ \t]+chain\b|\Z)",
+                          text, re.M | re.S | re.I)
+        if not block or not re.search(r"key-string[ \t]+\d+[ \t]+\S+", block.group(1), re.I):
+            return False
+    return True
+
+
+# ── the rule set ───────────────────────────────────────────────────────────
 
 def build_rules() -> List[BenchmarkRule]:
     rules: List[BenchmarkRule] = []
 
-    _rule(rules, "1.1", "IOS XR is a supported release (7.x or newer)", "medium",
+    # Beyond the benchmark: the release this rule set was written against.
+    _rule(rules, "0.1", "IOS XR is a release the benchmark covers (7.x or newer)", "medium",
           _version_ok, lambda d: f"version {_release(d) or 'unknown'}",
           "Upgrade to a supported IOS XR release; older ones no longer receive security fixes.",
-          ["IOSXR_VERSION"])
-    _rule(rules, "1.2", "No default administrative credentials", "high",
-          lambda d: True, lambda d: f"accounts: {len(P.lines(d, 'IOSXR_USERS'))}",
-          "Change the default username and password at first login.", ["IOSXR_USERS"], manual=True)
+          ["IOSXR_VERSION"], source="Beyond CIS")
 
-    _rule(rules, "2.1", "SSH version 2 is enabled", "high",
-          _ssh_v2, lambda d: P.text(d, "IOSXR_SSH").strip()[:160] or "no ssh server directive",
-          "ssh server v2", ["IOSXR_SSH"])
-    _rule(rules, "2.2", "Telnet is disabled", "high",
-          _telnet_off, lambda d: P.text(d, "IOSXR_TELNET").strip()[:160] or "telnet not configured",
-          "telnet vrf default ipv4 server disable", ["IOSXR_TELNET"])
-    _rule(rules, "2.3", "The HTTP server is disabled", "high",
-          _http_off, lambda d: P.text(d, "IOSXR_HTTP").strip()[:160] or "http server disabled",
-          "http server disable", ["IOSXR_HTTP"])
-
-    _rule(rules, "3.1", "AAA authentication is configured for login", "high",
-          _aaa_login, lambda d: P.text(d, "IOSXR_AAA").strip()[:200] or "no aaa directives",
-          "aaa authentication login default group <tacacs-group> local", ["IOSXR_AAA"])
-    _rule(rules, "3.2", "Every local account has a secret", "high",
-          _users_have_secrets, lambda d: f"accounts: {len(P.lines(d, 'IOSXR_USERS'))}",
-          "username <name> group <group> secret 10 <hash>", ["IOSXR_USERS"])
-    _rule(rules, "3.3", "Passwords are stored with a strong hash", "medium",
-          _password_encryption, lambda d: P.text(d, "IOSXR_USERS").strip()[:200] or "no local accounts",
-          "Store secrets as type 10 (or 9); a type 7 secret is trivially reversible.",
-          ["IOSXR_USERS", "IOSXR_AAA"], level="L2")
-
-    _rule(rules, "4.1", "A remote syslog host is configured", "medium",
-          _logging_host, lambda d: P.text(d, "IOSXR_LOGGING").strip()[:200] or "no logging host",
-          "logging <address>", ["IOSXR_LOGGING"])
-    _rule(rules, "4.2", "The logging trap level records security events", "low",
-          _logging_trap, lambda d: P.text(d, "IOSXR_LOGGING").strip()[:200] or "no logging trap",
-          "logging trap informational", ["IOSXR_LOGGING"], level="L2")
-    _rule(rules, "4.3", "An NTP server is configured", "medium",
-          _ntp, lambda d: P.text(d, "IOSXR_NTP").strip()[:160] or "no ntp server",
-          "ntp server <address>", ["IOSXR_NTP"])
-    _rule(rules, "4.4", "NTP authentication is configured", "medium",
-          _ntp_auth, lambda d: P.text(d, "IOSXR_NTP").strip()[:160] or "no ntp keys",
-          "ntp authentication-key <id> md5 <key>", ["IOSXR_NTP"], level="L2")
-
-    _rule(rules, "5.1", "SNMPv1 and v2c community strings are not configured", "high",
-          _snmp_v1v2, lambda d: "community strings: " + ("configured" if not _snmp_v1v2(d) else "none"),
-          "no snmp-server community <name>; use SNMPv3 users instead.", ["IOSXR_SNMP"])
-    _rule(rules, "5.2", "SNMPv3 users are configured", "medium",
-          _snmp_v3, lambda d: P.text(d, "IOSXR_SNMP").strip()[:200] or "no snmp-server user",
-          "snmp-server user <name> <group> v3 auth sha <key> priv aes 128 <key>", ["IOSXR_SNMP"],
+    # 1.1 authentication
+    _rule(rules, "1.1.1.1", "TACACS+", "high",
+          lambda d: _server_family_ok(d, "tacacs"), _show("IOSXR_AAA"),
+          "tacacs-server host <address> (two or more); aaa group server tacacs+ <group> with both; "
+          "aaa authentication login default group <group> local", ["IOSXR_AAA"], level="L2")
+    _rule(rules, "1.1.1.2", "RADIUS", "high",
+          lambda d: _server_family_ok(d, "radius"), _show("IOSXR_AAA"),
+          "radius-server host <address> (two or more); aaa group server radius <group> with both; "
+          "aaa authentication login default group <group> local", ["IOSXR_AAA"], level="L2")
+    _rule(rules, "1.1.3.1", "Configure Authorization", "medium",
+          _authorization, _show("IOSXR_AAA"),
+          "aaa authorization commands default group <group> local; reference the list from the "
+          "line template: line default; authorization commands default", ["IOSXR_AAA", "IOSXR_LINES"],
           level="L2")
+    _rule(rules, "1.1.5", "Local users, groups and tasks", "medium",
+          lambda d: True, _show("IOSXR_USERS"),
+          "Define a group with only the task IDs each role needs and put every administrator in "
+          "their own account.", ["IOSXR_USERS"], level="L2", manual=True)
 
-    _rule(rules, "6.1", "A login banner is configured", "low",
-          _banner, lambda d: P.text(d, "IOSXR_BANNER").strip()[:160] or "no banner motd",
-          "banner motd ^ Authorized access only ^", ["IOSXR_BANNER"], level="L2")
-    _rule(rules, "6.2", "Console and VTY sessions time out", "medium",
-          _exec_timeout, lambda d: P.text(d, "IOSXR_LINES").strip()[:160] or "no line configuration",
-          "line console / line default: exec-timeout 10", ["IOSXR_LINES"])
+    # 1.2 device name and SSH
+    _rule(rules, "1.2.1", "Set the 'hostname'", "low",
+          _hostname, _show("IOSXR_HOSTNAME"),
+          "hostname <name>", ["IOSXR_HOSTNAME"])
+    _rule(rules, "1.2.2", "Set 'modulus' to greater than or equal to 2048 for 'crypto key generate "
+                          "rsa'", "medium", lambda d: True, _show("IOSXR_SSH"),
+          "crypto key generate rsa modulus 2048 (or larger).", ["IOSXR_SSH"], manual=True)
+    _rule(rules, "1.2.3", "Set 'seconds' for 'ssh timeout' for 60 seconds or less", "medium",
+          _ssh_timeout, _show("IOSXR_SSH"),
+          "ssh timeout 60 (or less)", ["IOSXR_SSH"])
 
-    _rule(rules, "7.1", "CDP is disabled where it is not needed", "low",
-          _cdp_off, lambda d: P.text(d, "IOSXR_CDP").strip()[:160] or "no cdp directive",
-          "no cdp (or cdp on the specific interfaces that need it).", ["IOSXR_CDP"], level="L2")
-    _rule(rules, "7.2", "Unused interfaces are administratively down", "medium",
-          lambda d: True, lambda d: P.text(d, "IOSXR_INTERFACES").strip()[:200] or "no interface brief",
-          "shutdown every interface that is not in use.", ["IOSXR_INTERFACES"], manual=True)
+    # 1.3 discovery and small servers
+    _rule(rules, "1.3.1", "Disable CDP", "low",
+          lambda d: True, _show("IOSXR_CDP"),
+          "no cdp (or cdp only on the interfaces that need discovery).", ["IOSXR_CDP"], manual=True)
+    _rule(rules, "1.3.2", "Disable TCP and UDP small servers", "medium",
+          _small_servers_off, _show("IOSXR_SMALL_SERVERS"),
+          "Remove every tcp-small-servers and udp-small-servers directive.",
+          ["IOSXR_SMALL_SERVERS"])
 
-    _rule(rules, "8.1", "The management plane is protected", "medium",
-          _mpp, lambda d: P.text(d, "IOSXR_CONTROL").strip()[:200] or "no management-plane",
-          "control-plane; management-plane; allow <peer> <protocol>", ["IOSXR_CONTROL"], level="L2")
-    _rule(rules, "8.2", "A VTY pool is configured", "low",
-          _vty_pool, lambda d: P.text(d, "IOSXR_VTY").strip()[:160] or "no vty-pool",
-          "vty-pool default 0 99 line-template default", ["IOSXR_VTY"], level="L2")
+    # 1.4 logging
+    _rule(rules, "1.4.1", "Enable logging", "medium",
+          _logging_enabled, _show("IOSXR_LOGGING_STATE"),
+          "logging trap informational", ["IOSXR_LOGGING_STATE"])
+    _rule(rules, "1.4.2", "Set 'buffer size'", "low",
+          _logging_buffer, _show("IOSXR_LOGGING"),
+          "logging buffered 64000 (or larger)", ["IOSXR_LOGGING"])
+    _rule(rules, "1.4.3", "Set 'logging console critical'", "low",
+          lambda d: True, _show("IOSXR_LOGGING"),
+          "logging console critical", ["IOSXR_LOGGING"], manual=True)
+    _rule(rules, "1.4.4", "Set IP address for 'logging host'", "medium",
+          _logging_host, _show("IOSXR_LOGGING"),
+          "logging host <address> (or logging <address> vrf <vrf>)", ["IOSXR_LOGGING"])
+    _rule(rules, "1.4.5", "Set 'logging trap informational'", "medium",
+          _logging_trap, _show("IOSXR_LOGGING"),
+          "logging trap informational", ["IOSXR_LOGGING"])
+    _rule(rules, "1.4.6", "Set logging timestamps", "low",
+          _timestamps, _show("IOSXR_TIMESTAMPS"),
+          "service timestamps log datetime msec", ["IOSXR_TIMESTAMPS"])
+    _rule(rules, "1.4.7", "Set 'logging source interface'", "low",
+          _logging_source, _show("IOSXR_LOGGING"),
+          "logging source-interface <interface>", ["IOSXR_LOGGING"])
 
-    _rule(rules, "9.1", "Management access is limited by an ACL", "medium",
-          _vty_acl, lambda d: P.text(d, "IOSXR_ACL").strip()[:200] or "no access-group",
-          "Apply an access-list to the management interfaces and the VTY lines.",
-          ["IOSXR_ACL"], level="L2")
-    _rule(rules, "9.2", "Configuration changes are traceable", "low",
-          lambda d: True, lambda d: "commit history is not read by this audit",
-          "Keep the commit history and set a commit comment on every change; enable auto-rollback.",
-          ["IOSXR_VERSION"], level="L2", manual=True)
+    # 1.5 SNMP
+    _rule(rules, "1.5.1", "Unset 'private' for 'snmp-server community'", "high",
+          lambda d: _community_absent(d, "private"), _show("IOSXR_SNMP"),
+          "no snmp-server community private", ["IOSXR_SNMP"])
+    _rule(rules, "1.5.2", "Unset 'public' for 'snmp-server community'", "high",
+          lambda d: _community_absent(d, "public"), _show("IOSXR_SNMP"),
+          "no snmp-server community public", ["IOSXR_SNMP"])
+    _rule(rules, "1.5.3", "Do not set 'RW' for any 'snmp-server community'", "high",
+          lambda d: True, _show("IOSXR_SNMP"),
+          "Give every community read-only access (RO), and prefer SNMPv3 users.",
+          ["IOSXR_SNMP"], manual=True)
+    _rule(rules, "1.5.4", "Set the ACL for each 'snmp-server community'", "medium",
+          lambda d: True, _show("IOSXR_SNMP"),
+          "snmp-server community <name> RO <ipv4-acl>", ["IOSXR_SNMP"], manual=True)
+    _rule(rules, "1.5.5", "Set 'snmp-server host' when using SNMP", "medium",
+          lambda d: True, _show("IOSXR_SNMP"),
+          "snmp-server host <address> traps version 3 priv <user>", ["IOSXR_SNMP"], manual=True)
+    _rule(rules, "1.5.6", "Set 'snmp-server enable traps snmp'", "medium",
+          _snmp_traps, _show("IOSXR_SNMP"),
+          "snmp-server traps snmp authentication", ["IOSXR_SNMP"])
+    _rule(rules, "1.5.7", "Set 'priv' for each 'snmp-server group' using SNMPv3", "medium",
+          _snmp_groups_priv, _show("IOSXR_SNMP"),
+          "snmp-server group <name> v3 priv", ["IOSXR_SNMP"], level="L2")
+    _rule(rules, "1.5.8", "Require 'aes 128' as minimum for 'snmp-server user' when using SNMPv3",
+          "medium", _snmp_users_aes, _show("IOSXR_SNMP_USER"),
+          "snmp-server user <name> <group> v3 auth sha <key> priv aes 128 <key>",
+          ["IOSXR_SNMP", "IOSXR_SNMP_USER"], level="L2")
 
+    # 1.6 administrative access
+    _rule(rules, "1.6.1", "Disable Telnet Access", "high",
+          _telnet_off, _show("IOSXR_LINES"),
+          "telnet vrf default ipv4 server disable; line default: transport input ssh",
+          ["IOSXR_TELNET", "IOSXR_LINES"])
+    _rule(rules, "1.6.2", "Restrict VTY Access", "high",
+          lambda d: True, _show("IOSXR_LINES"),
+          "line default: access-class <acl> ingress", ["IOSXR_LINES"], manual=True)
+    _rule(rules, "1.6.3", "Ensure Exec Timeout for Console Sessions is set", "medium",
+          _console_timeout, _show("IOSXR_LINES"),
+          "line console; exec-timeout 10 0", ["IOSXR_LINES"])
 
-    # ── the expanded set ────────────────────────────────────────────────
-    _rule(rules, "1.3", "The committed configuration matches the running one", "medium",
-          lambda d: True, lambda d: "commit state is not read by this audit",
-          "Commit every change; an uncommitted change is lost at reload and hides what the "
-          "router runs.", ["IOSXR_VERSION"], level="L2", manual=True)
-    _rule(rules, "1.4", "The release has its security fixes", "low",
-          lambda d: True, lambda d: f"version {_release(d) or 'unknown'}",
-          "Track the IOS XR security advisories for the installed release.", ["IOSXR_VERSION"],
-          level="L2", manual=True)
+    # 1.7 banners
+    _rule(rules, "1.7.1", "Pre-authentication Banner", "low",
+          _banner("login"), _show("IOSXR_BANNER"),
+          "banner login ^ Authorized access only. All activity is logged. ^", ["IOSXR_BANNER"])
+    _rule(rules, "1.7.2", "Post-authentication Banner", "low",
+          _banner("exec"), _show("IOSXR_BANNER"),
+          "banner exec ^ Authorized access only. All activity is logged. ^", ["IOSXR_BANNER"])
 
-    _rule(rules, "2.4", "SSH uses modern key exchange and ciphers", "medium",
-          _ssh_algorithms, lambda d: P.text(d, "IOSXR_SSH").strip()[:200] or "no ssh server",
-          "Set ssh server algorithms to the modern set the release supports.", ["IOSXR_SSH"],
-          level="L2")
-    _rule(rules, "2.5", "The VTY lines are restricted by an access list", "high",
-          lambda d: P.has(d, "IOSXR_ACL", r"access-class\s+\S+") or
-                    P.has(d, "IOSXR_ACL", r"vrf\s+\S+.*access-group"),
-          lambda d: P.text(d, "IOSXR_ACL").strip()[:200] or "no access-class",
-          "line default: access-class <acl> ingress", ["IOSXR_ACL"])
+    # 1.8 local credentials
+    _rule(rules, "1.8.1", "Enable AES Password Encryption", "medium",
+          lambda d: True, _show("IOSXR_PWDENC"),
+          "service password-encryption (AES); store every secret as type 10.",
+          ["IOSXR_PWDENC"], level="L2", manual=True)
+    _rule(rules, "1.8.2", "Set username secret for all local users", "high",
+          lambda d: True, _show("IOSXR_USERS"),
+          "username <name> group <group> secret 10 <hash> for every local account.",
+          ["IOSXR_USERS"], manual=True)
+    _rule(rules, "1.8.3", "Configure a Password Policy", "medium",
+          lambda d: True, _show("IOSXR_PWDENC"),
+          "password-policy minimum-length 15, upper-case 1, lower-case 1, digits 1, "
+          "special-char 1.", ["IOSXR_PWDENC"], level="L2", manual=True)
 
-    _rule(rules, "3.4", "A TACACS+ server is configured", "medium",
-          lambda d: P.has(d, "IOSXR_TACACS", r"^\s*tacacs-server\s+host\s+\S+"),
-          lambda d: P.text(d, "IOSXR_TACACS").strip()[:200] or "no tacacs server",
-          "tacacs-server host <address> key 7 <key>", ["IOSXR_TACACS"])
-    _rule(rules, "3.5", "Command authorization is configured", "medium",
-          lambda d: P.has(d, "IOSXR_PRIV", r"aaa authorization (commands|exec)"),
-          lambda d: P.text(d, "IOSXR_PRIV").strip()[:200] or "no authorization",
-          "aaa authorization commands default group <group> local", ["IOSXR_PRIV"], level="L2")
-    _rule(rules, "3.6", "Accounts are not shared between administrators", "medium",
-          lambda d: True, lambda d: f"accounts: {len(P.lines(d, 'IOSXR_USERS'))}",
-          "Give each administrator their own account so the log names a person.",
-          ["IOSXR_USERS"], level="L2", manual=True)
+    # 1.9 management plane
+    _rule(rules, "1.9", "Management plane protection", "medium",
+          _mpp, _show("IOSXR_CONTROL"),
+          "control-plane; management-plane; under each interface allow only ssh and snmp from "
+          "the management prefixes.", ["IOSXR_CONTROL"], level="L2")
 
-    _rule(rules, "4.5", "The console log level records security events", "low",
-          lambda d: P.has(d, "IOSXR_LOGGING2", r"logging console\s+(informational|notifications|warnings|errors)"),
-          lambda d: P.text(d, "IOSXR_LOGGING2").strip()[:200] or "no logging console",
-          "logging console informational", ["IOSXR_LOGGING2"], level="L2")
-    _rule(rules, "4.6", "The clock is set from an authenticated source", "medium",
-          lambda d: P.has(d, "IOSXR_CLOCK", r"^\s*clock\s+timezone") or
-                    P.has(d, "IOSXR_NTP", r"^\s*ntp\s+server"),
-          lambda d: P.text(d, "IOSXR_CLOCK").strip()[:160] or "no clock directive",
-          "Set the timezone and keep NTP authenticated so log timestamps are comparable.",
-          ["IOSXR_CLOCK", "IOSXR_NTP"], level="L2")
+    # 2 routing protocol authentication
+    _rule(rules, "2.1.1.1", "Authentication (EIGRP)", "medium",
+          lambda d: _protocol_authenticated(
+              d, "IOSXR_EIGRP", r"^[ \t]*interface[ \t]+\S+", r"authentication[ \t]+keychain"),
+          _show("IOSXR_EIGRP"),
+          "router eigrp <asn>; address-family ipv4; interface <name>; authentication keychain "
+          "<chain>", ["IOSXR_EIGRP", "IOSXR_KEYCHAIN"], level="L2")
+    _rule(rules, "2.1.2.1", "Authentication (OSPF)", "medium",
+          lambda d: _protocol_authenticated(
+              d, "IOSXR_OSPF", r"^[ \t]*area[ \t]+\S+", r"authentication[ \t]+keychain"),
+          _show("IOSXR_OSPF"),
+          "router ospf <id>; area <area> authentication keychain <chain>",
+          ["IOSXR_OSPF", "IOSXR_KEYCHAIN"], level="L2")
+    _rule(rules, "2.1.3.1", "Authentication (BGP)", "medium",
+          lambda d: True, _show("IOSXR_KEYCHAIN"),
+          "neighbor <peer>; password <key>", ["IOSXR_KEYCHAIN"], level="L2", manual=True)
+    _rule(rules, "2.1.4.1", "Authentication (IS-IS)", "medium",
+          lambda d: _protocol_authenticated(
+              d, "IOSXR_ISIS", "", r"(lsp-password|hello-password)[ \t]+keychain"),
+          _show("IOSXR_ISIS"),
+          "router isis <id>; lsp-password keychain <chain>; interface <name>; hello-password "
+          "keychain <chain>", ["IOSXR_ISIS", "IOSXR_KEYCHAIN"], level="L2")
+    _rule(rules, "2.1.5.1", "Authentication (RIP)", "medium",
+          lambda d: _protocol_authenticated(
+              d, "IOSXR_RIP", r"^[ \t]*interface[ \t]+\S+", r"authentication[ \t]+keychain"),
+          _show("IOSXR_RIP"),
+          "router rip; interface <name>; authentication keychain <chain> mode md5",
+          ["IOSXR_RIP", "IOSXR_KEYCHAIN"], level="L2")
+    _rule(rules, "2.1.6", "Key chains", "medium",
+          _key_chains, _show("IOSXR_KEYCHAIN"),
+          "key chain <name>; key <id>; key-string <type> <value>", ["IOSXR_KEYCHAIN"], level="L2")
 
-    _rule(rules, "5.3", "SNMPv3 users authenticate and encrypt", "medium",
-          lambda d: P.has(d, "IOSXR_SNMP", r"snmp-server\s+user\s+\S+.*\bauth\s+(sha|md5)"),
-          lambda d: P.text(d, "IOSXR_SNMP").strip()[:200] or "no snmp-server user",
-          "snmp-server user <name> <group> v3 auth sha <key> priv aes 128 <key>", ["IOSXR_SNMP"],
-          level="L2")
-    _rule(rules, "5.4", "Traps go to a monitoring host", "low",
-          lambda d: P.has(d, "IOSXR_SNMP", r"snmp-server\s+host\s+\S+"),
-          lambda d: P.text(d, "IOSXR_SNMP").strip()[:200] or "no trap destination",
-          "snmp-server host <address> traps version 3 auth <user>", ["IOSXR_SNMP"], level="L2")
+    # 2.2 NTP authentication
+    _rule(rules, "2.2.1.1", "Set 'ntp authenticate'", "medium",
+          lambda d: True, _show("IOSXR_NTP"),
+          "ntp authenticate", ["IOSXR_NTP"], level="L2", manual=True)
+    _rule(rules, "2.2.1.2", "Set 'ntp authentication-key'", "medium",
+          lambda d: True, _show("IOSXR_NTP"),
+          "ntp authentication-key <id> md5 <key>", ["IOSXR_NTP"], level="L2", manual=True)
+    _rule(rules, "2.2.1.3", "Set the 'ntp trusted-key'", "medium",
+          lambda d: True, _show("IOSXR_NTP"),
+          "ntp trusted-key <id>", ["IOSXR_NTP"], level="L2", manual=True)
+    _rule(rules, "2.2.1.4", "Set 'key' for each 'ntp server'", "medium",
+          lambda d: True, _show("IOSXR_NTP"),
+          "ntp server <address> key <id>", ["IOSXR_NTP"], level="L2", manual=True)
+    _rule(rules, "2.2.2", "Set 'ip address' for 'ntp server'", "medium",
+          lambda d: True, _show("IOSXR_NTP"),
+          "ntp server <address> (an address, not a name)", ["IOSXR_NTP"], manual=True)
 
-    _rule(rules, "6.3", "Passwords are not stored in clear text", "medium",
-          lambda d: not P.has(d, "IOSXR_PWDENC", r"password\s+(clear|0)\s+"),
-          lambda d: P.text(d, "IOSXR_PWDENC").strip()[:200] or "no password directives",
-          "Store secrets with type 9 or 10; a clear-text password is readable by anyone with the "
-          "configuration.", ["IOSXR_PWDENC"])
-    _rule(rules, "6.4", "A console banner is shown before login", "low",
-          _banner, lambda d: P.text(d, "IOSXR_BANNER2").strip()[:160] or "no banner",
-          "banner motd ^ Authorized access only ^", ["IOSXR_BANNER2"], level="L2")
-    _rule(rules, "6.5", "The console session times out", "medium",
-          _exec_timeout, lambda d: P.text(d, "IOSXR_LINES").strip()[:160] or "no line configuration",
-          "line console: exec-timeout 10 0", ["IOSXR_LINES"])
+    # 2.3 and 2.4 first-hop redundancy
+    _rule(rules, "2.3.1", "Authentication (VRRP)", "medium",
+          lambda d: _protocol_authenticated(
+              d, "IOSXR_VRRP", r"^[ \t]*vrrp[ \t]+\d+", r"text-authentication"),
+          _show("IOSXR_VRRP"),
+          "router vrrp; interface <name>; address-family ipv4; vrrp <id>; text-authentication "
+          "<password>", ["IOSXR_VRRP"], level="L2")
+    _rule(rules, "2.4.1", "Authentication (HSRP)", "medium",
+          lambda d: _protocol_authenticated(
+              d, "IOSXR_HSRP", r"^[ \t]*hsrp[ \t]+\d+", r"^authentication[ \t]+\S+"),
+          _show("IOSXR_HSRP"),
+          "router hsrp; interface <name>; address-family ipv4; hsrp <group>; authentication "
+          "<password>", ["IOSXR_HSRP"], level="L2")
 
-    _rule(rules, "7.3", "Unused interfaces have no description or address", "low",
-          lambda d: True, lambda d: P.text(d, "IOSXR_INTERFACES").strip()[:200] or "no interface brief",
-          "Shut down unused interfaces and remove their addresses.", ["IOSXR_INTERFACES"], level="L2",
-          manual=True)
-    _rule(rules, "7.4", "The management plane allows only the needed protocols", "high",
-          lambda d: _mpp_restricted(d), lambda d: P.text(d, "IOSXR_MGMT").strip()[:200] or "no management-plane",
-          "management-plane: allow only ssh and snmp from the management prefixes.",
-          ["IOSXR_MGMT"])
-
-    _rule(rules, "8.3", "The control plane polices ICMP and management traffic", "low",
-          lambda d: True, lambda d: P.text(d, "IOSXR_CONTROL").strip()[:200] or "no control-plane",
-          "Add control-plane policing for ICMP and management protocols.", ["IOSXR_CONTROL"],
-          level="L2", manual=True)
-    _rule(rules, "8.4", "A RADIUS server is configured as a second factor of AAA", "low",
-          lambda d: P.has(d, "IOSXR_RADIUS", r"^\s*radius-server\s+host\s+\S+"),
-          lambda d: P.text(d, "IOSXR_RADIUS").strip()[:200] or "no radius server",
-          "radius-server host <address> key 7 <key> when RADIUS is the second AAA source.",
-          ["IOSXR_RADIUS"], level="L2")
-
-    _rule(rules, "9.3", "Configuration changes carry a commit comment", "low",
-          lambda d: True, lambda d: "commit comments are not read by this audit",
-          "commit comment '<ticket> <what changed>' on every change.", ["IOSXR_VERSION"], level="L2",
-          manual=True)
-    _rule(rules, "9.4", "Auto-rollback is configured", "medium",
-          lambda d: True, lambda d: "auto-rollback configuration is not read by this audit",
-          "Configure commit auto-rollback so a change that cuts the session reverts itself.",
-          ["IOSXR_VERSION"], level="L2", manual=True)
+    # 3 forwarding plane
+    _rule(rules, "3.1", "URPF", "medium",
+          lambda d: True, _show("IOSXR_URPF"),
+          "interface <name>; ipv4 verify unicast source reachable-via rx (or loose where the "
+          "design needs it).", ["IOSXR_URPF"], level="L2", manual=True)
 
     return rules
 

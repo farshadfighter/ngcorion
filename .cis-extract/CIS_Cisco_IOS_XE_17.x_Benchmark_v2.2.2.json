@@ -1,0 +1,674 @@
+[
+{
+"section": "1.1.1",
+"title": "Enable 'aaa new-model'",
+"kind": "Automated",
+"level": "L1",
+"audit": "N         A\nPerform the following to determine if AAA services are enabled:\n\n\n\n\n              F I\n  hostname#show running-config | inc aaa new-model\n\n\nIf the result includes a \"no\", the feature is not enabled.",
+"remediation": "Globally enable authentication, authorization and accounting (AAA) using the new-\nmodel command.\n\n hostname(config)#aaa new-model"
+},
+{
+"section": "1.1.2",
+"title": "Enable 'aaa authentication login'",
+"kind": "Automated",
+"level": "L1",
+"audit": "A\nPerform the following to determine if AAA authentication for login is enabled:\n\n\n\n\n                I N\n hostname#show running-config | incl aaa authentication login\n\n\n\n\n              F\nIf a result does not return, the feature is not enabled.",
+"remediation": "Configure AAA authentication method(s) for login authentication.\n\n hostname(config)#aaa authentication login {default | aaa_list_name} [passwd-\n expiry]\n [method1] [method2]"
+},
+{
+"section": "1.1.3",
+"title": "Enable 'aaa authentication enable default'",
+"kind": "Automated",
+"level": "L1",
+"audit": "A\nPerform the following to determine if AAA authentication enable mode is enabled:\n\n\n\n\n                I N\n hostname#show running-config | incl aaa authentication enable\n\n\n\n\n              F\nIf a result does not return, the feature is not enabled",
+"remediation": "Configure AAA authentication method(s) for enable authentication.\n\n hostname(config)#aaa authentication enable default {method1} enable"
+},
+{
+"section": "1.1.4",
+"title": "Set 'login authentication for 'line vty'",
+"kind": "Automated",
+"level": "L1",
+"audit": "L\nPerform the following to determine if AAA authentication for line login is enabled:\n\n\n\n                            A\nIf the command does not return a result for each management access method, the\n\n\n\n                  N\nfeature is not enabled",
+"remediation": "F I\n hostname#show running-config | sec line | incl login authentication\n\n\n\n\nConfigure management lines to require login using the default or a named AAA\nauthentication list. This configuration must be set individually for all line types.\n\n hostname(config)#line vty {line-number} [<em>ending-line-number]\n hostname(config-line)#login authentication {default | aaa_list_name}"
+},
+{
+"section": "1.1.5",
+"title": "Set 'login authentication for 'ip http'",
+"kind": "Automated",
+"level": "L1",
+"audit": "A\nPerform the following to determine if AAA authentication for line login is enabled:\n\n\n\n\n                  N\nIf the command does not return a result for each management access method, the\n\n\n                I\nfeature is not enabled",
+"remediation": "F\n hostname#show running-config | inc ip http authentication\n\n\n\n\nConfigure management lines to require login using the default or a named AAA\nauthentication list. This configuration must be set individually for all line types.\n\n hostname#(config)ip http secure-server\n hostname#(config)ip http authentication {default | _aaa\\_list\\_name_}"
+},
+{
+"section": "1.1.6",
+"title": "Set 'aaa accounting' to log all privileged use commands using 'commands 15'",
+"kind": "Automated",
+"level": "L1",
+"audit": "A L\n                  N\nPerform the following to determine if aaa accounting for commands is required:\n\n\n\n                I\nVerify a command string result returns",
+"remediation": "F\n hostname#show running-config | incl aaa accounting commands\n\n\n\n\nConfigure AAA accounting for commands.\n\n hostname(config)#aaa accounting commands 15 {default | list-name | guarantee-\n first}\n {start-stop | stop-only | none} {radius | group group-name}"
+},
+{
+"section": "1.1.7",
+"title": "Set 'aaa accounting connection'",
+"kind": "Automated",
+"level": "L1",
+"audit": "I N\nPerform the following to determine if aaa accounting for connection is required:\n\n\n\n              F\nVerify a command string result returns\n\n hostname#show running-config | incl aaa accounting connection",
+"remediation": "Configure AAA accounting for connections.\n\n hostname(config)#aaa accounting connection {default | list-name | guarantee-first}\n {start-stop | stop-only | none} {radius | group group-name}"
+},
+{
+"section": "1.1.8",
+"title": "Set 'aaa accounting exec'",
+"kind": "Automated",
+"level": "L1",
+"audit": "I N\nPerform the following to determine if aaa accounting for EXEC shell session is required:\n\n\n\n              F\nVerify a command string result returns\n\n hostname#show running-config | incl aaa accounting exec",
+"remediation": "Configure AAA accounting for EXEC shell session.\n\n hostname(config)#aaa accounting exec {default | list-name | guarantee-first}\n {start-stop | stop-only | none} {radius | group group-name}"
+},
+{
+"section": "1.1.9",
+"title": "Set 'aaa accounting network'",
+"kind": "Automated",
+"level": "L1",
+"audit": "N        A\nPerform the following to determine if aaa accounting for connection is required:\n\n\n\n                I\nVerify a command string result returns",
+"remediation": "F\n hostname#show running-config | incl aaa accounting network\n\n\n\n\nConfigure AAA accounting for connections.\n\n hostname(config)#aaa accounting network {default | list-name | guarantee-first}\n {start-stop | stop-only | none} {radius | group group-name}"
+},
+{
+"section": "1.1.10",
+"title": "Set 'aaa accounting system'",
+"kind": "Automated",
+"level": "L1",
+"audit": "I N\nPerform the following to determine if aaa accounting system is required:\n\n\n\n              F\nVerify a command string result returns\n\n hostname#show running-config | incl aaa accounting system",
+"remediation": "Configure AAA accounting system.\n\n hostname(config)#aaa accounting system {default | list-name | guarantee-first}\n {start-stop | stop-only | none} {radius | group group-name}"
+},
+{
+"section": "1.2.1",
+"title": "Set 'privilege 1' for local users",
+"kind": "Manual",
+"level": "L1",
+"audit": "L\nPerform the following to determine if a user with an encrypted password is enabled:\n\n\n\n                             A\nVerify all username results return \"privilege 1\"",
+"remediation": "F I N\n hostname#show running-config | incl privilege\n\n\n\n\nSet the local user to privilege level 1.\n\n hostname(config)#username <LOCAL_USERNAME> privilege 1"
+},
+{
+"section": "1.2.2",
+"title": "Set 'transport input ssh' for 'line vty' connections",
+"kind": "Automated",
+"level": "L1",
+"audit": "D A\n                                             P\nPerform the following to determine if SSH is the only transport method for incoming VTY\nlogins:\n\n\n\n\n                             L             U\nThe result should show only \"ssh\" for \"transport input\"\n\n\n\n\n                           A\n hostname#show running-config | sec vty\n\n\n\n\n                I N",
+"remediation": "F\nApply SSH to transport input on all VTY management lines\n\n hostname(config)#line vty <line-number> <ending-line-number>\n hostname(config-line)#transport input ssh"
+},
+{
+"section": "1.2.3",
+"title": "Set 'no exec' for 'line aux 0'",
+"kind": "Automated",
+"level": "L1",
+"audit": "A\nPerform the following to determine if the EXEC process for the aux port is disabled:\n\n\n\n\n                  N\nVerify no exec\n\n\n\n\n              F I\n hostname#show running-config all | sec aux\n\n\nVerify you see the following \"no exec\"",
+"remediation": "Disable the EXEC process on the auxiliary port.\n\n hostname(config)#line aux 0\n hostname(config-line)#no exec"
+},
+{
+"section": "1.2.4",
+"title": "Create 'access-list' for use with 'line vty'",
+"kind": "Manual",
+"level": "L1",
+"audit": "I N\nPerform the following to determine if the ACL is created:\n\n\n\n              F\nVerify the appropriate access-list definitions\n\n hostname#sh ip access-list <vty_acl_number>",
+"remediation": "Configure the VTY ACL that will be used to restrict management access to the device.\n\n hostname(config)#access-list <vty_acl_number> permit tcp <vty_acl_block_with_mask>\n any\n hostname(config)#access-list <vty_acl_number> permit tcp host <vty_acl_host> any\n hostname(config)#deny ip any any log"
+},
+{
+"section": "1.2.5",
+"title": "Set 'access-class' for 'line vty'",
+"kind": "Automated",
+"level": "L1",
+"audit": "L\nPerform the following to determine if the ACL is set:\n\n\n\n                           A\nVerify you see the access-class defined",
+"remediation": "F I N\n hostname#sh run | sec vty <line-number> <ending-line-number>\n\n\n\n\nConfigure remote management access control restrictions for all VTY lines.\n\n hostname(config)#line vty <line-number> <ending-line-number>\n hostname(config-line)# access-class <vty_acl_number> in"
+},
+{
+"section": "1.2.6",
+"title": "Set 'exec-timeout' to less than or equal to 10 minutes for 'line aux 0'",
+"kind": "Automated",
+"level": "L1",
+"audit": "I N\nPerform the following to determine if the timeout is configured:\n\n\n\n              F\nVerify you return a result\n\n hostname#show running-config all | sec line aux 0",
+"remediation": "Configure device timeout (10 minutes or less) to disconnect sessions after a fixed idle\ntime.\n\n hostname(config)#line aux 0\n hostname(config-line)#exec-timeout <timeout_in_minutes> <timeout_in_seconds>"
+},
+{
+"section": "1.2.7",
+"title": "Set 'exec-timeout' to less than or equal to 10 minutes 'line console 0'",
+"kind": "Automated",
+"level": "L1",
+"audit": "I N\nPerform the following to determine if the timeout is configured:\n\n\n\n              F\nVerify you return a result\n\n hostname#show running-config all | section line con 0",
+"remediation": "Configure device timeout (10 minutes or less) to disconnect sessions after a fixed idle\ntime.\n\n hostname(config)#line con 0\n hostname(config-line)#exec-timeout <timeout_in_minutes> <timeout_in_seconds>"
+},
+{
+"section": "1.2.8",
+"title": "Set 'exec-timeout' to less than or equal to 10 minutes 'line vty'",
+"kind": "Automated",
+"level": "L1",
+"audit": "I N\nPerform the following to determine if the timeout is configured:\n\n\n\n              F\nVerify you return a result NOTE: If you set an exec-timeout of 10 minutes, this will not\nshow up in the configuration\n\n hostname#sh line vty <tty_line_number> | begin Timeout",
+"remediation": "Configure device timeout (10 minutes or less) to disconnect sessions after a fixed idle\ntime.\n\n hostname(config)#line vty {line_number} [ending_line_number]\n hostname(config-line)#exec-timeout <<span>timeout_in_minutes>\n <timeout_in_seconds</span>>"
+},
+{
+"section": "1.2.9",
+"title": "Set 'http Secure-server' limit",
+"kind": "Automated",
+"level": "L1",
+"audit": "U P\nThe result should show ip http secure-server with max connections on following line\n\n\n\n\n                              L\n hostname#show run | inc ip http secure-server\n\n\n\n\n                            A",
+"remediation": ""
+},
+{
+"section": "1.2.10",
+"title": "Set 'exec-timeout' to less than or equal to 10 min on 'ip http'",
+"kind": "Automated",
+"level": "L1",
+"audit": "F\nPerform the following to determine if the timeout is configured:\n\n sh run | beg ip http timeout-policy",
+"remediation": "Configure device timeout (10 minutes or less) to disconnect sessions after a fixed idle\ntime.\n\n ip http timeout-policy idle 600 life {nnnn} requests {nn}"
+},
+{
+"section": "1.3.1",
+"title": "Set the 'banner-text' for 'banner exec'",
+"kind": "Automated",
+"level": "L1",
+"audit": "Perform the following to determine if the exec banner is set:\n\n\n hostname#sh running-config | beg banner exec\n\n\nIf the command does not return a result, the banner is not enabled\n\n\n                                                                                      Page 58",
+"remediation": "Configure the EXEC banner presented to a user when accessing the devices enable\nprompt.\n\n\n hostname(config)#banner exec c\n Enter TEXT message. End with the character 'c'.\n <banner-text>\n c"
+},
+{
+"section": "1.3.2",
+"title": "Set the 'banner-text' for 'banner login'",
+"kind": "Automated",
+"level": "L1",
+"audit": "Perform the following to determine if the login banner is set:\n\n\n hostname#show running-config | beg banner login\n\n\nIf the command does not return a result, the banner is not enabled.\n\n\n\n                                                                                    Page 60",
+"remediation": "Configure the device so a login banner presented to a user attempting to access the\ndevice.\n\n\n hostname(config)#banner login c\n Enter TEXT message. End with the character 'c'.\n <banner-text>\n c"
+},
+{
+"section": "1.3.3",
+"title": "Set the 'banner-text' for 'banner motd'",
+"kind": "Automated",
+"level": "L1",
+"audit": "Perform the following to determine if the login banner is set:\n\n\n hostname#sh running-config | beg banner motd\n\n\nIf the command does not return a result, the banner is not enabled.\n\n\n\n                                                                                    Page 62",
+"remediation": "Configure the message of the day (MOTD) banner presented when a user first connects\nto the device.\n\n\n hostname(config)#banner motd c\n Enter TEXT message. End with the character 'c'.\n <banner-text>\n c"
+},
+{
+"section": "1.3.4",
+"title": "Set the 'banner-text' for 'webauth banner'",
+"kind": "Automated",
+"level": "L1",
+"audit": "Perform the following to determine if the login banner is set:\n\n\n hostname#show ip admission auth-proxy-banner http\n\nIf the command does not return a result, the banner is not enabled.\n\n\n\n                                                                                    Page 64",
+"remediation": "Configure the webauth banner presented when a user connects to the device.\n\n hostname(config)#ip admission auth-proxy-banner http {banner-text | filepath}"
+},
+{
+"section": "1.4.1",
+"title": "Set 'password' for 'enable secret'",
+"kind": "Automated",
+"level": "L1",
+"audit": "Perform the following to determine enable secret is set:\nIf the command does not return a result, the enable password is not set.\n\n hostname#sh run | incl enable secret\n\n\n\n\n                                                                                     Page 67",
+"remediation": "Configure a strong, enable secret password.\n\n hostname(config)#enable secret 9 {ENABLE_SECRET_PASSWORD}"
+},
+{
+"section": "1.4.2",
+"title": "Enable 'service password-encryption'",
+"kind": "Automated",
+"level": "L1",
+"audit": "A\nPerform the following to determine if a user with an encrypted password is enabled:\n\n\n\n\n                  N\nEnsure a result that matches the command return",
+"remediation": "F I\n hostname#sh run | incl service password-encryption\n\n\n\n\nEnable password encryption service to protect sensitive access passwords in the device\nconfiguration.\n\n\n hostname(config)#service password-encryption"
+},
+{
+"section": "1.4.3",
+"title": "Set 'username secret' for all local users",
+"kind": "Automated",
+"level": "L1",
+"audit": "F\nPerform the following to determine if a user with an encrypted password is enabled:\nIf a result does not return with secret, the feature is not enabled\n\n\n  hostname#show run | incl username",
+"remediation": "Create a local user with an encrypted, complex (not easily guessed) password.\n\n\n hostname(config)#username {{em}LOCAL_USERNAME{/em}} secret\n {{em}LOCAL_PASSWORD{/em}}"
+},
+{
+"section": "1.5.1",
+"title": "Set 'no snmp-server' to disable SNMP when unused",
+"kind": "Manual",
+"level": "L1",
+"audit": "D A\n                                          P\nVerify the result reads \"SNMP agent not enabled\"\n\n\n\n\n                                        U\n hostname#show snmp community\n\n\n\n\n                            L",
+"remediation": "N       A\nDisable SNMP read and write access if not in used to monitor and/or manage device.\n\n\n\n\n              F I\n hostname(config)#no snmp-server"
+},
+{
+"section": "1.5.2",
+"title": "Unset 'private' for 'snmp-server community'",
+"kind": "Automated",
+"level": "L1",
+"audit": "P          D\nPerform the following to determine if the public community string is enabled:\n\n\n\n\n                                          U\nEnsure private does not show as a result\n\n\n\n\n                             L\n hostname# show snmp community\n\n\n\n\n                           A",
+"remediation": "F I N\nDisable the default SNMP community string private\n\n hostname(config)#no snmp-server community {private}"
+},
+{
+"section": "1.5.3",
+"title": "Unset 'public' for 'snmp-server community'",
+"kind": "Automated",
+"level": "L1",
+"audit": "public does not show as a result\n\n                                           P          D\nPerform the following to determine if the public community string is enabled: Ensure\n\n\n\n\n                             L\n hostname# show snmp community\n                                         U",
+"remediation": "N        A\n                I\nDisable the default SNMP community string \"public\""
+},
+{
+"section": "1.5.4",
+"title": "Do not set 'RW' for any 'snmp-server community'",
+"kind": "Manual",
+"level": "L1",
+"audit": "P\nPerform the following to determine if a read/write community string is enabled:\n\n\n\n                                          U\nVerify the result does not show a community string with a \"RW\"\n\n\n\n\n                           A L\n hostname#show run | incl snmp-server community",
+"remediation": "F I N\nDisable SNMP write access.\n\n\n hostname(config)#no snmp-server community {<em>write_community_string</em>}"
+},
+{
+"section": "1.5.5",
+"title": "Set the ACL for each 'snmp-server community'",
+"kind": "Manual",
+"level": "L1",
+"audit": "N        A\nPerform the following to determine if an ACL is enabled:\n\n\n\n                I\nVerify the result shows a number after the community string",
+"remediation": "F\n hostname#show run | incl snmp-server community\n\n\n\n\nConfigure authorized SNMP community string and restrict access to authorized\nmanagement systems.\n\n\n hostname(config)#snmp-server community <<em>community_string</em>> ro\n {<em>snmp_access-list_number |\n <span>snmp_access-list_name</span></em><span>}</span>"
+},
+{
+"section": "1.5.6",
+"title": "Create an 'access-list' for use with SNMP",
+"kind": "Manual",
+"level": "L1",
+"audit": "P\nPerform the following to determine if the ACL is created:\n\n\n\n                                           U\nVerify you the appropriate access-list definitions\n\n\n\n\n                            A L\n hostname#sh ip access-list <<em>snmp_acl_number</em>>\n\n\n\n\n                I N",
+"remediation": "F\nConfigure SNMP ACL for restricting access to the device from authorized management\nstations segmented in a trusted management zone.\n\n\n hostname(config)#access-list <<em>snmp_acl_number</em>> permit <<em>snmp_access-\n list</em>>\n hostname(config)#access-list deny any log"
+},
+{
+"section": "1.5.7",
+"title": "Set 'snmp-server host' when using SNMP",
+"kind": "Automated",
+"level": "L1",
+"audit": "AT\n                                                         D\nPerform the following to determine if SNMP traps are enabled:\n\n\n\n                                               P\nIf the command returns configuration values, then SNMP is enabled.\n\n\n\n\n                               L\n hostname#show run | incl snmp-server\n\n                                             U\n                             A",
+"remediation": "I N\nConfigure authorized SNMP trap community string and restrict sending messages to\n\n\n\n              F\nauthorized management systems.\n\n\n hostname(config)#snmp-server host {ip_address} {trap_community_string}\n {notification-type}"
+},
+{
+"section": "1.5.8",
+"title": "Set 'snmp-server enable traps snmp'",
+"kind": "Automated",
+"level": "L1",
+"audit": "AT\n                                                      D\nPerform the following to determine if SNMP traps are enabled:\n\n\n\n                                           P\nIf the command returns configuration values, then SNMP is enabled.\n\n\n\n\n                             L\n hostname#show run | incl snmp-server\n\n                                         U\n                           A",
+"remediation": "I N\nEnable SNMP traps.\n\n\n\n              F\n hostname(config)#snmp-server enable traps snmp authentication linkup linkdown\n coldstart"
+},
+{
+"section": "1.5.9",
+"title": "Set 'priv' for each 'snmp-server group' using SNMPv3",
+"kind": "Automated",
+"level": "L1",
+"audit": "U P\n                              L\nVerify the result show the appropriate group name and security model\n\n\n\n\n                  N\n hostname#show snmp group\n\n                            A",
+"remediation": "F I\nFor each SNMPv3 group created on your router add privacy options by issuing the\nfollowing command...\n\n\n hostname(config)#snmp-server group {<em>group_name</em>} v3 priv"
+},
+{
+"section": "1.5.10",
+"title": "Require 'aes 128' as minimum for 'snmp-server user' when using SNMPv3",
+"kind": "Manual",
+"level": "L1",
+"audit": "A\nVerify the result show the appropriate user name and security settings",
+"remediation": "F I N\n hostname#show snmp user\n\n\n\n\nFor each SNMPv3 user created on your router add privacy options by issuing the\nfollowing command.\n\n\n hostname(config)#snmp-server user {user_name} {group_name} v3 auth sha\n {auth_password} priv aes 128 {priv_password} {acl_name_or_number}"
+},
+{
+"section": "2.1.1.1.1",
+"title": "Set the 'hostname'",
+"kind": "Automated",
+"level": "L1",
+"audit": "A\nPerform the following to determine if the local time zone is configured:\n\n\n\n                                                        D\nVerify the result shows the summer-time recurrence is configured properly.\n\n\n hostname#sh run | incl hostname\n\n\n                                          U P",
+"remediation": "A L\n                  N\nConfigure an appropriate host name for the router."
+},
+{
+"section": "2.1.1.1.2",
+"title": "Set the 'ip domain-name'",
+"kind": "Automated",
+"level": "L1",
+"audit": "AT\n                                                       D\nPerform the following to determine if the domain name is configured:\n\n\n\n                                           P\nVerify the domain name is configured properly.\n\n\n\n\n                            L\n hostname#sh run | incl domain-name\n\n                                         U\n                          A",
+"remediation": "I N\nConfigure an appropriate domain name for the router."
+},
+{
+"section": "2.1.1.1.3",
+"title": "Set 'modulus' to greater than or equal to 2048 for 'crypto key generate rsa'",
+"kind": "Manual",
+"level": "L1",
+"audit": "L\nPerform the following to determine if the RSA key pair is configured:\n\n\n\n\n                  N           A\n  hostname#sh crypto key mypubkey rsa",
+"remediation": "F I\nGenerate an RSA key pair for the router.\n\n\n hostname(config)#crypto key generate rsa general-keys modulus <em>2048</em>"
+},
+{
+"section": "2.1.1.1.4",
+"title": "Set 'seconds' for 'ip ssh timeout' for 60 seconds or less",
+"kind": "Automated",
+"level": "L1",
+"audit": "Verify the timeout is configured properly.\n\n                                             U P\nPerform the following to determine if the SSH timeout is configured:\n\n\n\n\n hostname#sh ip ssh\n\n\n                            A L",
+"remediation": "F I N\nConfigure the SSH timeout\n\n\n hostname(config)#ip ssh time-out [<em>60</em>]"
+},
+{
+"section": "2.1.1.1.5",
+"title": "Set maximum value for 'ip ssh authentication-retries'",
+"kind": "Automated",
+"level": "L1",
+"audit": "U P\n                              L\nPerform the following to determine if SSH authentication retries is configured:\n\n\n\n\n                            A\nVerify the authentication retries is configured properly.",
+"remediation": "F I N\n hostname#sh ip ssh\n\n\n\n\nConfigure the SSH timeout: 3 or less\n\n\n hostname(config)#ip ssh authentication-retries [<em>3</em>]"
+},
+{
+"section": "2.1.1.2",
+"title": "Set version 2 for 'ip ssh version'",
+"kind": "Manual",
+"level": "L1",
+"audit": "L\nPerform the following to determine if SSH version 2 is configured:\n\n\n\n\n                           A\nVerify that SSH version 2 is configured properly.",
+"remediation": "F I N\n hostname#sh ip ssh\n\n\n\n\nConfigure the router to use SSH version 2\n\n\n hostname(config)#ip ssh version 2"
+},
+{
+"section": "2.1.2",
+"title": "Set 'no cdp run'",
+"kind": "Manual",
+"level": "L1",
+"audit": "L\nPerform the following to determine if CDP is enabled:\n\n\n\n                           A\nVerify the result shows \"CDP is not enabled\"",
+"remediation": "F I\n hostname#show cdp\n                  N\nDisable Cisco Discovery Protocol (CDP) service globally.\n\n\n hostname(config)#no cdp run"
+},
+{
+"section": "2.1.3",
+"title": "Set 'no ip bootp server'",
+"kind": "Manual",
+"level": "L1",
+"audit": "P\nPerform the following to determine if bootp is enabled:\n\n                                                          D\n                                           U\nVerify a \"no ip bootp server\" result returns\n\n\n\n\n                            A L\n hostname#show run | incl bootp\n\n\n\n\n                  N",
+"remediation": "F I\nDisable the bootp server.\n\n\n hostname(config)#ip dhcp bootp ignore"
+},
+{
+"section": "2.1.4",
+"title": "Set 'no service dhcp'",
+"kind": "Automated",
+"level": "L1",
+"audit": "U P\nPerform the following to determine if the DHCP service is enabled:\nVerify no result returns\n\n\n                           A L\n                I N\n hostname#show run | incl dhcp",
+"remediation": "F\nDisable the DHCP server.\n\n\n hostname(config)#<strong>no service dhcp</strong>"
+},
+{
+"section": "2.1.5",
+"title": "Set 'service tcp-keepalives-in'",
+"kind": "Automated",
+"level": "L1",
+"audit": "L\nPerform the following to determine if the feature is enabled:\n\n\n\n                           A\nVerify a command string result returns",
+"remediation": "F I N\n hostname#show run | incl service tcp\n\n\n\n\nEnable TCP keepalives-in service:\n\n\n hostname(config)#service tcp-keepalives-in"
+},
+{
+"section": "2.1.6",
+"title": "Set 'service tcp-keepalives-out'",
+"kind": "Automated",
+"level": "L1",
+"audit": "L\nPerform the following to determine if the feature is enabled:\n\n\n\n                           A\nVerify a command string result returns",
+"remediation": "F I N\n hostname#show run | incl service tcp\n\n\n\n\nEnable TCP keepalives-out service:\n\n\n hostname(config)#service tcp-keepalives-out"
+},
+{
+"section": "2.1.7",
+"title": "Set 'no service pad'",
+"kind": "Manual",
+"level": "L1",
+"audit": "AT\n                                                         D\nPerform the following to determine if the feature is disabled:\n\n\n\n                                              P\nVerify no result returns\n\n\n\n\n                              L\n hostname#show run all| incl service pad\n\n                                            U\n                            A",
+"remediation": "I N\nDisable the PAD service."
+},
+{
+"section": "2.2.1",
+"title": "Set 'logging enable'",
+"kind": "Automated",
+"level": "L1",
+"audit": "AT\n                                                        D\nPerform the following to determine if the feature is enabled:\n\n\n\n                                            P\nVerify no result returns\n\n\n\n\n                             L\n hostname#show run | i logging host\n\n                                          U\n                           A",
+"remediation": "I N\nEnable system logging.\n\n\n\n              F\n hostname(config)#archive\n hostname(config-archive)#log config\n hostname(config-archive-log-cfg)#logging enable\n hostname(config-archive-log-cfg)#end"
+},
+{
+"section": "2.2.2",
+"title": "Set 'buffer size' for 'logging buffered'",
+"kind": "Automated",
+"level": "L1",
+"audit": "P           D\nPerform the following to determine if the feature is enabled:\n\n\n\n\n                                          U\nVerify a command string result returns\n\n\n\n\n                            A L\n hostname#show run | incl logging buffered\n\n\n\n\n                  N",
+"remediation": "F I\nConfigure buffered logging (with minimum size). Recommended size is 64000.\n\n\n hostname(config)#logging buffered [<em>log_buffer_size</em>]"
+},
+{
+"section": "2.2.3",
+"title": "Set 'logging console critical'",
+"kind": "Automated",
+"level": "L1",
+"audit": "L\nPerform the following to determine if the feature is enabled:\n\n\n\n                            A\nVerify a command string result returns",
+"remediation": "F I N\n hostname#show run | incl logging console\n\n\n\n\nConfigure console logging level.\n\n\n hostname(config)#logging console critical"
+},
+{
+"section": "2.2.4",
+"title": "Set IP address for 'logging host'",
+"kind": "Automated",
+"level": "L1",
+"audit": "A\nPerform the following to determine if a syslog server is enabled:\n\n\n\n\n                  N\nVerify one or more IP address(es) returns",
+"remediation": "F I\n hostname#sh log | incl logging host\n\n\n\n\nDesignate one or more syslog servers by IP address.\n\n\n hostname(config)#logging host {syslog_server}"
+},
+{
+"section": "2.2.5",
+"title": "Set 'logging trap informational'",
+"kind": "Automated",
+"level": "L1",
+"audit": "P\nPerform the following to determine if a syslog server for SNMP traps is enabled:\n\n\n\n                                         U\nVerify \"level informational\" returns\n\n\n\n\n                            A L\n hostname#sh log | incl trap logging",
+"remediation": "F I N\nConfigure SNMP trap and syslog logging level.\n\n\n hostname(config)#logging trap informational"
+},
+{
+"section": "2.2.6",
+"title": "Set 'service timestamps debug datetime'",
+"kind": "Automated",
+"level": "L1",
+"audit": "U P\nPerform the following to determine if the additional detail is enabled:\n\n\n\n\n                            A L\nVerify a command string result returns\n\n\n\n\n                I N\n hostname#sh run | incl service timestamps",
+"remediation": "F\nConfigure debug messages to include timestamps.\n\n\n hostname(config)#service timestamps debug datetime {<em>msec</em>} show-timezone"
+},
+{
+"section": "2.2.7",
+"title": "Set 'logging source interface'",
+"kind": "Automated",
+"level": "L1",
+"audit": "P\nPerform the following to determine if logging services are bound to a source interface:\n\n\n\n                                           U\nVerify a command string result returns\n\n\n\n\n                           A L\n hostname#sh run | incl logging source",
+"remediation": "F I N\nBind logging to the loopback interface.\n\n\n hostname(config)#logging source-interface loopback\n {<em>loopback_interface_number</em>}"
+},
+{
+"section": "2.2.8",
+"title": "Set 'login success/failure logging'",
+"kind": "Automated",
+"level": "L1",
+"audit": "AT\n hostname(config)#sho running-config | inc login on-\n\n\n\n\n                                                                      D",
+"remediation": "P\n hostname(config)#login on-failure log\n\n\n\n\n                                                     U\n hostname(config)#login on-success log\n\n\n\n\n                                    L\n hostname(config)#end\n\n\n\n\n                                  A"
+},
+{
+"section": "2.3.1.1",
+"title": "Set 'ntp authenticate'",
+"kind": "Automated",
+"level": "L1",
+"audit": "P         D\nFrom the command prompt, execute the following commands:\n\n\n\n\n                                         U\n hostname#show run | include ntp\n\n\n\n\n                            L",
+"remediation": "A\nConfigure NTP authentication:"
+},
+{
+"section": "2.3.1.2",
+"title": "Set 'ntp authentication-key'",
+"kind": "Automated",
+"level": "L1",
+"audit": "P       D\nFrom the command prompt, execute the following commands:\n\n\n\n\n                             L              U\n hostname#show run | include ntp authentication-key\n\n\n\n\n                           A",
+"remediation": "I N\nConfigure at the NTP key ring and encryption key using the following command"
+},
+{
+"section": "2.3.1.3",
+"title": "Set the 'ntp trusted-key'",
+"kind": "Automated",
+"level": "L1",
+"audit": "P          D\n                                           U\nFrom the command prompt, execute the following commands:\n\n\n\n\n                            A L\n hostname#show run | include ntp trusted-key\n\n\n\n\n                I N\nThe above command should return any NTP server(s) configured with encryption keys.\nThis value should be the same as the total number of servers configured as tested in.",
+"remediation": "F\nConfigure the NTP trusted key using the following command\n\n\n hostname(config)#ntp trusted-key {ntp_key_id}"
+},
+{
+"section": "2.3.1.4",
+"title": "Set 'key' for each 'ntp server'",
+"kind": "Manual",
+"level": "L2",
+"audit": "P\nFrom the command prompt, execute the following commands:\n\n\n\n\n                             L\n hostname#show run | include ntp server\n                                            U",
+"remediation": "N        A\n                I\nConfigure each NTP Server to use a key ring using the following command.\n\n\n\n              F\n hostname(config)#ntp server {<em>ntp-server_ip_address</em>}{key\n <em>ntp_key_id</em>}"
+},
+{
+"section": "2.3.2",
+"title": "Set 'ip address' for 'ntp server'",
+"kind": "Automated",
+"level": "L1",
+"audit": "L            U\nFrom the command prompt, execute the following commands:\n\n\n\n\n                  N        A\n                I\n hostname#sh ntp associations",
+"remediation": "F\nConfigure at least one external NTP Server using the following commands\n\n\n hostname(config)#ntp server {ntp-server_ip_address}\n or\n hostname(config)#ntp server {ntp server vrf [vrf name] ip address}"
+},
+{
+"section": "2.4.1",
+"title": "Create a single 'interface loopback'",
+"kind": "Automated",
+"level": "L1",
+"audit": "L\nPerform the following to determine if a loopback interface is defined:\n\n\n\n\n                           A\nVerify an IP address returns for the defined loopback interface\n\n\n\n\n                I N\n hostname#sh ip int brief | incl Loopback\n\n\n\n\n              F",
+"remediation": "Define and configure one loopback interface. Below is an example\n\n hostname(config)#interface loopback 0\n hostname(config-if)#ip address 10.10.10.10 255.255.255.0"
+},
+{
+"section": "2.4.2",
+"title": "Set AAA 'source-interface'",
+"kind": "Manual",
+"level": "L1",
+"audit": "P          D\nPerform the following to determine if AAA services are bound to a source interface:\n\n\n\n\n                                         U\nVerify a command string result returns\n\n\n\n\n                           A L\n hostname#sh run | incl tacacs source | radius source\n\n\n\n\n                  N",
+"remediation": "F I\nBind AAA services to the loopback interface.\n\n\n Hostname(config)#ip radius source-interface loopback {loopback_interface_number}\n or\n Hostname(config)#aaa group server tacacs+ {group_name} hostname(config-sg-\n tacacs+)#ip tacacs source-interface {loopback_interface_number}"
+},
+{
+"section": "2.4.3",
+"title": "Set 'ntp source' to Loopback Interface",
+"kind": "Automated",
+"level": "L1",
+"audit": "P           D\nPerform the following to determine if NTP services are bound to a source interface:\n\n\n\n\n                                           U\nVerify a command string result returns\n\n\n\n\n                            A L\n hostname#sh run | incl ntp source\n\n\n\n\n                  N",
+"remediation": "F I\nBind the NTP service to the loopback interface.\n\n\n hostname(config)#ntp source loopback {<em>loopback_interface_number}</em>"
+},
+{
+"section": "2.4.4",
+"title": "Set 'ip tftp source-interface' to the Loopback Interface",
+"kind": "Manual",
+"level": "L1",
+"audit": "Verify a command string result returns\n\n                                          U P\nPerform the following to determine if TFTP services are bound to a source interface:\n\n\n\n\n                           A L\n hostname#sh run | incl tftp source-interface",
+"remediation": "F I N\nBind the TFTP client to the loopback interface.\n\n\n hostname(config)#ip tftp source-interface loopback\n {<em>loobpback_interface_number</em>}"
+},
+{
+"section": "3.1.1",
+"title": "Set 'no ip source-route'",
+"kind": "Manual",
+"level": "L1",
+"audit": "P\nVerify the command string result returns\n\n\n\n\n                              L\n hostname#sh run | incl ip source-route\n                                            U",
+"remediation": "N         A\n                I\nDisable source routing."
+},
+{
+"section": "3.1.2",
+"title": "Set 'no ip proxy-arp'",
+"kind": "Manual",
+"level": "L2",
+"audit": "F\nVerify the proxy ARP status\n\n\n hostname#sh ip int {<em>interface</em>} | incl proxy-arp",
+"remediation": "Disable proxy ARP on all interfaces.\n\n\n hostname(config)#interface {interface}\n hostname(config-if)#no ip proxy-arp"
+},
+{
+"section": "3.1.3",
+"title": "Set 'no interface tunnel'",
+"kind": "Manual",
+"level": "L1",
+"audit": "P\nVerify no tunnel interfaces are defined\n\n\n\n\n                              L\n hostname#sh ip int brief | incl tunnel\n                                           U",
+"remediation": "N         A\n                I\nRemove any tunnel interfaces."
+},
+{
+"section": "3.1.4",
+"title": "Set 'ip verify unicast source reachable-via'",
+"kind": "Manual",
+"level": "L1",
+"audit": "A\nVerify uRPF is running on the appropriate interface(s)",
+"remediation": "F I N\n hostname#sh ip int {<em>interface</em>} | incl verify source\n\n\n\n\nConfigure uRPF.\n\n\n hostname(config)#interface {<em>interface_name</em>}\n hostname(config-if)#ip verify unicast source reachable-via rx allow-default"
+},
+{
+"section": "3.2.1",
+"title": "Set 'ip access-list extended' to Forbid Private Source Addresses from External Networks",
+"kind": "Manual",
+"level": "L2",
+"audit": "N         A\n              F I\nVerify you have the appropriate access-list definitions\n\n\n hostname#sh ip access-list {<em>name | number</em>}\n\n\n\n\n                                                                                    Page 165",
+"remediation": "Configure ACL for private source address restrictions from external networks.\n\n\n hostname(config)#ip access-list extended {<span><em>name | number</em>}\n </span><span>hostname(config-nacl)#deny ip {</span><em>internal_networks</em>} any\n log\n hostname(config<span>-nacl</span>)#deny ip 127.0.0.0 0.255.255.255 any log\n hostname(config<span>-nacl</span>)#deny ip 10.0.0.0 0.255.255.255 any log\n hostname(config<span>-nacl</span>)#deny ip 0.0.0.0 0.255.255.255 any log\n hostname(config<span>-nacl</span>)#deny ip 172.16.0.0 0.15.255.255 any log\n hostname(config<span>-nacl</span>)#deny ip 192.168.0.0 0.0.255.255 any log\n hostname(config<span>-nacl</span>)#deny ip 192.0.2.0 0.0.0.255 any log\n hostname(config<span>-nacl</span>)#deny ip 169.254.0.0 0.0.255.255 any log\n hostname(config<span>-nacl</span>)#deny ip 224.0.0.0 31.255.255.255 any log\n hostname(config<span>-nacl</span>)#deny ip host 255.255.255.255 any log\n\n\n\n\n                                                                         E\n hostname(config<span>-nacl</span>)#permit {protocol} {source_ip} {source_mask}\n\n\n\n\n                                                                       T\n {destination} {destination_mask} log\n\n\n\n\n                                                                      A\n hostname(config<span>-nacl</span>)#deny any any log\n hostname(config)#interface <external_<em>interface</em>>\n\n\n\n\n                                                                    D\n hostname(config-if)#access-group <<em>access-list</em>> in"
+},
+{
+"section": "3.2.2",
+"title": "Set inbound 'ip access-group' on the External Interface",
+"kind": "Manual",
+"level": "L2",
+"audit": "N        A\n              F I\nVerify the access-group is applied to the appropriate interface\n\n\n hostname#sh run | sec interface {<em>external_interface</em>}",
+"remediation": "Apply the access-group for the external (untrusted) interface\n\n\n hostname(config)#interface {external_interface}\n hostname(config-if)#ip access-group {name | number} in"
+},
+{
+"section": "3.3.1.1",
+"title": "Set 'key chain'",
+"kind": "Manual",
+"level": "L2",
+"audit": "U\nVerify the appropriate key chain is defined\n\n\n\n\n                           A L\n hostname#sh run | sec key chain",
+"remediation": "F I N\nEstablish the key chain.\n\n\n hostname(config)#key chain {<em>key-chain_name</em>}"
+},
+{
+"section": "3.3.1.2",
+"title": "Set 'key'",
+"kind": "Manual",
+"level": "L2",
+"audit": "AT\n                                                       D\nVerify the appropriate key chain is defined\n\n\n hostname#sh run | sec key chain\n\n\n\n                                                  U P\n                                  L",
+"remediation": "A\nConfigure the key number."
+},
+{
+"section": "3.3.1.3",
+"title": "Set 'key-string'",
+"kind": "Manual",
+"level": "L2",
+"audit": "AT\n                                                       D\nVerify the appropriate key chain is defined\n\n\n hostname#sh run | sec key chain\n\n\n\n                                           U P\n                              L",
+"remediation": "A\nConfigure the key string."
+},
+{
+"section": "3.3.1.4",
+"title": "Set 'address-family ipv4 autonomous-system'",
+"kind": "Manual",
+"level": "L2",
+"audit": "P\nVerify the appropriate address family is set\n\n\n\n\n                             L\n hostname#sh run | sec router eigrp\n                                           U",
+"remediation": "N        A\n                I\nConfigure the EIGRP address family.\n\n\n\n\n number</em>}\n              F\n hostname(config)#router eigrp <<em>virtual-instance-name</em>>\n hostname(config-router)#address-family ipv4 autonomous-system {<em>eigrp_as-"
+},
+{
+"section": "3.3.1.5",
+"title": "Set 'af-interface default'",
+"kind": "Manual",
+"level": "L2",
+"audit": "Verify the setting\n\n\n                                             P          D\n hostname#sh run | sec router eigrp\n\n\n\n\n                              L            U\n                            A",
+"remediation": "I N\nConfigure the EIGRP address family.\n\n\n\n\n number</em>} F\n hostname(config)#router eigrp <<em>virtual-instance-name</em>>\n hostname(config-router)#address-family ipv4 autonomous-system {<em>eigrp_as-\n\n\n hostname(config-router-af)#af-interface default"
+},
+{
+"section": "3.3.1.6",
+"title": "Set 'authentication key-chain'",
+"kind": "Manual",
+"level": "L1",
+"audit": "Verify the appropriate key chain is set\n\n\n                                            P            D\n hostname#sh run | sec router eigrp\n\n\n\n\n                              L           U\n                            A",
+"remediation": "I N\nConfigure the EIGRP address family key chain.\n\n\n\n\n              F\n hostname(config)#router eigrp <virtual-instance-name>\n hostname(config-router)#address-family ipv4 autonomous-system {eigrp_as-number}\n hostname(config-router-af)#af-interface {interface-name}\n hostname(config-router-af-interface)#authentication key-chain {eigrp_key-\n chain_name}"
+},
+{
+"section": "3.3.1.7",
+"title": "Set 'authentication mode md5'",
+"kind": "Manual",
+"level": "L1",
+"audit": "P\nVerify the appropriate address family authentication mode is set\n\n\n\n\n                             L\n hostname#sh run | sec router eigrp\n                                          U",
+"remediation": "N        A\n                I\nConfigure the EIGRP address family authentication mode.\n\n\n\n              F\n hostname(config)#router eigrp <virtual-instance-name>\n hostname(config-router)#address-family ipv4 autonomous-system {eigrp_as-number}\n hostname(config-router-af)#af-interface {interface-name}\n hostname(config-router-af-interface)#authentication mode md5"
+},
+{
+"section": "3.3.1.8",
+"title": "Set 'ip authentication key-chain eigrp'",
+"kind": "Manual",
+"level": "L1",
+"audit": "P          D\n                                           U\nVerify the appropriate key chain is set on the appropriate interface(s)\n\n\n\n\n                              L\n hostname#sh ip eigrp int\n\n\n\n\n                            A\n hostname#sh run int {<em>interface_name</em>} | incl key-chain\n\n\n\n\n                I N",
+"remediation": "F\nConfigure the interface with the EIGRP key chain.\n\n\n hostname(config)#interface {<em>interface_name</em>}\n hostname(config-if)#ip authentication key-chain eigrp {<em>eigrp_as-number</em>}\n {<em>eigrp_key-chain_name</em>}"
+},
+{
+"section": "3.3.1.9",
+"title": "Set 'ip authentication mode eigrp'",
+"kind": "Manual",
+"level": "L1",
+"audit": "P\nVerify the appropriate authentication mode is set on the appropriate interface(s)\n\n hostname#sh ip eigrp int\n\n\n\n\n                             L             U\n hostname#sh run int {<em>interface_name</em>} | incl authentication mode",
+"remediation": "N        A\n                I\nConfigure the interface with the EIGRP authentication mode.\n\n\n\n              F\n hostname(config)#interface {<em>interface_name</em>}\n hostname(config-if)#ip authentication mode eigrp {<em><span>eigrp_as-number</span>\n </em><span>}</span> md5"
+},
+{
+"section": "3.3.2.1",
+"title": "Set 'authentication message-digest' for OSPF area",
+"kind": "Manual",
+"level": "L1",
+"audit": "Verify message digest for OSPF is defined\n\n\n                                         U P\n                             L\n hostname#sh run | sec router ospf\n\n\n\n\n                           A",
+"remediation": "I N\nConfigure the Message Digest option for OSPF."
+},
+{
+"section": "3.3.2.2",
+"title": "Set 'ip ospf message-digest-key md5'",
+"kind": "Manual",
+"level": "L1",
+"audit": "P          D\nVerify the appropriate md5 key is defined on the appropriate interface(s)\n\n\n hostname#sh run int {<em>interface</em>}\n\n\n\n\n                             L            U\n                           A",
+"remediation": "I N\nConfigure the appropriate interface(s) for Message Digest authentication\n\n\n\n\n              F\n hostname(config)#interface {<em>interface_name</em>}\n hostname(config-if)#ip ospf message-digest-key {<em>ospf_md5_key-id</em>} md5\n {<em>ospf_md5_key</em>}"
+},
+{
+"section": "3.3.3.1",
+"title": "Set 'neighbor password'",
+"kind": "Manual",
+"level": "L1",
+"audit": "P          D\n                                          U\nVerify you see the appropriate neighbor password is defined:\n\n\n\n\n                           A L\n hostname#sh run | sec router bgp\n\n\n\n\n                I N",
+"remediation": "F\nConfigure BGP neighbor authentication where feasible.\n\n\n hostname(config)#router bgp <<em>bgp_as-number</em>>\n hostname(config-router)#neighbor <<em>bgp_neighbor-ip</em> | <em>peer-group-\n name</em>> password <<em>password</em>>"
+}
+]

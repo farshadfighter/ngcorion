@@ -1,0 +1,378 @@
+[
+{
+"section": "1.1.1.1",
+"title": "TACACS+",
+"kind": "Automated",
+"level": "L2",
+"audit": "\"show run aaa\" shows all hierarchic configuration on a single line with the hierarchy\n            prepended.\n            Two or more TACACS servers must be defined, and they must be referenced by a aaa\n            group:\n\n\n\n\n                                                                                              Page 17\n\nInternal Only - General\n\n            IOSXR#sh run aaa\n            !\n            tacacs-server host 1.1.1.1 port 49\n              key 7 070C285F4D06\n            !\n            tacacs-server host 1.1.1.2 port 49\n              key 7 00071A150754\n            !\n            aaa group server tacacs+ TAC\n              server 1.1.1.1\n              server 1.1.1.2",
+"remediation": "For complete instructions how to configure AAA please refer to the configuration guide.\n            Below you can find some minimum config snippets to implement a radius or tacacs+\n            server group.\n            IOSXR(config)#tacacs-server host {tacacs_ip_address} port 49\n            IOSXR(config-tacacs-host)#key {tacacs_key}\n\n            IOSXR(config)#aaa group server tacacs+ {tacacs_group_name}\n            IOSXR(config-sg-tacacs)#server {tacacs_ip_address}"
+},
+{
+"section": "1.1.1.2",
+"title": "RADIUS",
+"kind": "Automated",
+"level": "L2",
+"audit": "\"show run aaa\" shows all hierarchic configuration on a single line with the hierarchy\n            prepended.\n            Two or more RADIUS servers must be defined, and they must be referenced by a aaa\n            group:\n\n\n\n\n                                                                                              Page 19\n\nInternal Only - General\n\n            IOSXR#sh run aaa\n            !\n            radius-server host 2.2.2.2 auth-port 1645 acct-port 1646\n              key 7 1511021F0725\n            !\n            radius-server host 2.2.2.3 auth-port 1645 acct-port 1646\n              key 7 13061E010803\n            !\n            aaa group server radius RAD\n              server 2.2.2.2 auth-port 1645 acct-port 1646\n              server 2.2.2.3 auth-port 1645 acct-port 1646",
+"remediation": "For complete instructions how to configure AAA please refer to the configuration guide.\n            Below you can find some minimum config snippets to implement a radius or tacacs+\n            server group.\n            radius-server host {radius_ip_address}\n             key {radius_key}\n\n            aaa group server radius {radius_group_name}\n             server radius_ip_address}"
+},
+{
+"section": "1.1.3.1",
+"title": "Configure Authorization",
+"kind": "Automated",
+"level": "L2",
+"audit": "Check which line template is referenced by the vty-pools\n            IOSXR#show run formal | i \"vty-pool\"\n            vty-pool default 0 4 line-template default\n\n            Check the relationship between line template in use and the aaa list:\n            IOSXR##show run formal | i \"authorization\"\n            line console authorization commands default\n            line default authorization commands default\n            Verify an authentication list is defined and optionally references the aaa group that was\n            created in the prerequisites:\n            IOSXR#show run formal | i \"aaa authorization\"\n            aaa authorization commands default group {tacacs_group} none",
+"remediation": "Currently CIS makes no recommendations how to implement command authorization.\n            Roles and access-privileges should be defined in collaboration with your operations and\n            security teams."
+},
+{
+"section": "1.1.5",
+"title": "Local users, groups and tasks",
+"kind": "Manual",
+"level": "L2",
+"audit": "\"show run aaa\" shows all hierarchic configuration on a single line with the hierarchy\n            prepended.\n\n\n\n\n                                                                                              Page 40\n\nInternal Only - General\n\n            IOSXR#sh run aaa\n\n            taskgroup TASKGROUP\n              task read bgp\n            !\n            usergroup XRGROUP\n              taskgroup TASKGROUP\n            !\n            username cisco\n              group root-lr\n              group cisco-support\n              secret 10\n            $6$O51Wr/lUsR6S5r/.$.qUOapiguyRPwNwix3FVwc9APW3WvrhZv84z0F7cM0zxcyCiXwQ45YuX/\n            p/jDXb4cS7bTxemvGK73giBtJHoj.\n            !\n            username USER1\n              group XRGROUP\n              secret 10\n            $6$cTTjN1rrPqxaBN1.$jq8GqQ.hSwZXb72YxgTCPgm3kZ2MT51FAlXcJDN54l/vY9TNa8Nob6cyY\n            tT4vT4Y9wjtH9R7aK3KmUgwjR5pz0\n            !",
+"remediation": "The commands below will enable authorizarion for a user.\n            IOSXR(config)#taskgroup {task_group} task read {task}\n            IOSXR(config)#usergroup {user_group} taskgroup {task_group}\n            IOSXR(config)#username {username}\n            IOSXR(config-un)#secret {password}\n            IOSXR(config-un)#group {user_group}"
+},
+{
+"section": "1.2.1",
+"title": "Set the 'hostname'",
+"kind": "Automated",
+"level": "L1",
+"audit": "Perform the following to determine if the local time zone is configured:\n            Verify the result shows the summer-time recurrence is configured properly.\n\n            IOSXR#sh run | incl hostname",
+"remediation": "Configure an appropriate host name for the router.\n\n            IOSXR(config)#hostname {hostname}"
+},
+{
+"section": "1.2.2",
+"title": "Set 'modulus' to greater than or equal to 2048 for 'crypto key             generate rsa'",
+"kind": "Manual",
+"level": "L1",
+"audit": "Perform the following to determine if the RSA key pair is configured:\n\n            IOSXR#sh crypto key mypubkey rsa\n            Wed Jul 19 18:09:46.009 UTC\n            Key label: the_default\n            Type     : RSA General purpose\n            Size     : 2048\n            Created : 16:25:09 UTC Wed Jul 19 2023",
+"remediation": "Generate an RSA key pair for the router.\n\n\n\n\n                                                                                             Page 46\n\nInternal Only - General\n\n            IOSXR#crypto key generate rsa general-keys\n            Wed Jul 19 18:10:51.633 UTC\n            The name for the keys will be: the_default\n            % You already have keys defined for the_default\n            Do you really want to replace them? [yes/no]: yes\n\n            Choose the size of the key modulus in the range of 512 to 4096 for your\n            General Purpose Keypair. Choosing a key modulus greater than 512 may take a\n            few minutes.\n\n            How many bits in the modulus [2048]:\n            Generating RSA keys ...\n            Done w/ crypto generate keypair\n            [OK]"
+},
+{
+"section": "1.2.3",
+"title": "Set 'seconds' for 'ssh timeout' for 60 seconds or less",
+"kind": "Automated",
+"level": "L1",
+"audit": "Perform the following to determine if the SSH timeout is configured:\n            Verify the timeout is configured properly.\n\n            IOSXR#sh running-config ssh timeout\n            Wed Jul 19 18:13:59.732 UTC\n            ssh timeout 53",
+"remediation": "Configure the SSH timeout\n\n            IOSXR(config)#ssh timeout {ssh_timeout}"
+},
+{
+"section": "1.3.1",
+"title": "Disable CDP",
+"kind": "Manual",
+"level": "L1",
+"audit": "Perform the following to determine if CDP is enabled:\n            Verify the result shows \"CDP is not enabled\"\n\n            IOSXR#show cdp",
+"remediation": "Disable Cisco Discovery Protocol (CDP) service globally.\n\n            IOSXR(config)#no cdp"
+},
+{
+"section": "1.3.2",
+"title": "Disable TCP and UDP small servers",
+"kind": "Manual",
+"level": "L1",
+"audit": "Perform the following to determine if the feature is enabled:\n            Verify a command string result returns\n\n\n                                                                                                Page 53\n\nInternal Only - General\n\n            IOSXR#show run | incl small\n\n            service ipv4 tcp-small-servers max-servers 10\n            service ipv4 udp-small-servers max-servers 10",
+"remediation": "Disable TCp and UDP small services\n            IOSXR(config)#no service ipv4 tcp-small-servers max-servers 10\n            IOSXR(config)#no service ipv4 udp-small-servers max-servers 10\n            IOSXR(config)#commit"
+},
+{
+"section": "1.4.1",
+"title": "Enable logging",
+"kind": "Automated",
+"level": "L1",
+"audit": "Perform the following to determine if the feature is enabled:\n            Verify no result returns\n\n            IOSXR#sh logging\n            Wed Jul 19 18:27:39.571 UTC\n            Syslog logging: enabled (0 messages dropped, 0 flushes, 0 overruns)\n                Console logging: level warnings, 121 messages logged\n                Monitor logging: level debugging, 0 messages logged\n                Trap logging: level alert, 0 messages logged\n                Logging to 1.1.1.1, 0 message lines logged\n                Buffer logging: level debugging, 909 messages logged",
+"remediation": "Enable system logging.\n\n            IOSXR(config)#logging trap {severity_level}"
+},
+{
+"section": "1.4.2",
+"title": "Set 'buffer size'",
+"kind": "Automated",
+"level": "L1",
+"audit": "Perform the following to determine if the feature is enabled:\n            Verify a command string result returns\n\n            IOSXR#sh logging\n            Wed Jul 19 18:30:49.736 UTC\n            Syslog logging: enabled (0 messages dropped, 0 flushes, 0 overruns)\n                Console logging: level warnings, 123 messages logged\n                Monitor logging: level debugging, 0 messages logged\n                Trap logging: level alert, 0 messages logged\n                Logging to 1.1.1.1, 0 message lines logged\n                Buffer logging: level debugging, 916 messages logged\n\n            IOSXR#sh run logging\n            Wed Jul 19 18:32:35.155 UTC\n            logging trap alerts\n            logging buffered 123123123\n            logging 1.1.1.1 vrf default severity alerts",
+"remediation": "Configure buffered logging (with minimum size). Recommended size is 64000.\n\n            IOSXR(config)#logging buffered {logging_buffer_size}"
+},
+{
+"section": "1.4.3",
+"title": "Set 'logging console critical'",
+"kind": "Manual",
+"level": "L1",
+"audit": "Perform the following to determine if the feature is enabled:\n            Verify a command string result returns\n\n            IOSXR#sh run logging\n            Wed Jul 19 18:32:35.155 UTC\n            logging trap alerts\n            logging buffered 123123123\n            logging 1.1.1.1 vrf default severity alerts",
+"remediation": "Configure console logging level.\n\n            IOSXR(config)#logging console critical"
+},
+{
+"section": "1.4.4",
+"title": "Set IP address for 'logging host'",
+"kind": "Automated",
+"level": "L1",
+"audit": "Perform the following to determine if a syslog server is enabled:\n            Verify one or more IP address(es) returns\n\n\n\n\n                                                                                              Page 62\n\nInternal Only - General\n\n            RP/0/RP0/CPU0:IOSXR#sh logging\n            Wed Jul 19 18:35:21.188 UTC\n            Syslog logging: enabled (0 messages dropped, 0 flushes, 0 overruns)\n                Console logging: level critical, 127 messages logged\n                Monitor logging: level debugging, 0 messages logged\n                Trap logging: level alert, 0 messages logged\n                Logging to 1.1.1.1, 0 message lines logged\n                Buffer logging: level debugging, 950 messages logged\n\n\n            IOSXR#sh run logging\n            Wed Jul 19 18:35:46.794 UTC\n            logging trap alerts\n            logging console critical\n            logging buffered 123123123\n            logging 1.1.1.1 vrf default severity alerts",
+"remediation": "Designate one or more syslog servers by IP address.\n\n            hostname(config)#logging host {syslog_server}"
+},
+{
+"section": "1.4.5",
+"title": "Set 'logging trap informational'",
+"kind": "Automated",
+"level": "L1",
+"audit": "Perform the following to determine if a syslog server for SNMP traps is enabled:\n            Verify \"level informational\" returns\n            IOSXR#sh run logging\n            Wed Jul 19 18:36:42.079 UTC\n            logging trap alerts\n            logging console critical\n            logging buffered 123123123\n            logging 1.1.1.1 vrf default severity alerts\n\n            IOSXR#sh logging\n            Wed Jul 19 18:37:03.574 UTC\n            Syslog logging: enabled (0 messages dropped, 0 flushes, 0 overruns)\n                Console logging: level critical, 127 messages logged\n                Monitor logging: level debugging, 0 messages logged\n                Trap logging: level alert, 0 messages logged\n                Logging to 1.1.1.1, 0 message lines logged\n                Buffer logging: level debugging, 961 messages logged",
+"remediation": "Configure SNMP trap and syslog logging level.\n\n\n\n\n                                                                                               Page 65\n\nInternal Only - General\n\n            IOSXR(config)#logging trap informational"
+},
+{
+"section": "1.4.6",
+"title": "Set logging timestamps",
+"kind": "Automated",
+"level": "L1",
+"audit": "Perform the following to determine if the additional detail is enabled:\n            Verify a command string result returns\n\n            IOSXR#sh run | inc timestamp\n            Wed Jul 19 18:40:59.975 UTC\n            Building configuration...\n            service timestamps log datetime msec",
+"remediation": "Configure debug messages to include timestamps.\n\n            IOSXR(config)#service timestamps log datetime msec"
+},
+{
+"section": "1.4.7",
+"title": "Set 'logging source interface'",
+"kind": "Automated",
+"level": "L1",
+"audit": "Perform the following to determine if logging services are bound to a source interface:\n            Verify a command string result returns\n\n            IOSXR(config)#sh run logging\n            Wed Jul 19 18:41:55.797 UTC\n            logging trap informational\n            logging console critical\n            logging buffered 123123123\n            logging 1.1.1.1 vrf default severity alerts\n            logging source-interface MgmtEth0/RP0/CPU0/0",
+"remediation": "Bind logging to the loopback interface.\n\n            IOSXR(config)#logging source-interface {logging_source_interface}"
+},
+{
+"section": "1.5.1",
+"title": "Unset 'private' for 'snmp-server community'",
+"kind": "Automated",
+"level": "L1",
+"audit": "Perform the following to determine if the public community string is enabled:\n            Ensure private does not show as a result\n            IOSXR# show run snmp-server | inc snmp-server community",
+"remediation": "Disable the default SNMP community string private\n            IOSXR(config)#no snmp-server community {community_string}"
+},
+{
+"section": "1.5.2",
+"title": "Unset 'public' for 'snmp-server community'",
+"kind": "Automated",
+"level": "L1",
+"audit": "Perform the following to determine if the public community string is enabled: Ensure\n            public does not show as a result\n            IOSXR#show run | inc snmp-server community",
+"remediation": "Disable the default SNMP community string \"public\"\n            IOSXR(config)#no snmp-server community {community_string}"
+},
+{
+"section": "1.5.3",
+"title": "Do not set 'RW' for any 'snmp-server community'",
+"kind": "Manual",
+"level": "L1",
+"audit": "Perform the following to determine if a read/write community string is enabled:\n            Verify the result does not show a community string with a \"RW\"\n            IOSXR#show run | incl snmp-server community",
+"remediation": "Disable SNMP write access.\n            IOSXR(config)#no snmp-server community {community_string}"
+},
+{
+"section": "1.5.4",
+"title": "Set the ACL for each 'snmp-server community'",
+"kind": "Manual",
+"level": "L1",
+"audit": "Perform the following to determine if an ACL is enabled:\n            Verify the result shows a number after the community string\n            IOSXR#show run | incl snmp-server community",
+"remediation": "Configure authorized SNMP community string and restrict access to authorized\n            management systems.\n            IOSXR(config)#snmp-server community {community_string} RO IPv4 {snmp_access-\n            list}"
+},
+{
+"section": "1.5.5",
+"title": "Set 'snmp-server host' when using SNMP",
+"kind": "Manual",
+"level": "L1",
+"audit": "Perform the following to determine if SNMP traps are enabled:\n            If the command returns configuration values, then SNMP is enabled.\n            IOSXR#show run | incl snmp-server host",
+"remediation": "Configure authorized SNMP trap community string and restrict sending messages to\n            authorized management systems.\n\n            IOSXR(config)#snmp-server host {ip_address} version {snmp_version}\n            {encryption-type} {trap_community_string}"
+},
+{
+"section": "1.5.6",
+"title": "Set 'snmp-server enable traps snmp'",
+"kind": "Automated",
+"level": "L1",
+"audit": "Perform the following to determine if SNMP traps are enabled:\n            If the command returns configuration values, then SNMP is enabled.\n            IOSXR#show run | incl snmp-server",
+"remediation": "Enable SNMP traps.\n            IOSXR(config)#snmp-server traps snmp authentication"
+},
+{
+"section": "1.5.7",
+"title": "Set 'priv' for each 'snmp-server group' using SNMPv3",
+"kind": "Automated",
+"level": "L2",
+"audit": "Verify the result show the appropriate group name and security model\n            IOSXR#show run | inc snmp-server group",
+"remediation": "For each SNMPv3 group created on your router add privacy options by issuing the\n            following command...\n            IOSXR(config)#snmp-server group {snmp_group_name} v3 priv IPv4 {snmp_access-\n            list}"
+},
+{
+"section": "1.5.8",
+"title": "Require 'aes 128' as minimum for 'snmp-server user' when             using SNMPv3",
+"kind": "Automated",
+"level": "L2",
+"audit": "Verify the result show the appropriate user name and security settings\n            IOSXR#show snmp user",
+"remediation": "For each SNMPv3 user created on your router add privacy options by issuing the\n            following command.\n\n            hostname(config)#snmp-server user {snmp_user_name} {snmp_group_name} v3 auth\n            sha {snmp_auth_password} priv aes 128 {snmp_priv_password} ipv4 {snmp_access-\n            list}"
+},
+{
+"section": "1.6.1",
+"title": "Disable Telnet Access",
+"kind": "Automated",
+"level": "L1",
+"audit": "Check the vty pools in use:\n            show run formal | i vty-pool\n            vty-pool default 0 4 line-template default\n            line-template is \"default\", multiple vty-pools might exist, check each.\n            check the corresponding line template:\n            show run formal | i \"line default\"\n            line default exec-timeout ...\n            ...\n            line default transport input ssh\n            Check if line default transport input ssh or line default transport input\n            none is present.",
+"remediation": "It's recommended to restrict VTYs to SSH for management access and not allow this\n            device to SSH to other devices:\n\n\n\n\n                                                                                              Page 89\n\nInternal Only - General\n\n            vty-pool default 0 4 line-template default\n            line default\n             transport input ssh\n             transport output none"
+},
+{
+"section": "1.6.2",
+"title": "Restrict VTY Access",
+"kind": "Manual",
+"level": "L1",
+"audit": "fails if access- is not in any of the outputs.\n\n\n\n\n                                                                                              Page 91\n\nInternal Only - General",
+"remediation": "Define ACLs which match the allowed sources. To restrict access of incoming or\n            outgoing connections over IPv4 and IPv6, the IPv4 access list and IPv6 access list must\n            share the same name:\n            ipv4 access-list ACL-VTY-IN\n             10 permit ipv4 192.168.1.0/24 any\n             1000 deny ipv4 any any log icmp-off\n            ipv6 access-list ACL-VTY-IN\n             10 permit ipv6 2001:db8::/64 any\n             1000 deny any any log icmp-off\n            Apply the ACL on the line template:\n            vty-pool default 0 4 line-template default\n            line default\n             access-class ingress ACL-VTY-IN\n            Alternatively you can implement restrictions on the SSH Server which allows both IPv4\n            and IPv6. Note that SSH could be also used for Netconf, so the ACL might need to\n            include additional sources which do not apply for VTY access only.\n            ssh server ipv4 access-list ACL-VTY-IN ipv6 access-list ACL-VTY-IN"
+},
+{
+"section": "1.6.3",
+"title": "Ensure Exec Timeout for Console Sessions is set",
+"kind": "Automated",
+"level": "L1",
+"audit": "fails if value is not in accordance with your organization standards.\n            If not configured, the default value of 10 minutes applies.",
+"remediation": "vty-pool default 0 4 line-template default\n            line default\n             exec-timeout 10 0"
+},
+{
+"section": "1.7.1",
+"title": "Pre-authentication Banner",
+"kind": "Automated",
+"level": "L1",
+"audit": "Show the running configuration banners:\n            IOSXR#show run banner\n            If the command does not return a result, the banner is not enabled.\n\n\n\n\n                                                                                               Page 96\n\nInternal Only - General",
+"remediation": "Configure a login banner as shown below. The delimiter character shown is a \"^\", but\n            any character can serve as a delimiter.\n            IOSXR(config)# banner login ^ {login_banner} ^"
+},
+{
+"section": "1.7.2",
+"title": "Post-authentication Banner",
+"kind": "Automated",
+"level": "L1",
+"audit": "Show the running configuration with a \"b\" filter to \"begin\" the listing at the found string\n            IOSXR#show run banner\n            If the command does not return a result, the banner is not enabled.",
+"remediation": "Configure an exec banner as shown below. The delimiter character shown is a \"^\", but\n            any character can serve as a delimiter.\n\n\n\n\n                                                                                                  Page 98\n\nInternal Only - General\n\n            IOSXR(config)# banner exec ^ {exec_banner} ^"
+},
+{
+"section": "1.8.1",
+"title": "Enable AES Password Encryption",
+"kind": "Manual",
+"level": "L2",
+"audit": "Just verifying the running configuration might not be sufficient because it could be that\n            no masterkey has been set.\n            IOSXR# show run formal | i password6\n            password6 encryption aes\n            Use the following show command to see if encryption is enabled and functional. Only\n            when all three status are \"Enabled\" the feature is fully working.\n\n\n\n\n                                                                                               Page 101\n\nInternal Only - General\n\n            IOSXR#show type6 server\n\n            Server detail information:\n            =============================================\n            AES config State       :       Enabled\n            Masterkey config State :       Enabled\n            Type6 feature State    :       Enabled\n            Master key Inprogress :        No\n\n            Verify Type 6 trace server details.",
+"remediation": "Define a password encryption key\n            IOSXR#key config-key password-encryption\n\n            New password Requirements: Min-length 6, Max-length 64\n            Characters restricted to [A-Z][a-z][0-9]\n            Enter new key :\n            Enter confirm key :\n            Master key operation is started in background\n            Enable aes config password encryption\n            /* Enable Type 6 password encryption */\n            IOSXR# configure\n            IOSXR(config)#password6 encryption aes\n            IOSXR(config)#commit"
+},
+{
+"section": "1.8.2",
+"title": "Set username secret for all local users",
+"kind": "Manual",
+"level": "L1",
+"audit": "The following command is used to show all local users:\n            IOSXR# show run username\n            username {local_username}\n             group root-lr\n             group cisco-support\n             secret {local_password}",
+"remediation": "IOSXR# configure\n            IOSXR(config)#username {local_username}\n            IOSXR(config)#secret {local_password}\n\n            commit"
+},
+{
+"section": "1.8.3",
+"title": "Configure a Password Policy",
+"kind": "Manual",
+"level": "L2",
+"audit": "IOSXR#sh run aaa\n\n            aaa password-policy {password_policy}\n              lifetime months 3\n              max-length 25\n              min-length 18\n              lockout-time days 1\n              min-char-change 5\n              authen-max-attempts 3\n            !\n            username {local_username}\n              group root-lr\n              group cisco-support\n              secret {local_password}\n\n            The policy is only in effect when it is also applied under a \"username\" section.\n\n\n\n\n                                                                                               Page 105\n\nInternal Only - General",
+"remediation": "Use the following configuration to enable a password policy. Choose values according\n            to established guidelines of your organization.\n            IOSXR# configure\n            IOSXR(config)#aaa password-policy {password_policy}\n            IOSXR(config-aaa)#min-length 8\n            IOSXR(config-aaa)#max-length 25\n            IOSXR(config-aaa)#lifetime months 3\n            IOSXR(config-aaa)#min-char-change 5\n            IOSXR(config-aaa)#authen-max-attempts 3\n            IOSXR(config-aaa)#lockout-time days 1\n            IOSXR(config)#username {local_username} password-policy {password_policy}\n            password 0 {local_password}\n            IOSXR(config)#commit"
+},
+{
+"section": "1.9",
+"title": "Management plane protection",
+"kind": "Automated",
+"level": "L2",
+"audit": "Verify the appropriate management plane protection configuration.\n            IOSXR#sh run control-plane\n            Wed Jul 19 23:25:11.297 UTC\n            control-plane\n             management-plane\n              inband\n                interface Loopback1\n                  allow SSH peer\n                    address ipv4 1.1.1.1\n                  !\n                !\n              !\n              out-of-band\n                interface MgmtEth0/RP0/CPU0/0\n                  allow SSH peer\n                    address ipv4 1.1.1.1",
+"remediation": "Configure the management plane so that only certain protocols connectced to certain\n            interfaces can access this IOS-XR device.\n            IOSXR(config)#control-plane\n            IOSXR(config-ctrl)#management-plane\n            IOSXR(config-mpp)#inband\n            IOSXR(config-mpp-inband)#interface {interface} allow {protocol} peer address\n            ipv4 {IP_address}\n            IOSXR(config-mpp)#out-of-band\n            IOSXR(config-mpp-outband)#interface {interface} allow {protocol} peer address\n            ipv4 {IP_address}"
+},
+{
+"section": "2.1.1.1",
+"title": "Authentication",
+"kind": "Automated",
+"level": "L2",
+"audit": "Verify that authentication is configured:\n            IOSXR#sh run key chain\n            Wed Jul 19 21:48:31.091 UTC\n            key chain CHAIN\n             key 1\n              key-string password 045802150C2E\n\n            IOSXR#sh run router eigrp\n            Wed Jul 19 21:48:03.792 UTC\n            router eigrp 100\n             address-family ipv4\n              interface Loopback1\n                authentication keychain CHAIN\n              !\n              interface MgmtEth0/RP0/CPU0/0\n                authentication keychain CHAIN",
+"remediation": "Configure the EIGRP address family.\n\n\n\n\n                                                                                             Page 112\n\nInternal Only - General\n\n            IOSXR(config)#router eigrp {AS_number}\n            IOSXR(config-eigrp)# address-family ipv4\n            IOSXR(config-eigrp-af)# interface {interface}\n            IOSXR(config-eigrp-af-if)#authentication keychain {key_chain_name}"
+},
+{
+"section": "2.1.2.1",
+"title": "Authentication",
+"kind": "Automated",
+"level": "L2",
+"audit": "Verify the appropriate md5 key is defined on the appropriate interface(s)\n            IOSXR#sh run key chain\n            Wed Jul 19 21:54:01.554 UTC\n            key chain CHAIN\n             key 1\n              key-string password 045802150C2E\n\n            IOSXR#sh run router ospf\n            Wed Jul 19 21:54:20.095 UTC\n            router ospf 1\n             address-family ipv4\n             area 0\n              authentication keychain CHAIN",
+"remediation": "Configure the appropriate interface(s) for Message Digest authentication\n            IOSXR(config)#router ospf {process_id}\n            IOSXR(config-ospf)# address-family ipv4\n            IOSXR(config-ospf)#area 0 authentication keychain {key_chain_name}"
+},
+{
+"section": "2.1.3.1",
+"title": "Authentication",
+"kind": "Manual",
+"level": "L2",
+"audit": "Verify you see the appropriate neighbor password is defined:\n            IOSXR#sh run router bgp\n            Wed Jul 19 22:02:46.892 UTC\n            router bgp 100\n             neighbor 10.10.10.10\n              remote-as 200\n              password encrypted 104D000A061811021F0725282D3B303A",
+"remediation": "Configure BGP neighbor authentication where feasible.\n            IOSXR(config)#router bgp {local_AS_number}\n            IOSXR(config-bgp)#neighbor {neighbor_IP_address} remote-as {remote_AS_number}\n            IOSXR(config-bgp)#neighbor {neighbor_IP_address} password clear\n            {BGP_password}"
+},
+{
+"section": "2.1.4.1",
+"title": "Authentication",
+"kind": "Automated",
+"level": "L2",
+"audit": "Verify the appropriate key chain and mode are set on the appropriate interface(s)\n            RP/0/RP0/CPU0:IOSXR#sh run key chain\n            Wed Jul 19 22:22:46.974 UTC\n            key chain CHAIN\n             key 1\n              key-string password 045802150C2E\n\n\n            RP/0/RP0/CPU0:IOSXR#sh run router isis\n            Wed Jul 19 22:23:56.615 UTC\n            router isis 1\n             lsp-password keychain CHAIN\n             interface MgmtEth0/RP0/CPU0/0\n              hello-password keychain CHAIN",
+"remediation": "Configure the Interface with the RIPv2 key chain.\n            IOSXR(config)#router isis {process_id}\n            IOSXR(config-isis)#lsp-password keychain {key_chain_name}\n            IOSXR(config-isis)#interface {interface}\n            IOSXR(config-isis-if)#hello-password keychain {key_chain_name}"
+},
+{
+"section": "2.1.5.1",
+"title": "Authentication",
+"kind": "Automated",
+"level": "L2",
+"audit": "Verify the appropriate key chain and mode are set on the appropriate interface(s)\n            IOSXR#sh run router rip\n            Wed Jul 19 21:19:21.400 UTC\n            router rip\n             interface MgmtEth0/RP0/CPU0/0\n              authentication keychain CHAIN mode md5\n\n            IOSXR#sh rip\n            Wed Jul 19 21:21:58.785 UTC\n\n            RIP config:\n            Active:                        Yes\n            Added to socket:               Yes\n            Out-of-memory state:            Normal\n            Version:                        2\n            Default metric:                 Not set\n            Maximum paths:                  4\n            Auto summarize:                No\n            Broadcast for V2:              No\n            Packet source validation:      Yes\n            NSF:                            Disabled\n            Timers: Update:                 30 seconds (13 seconds until next update)\n                     Invalid:               180 seconds\n                     Holddown:              180 seconds\n                     Flush:                 240 seconds",
+"remediation": "Configure the Interface with the RIPv2 key chain.\n\n\n\n                                                                                            Page 124\n\nInternal Only - General\n\n            IOSXR(config)#router rip\n            IOSXR(config-rip)#interface {interface}\n            IOSXR(config-rip-if)#authentication keychain {key_chain_name} mode md5"
+},
+{
+"section": "2.1.6",
+"title": "Key chains",
+"kind": "Automated",
+"level": "L2",
+"audit": "IOSXR#sh run key chain\n            Wed Jul 19 21:02:23.744 UTC\n            key chain CHAIN\n             key 1\n               key-string password 1511021F0725\n             !",
+"remediation": "IOSXR(config)#key chain {key_chain_name}\n            IOSXR(config-CHAIN)#key {key_id}\n            IOSXR(config-CHAIN-1)#key-string {key_string}"
+},
+{
+"section": "2.2.1.1",
+"title": "Set 'ntp authenticate'",
+"kind": "Manual",
+"level": "L2",
+"audit": "From the command prompt, execute the following commands:\n            IOSXR(config)#sh run ntp\n            !\n            ntp\n              authentication-key 1 md5 encrypted 104D000A0618\n              authenticate\n              server 1.1.1.1 key 1",
+"remediation": "Configure NTP authentication:\n\n            IOSXR(config)#ntp authenticate"
+},
+{
+"section": "2.2.1.2",
+"title": "Set 'ntp authentication-key'",
+"kind": "Manual",
+"level": "L2",
+"audit": "From the command prompt, execute the following commands:\n\n            IOSXR#show run ntp",
+"remediation": "Configure at the NTP key ring and encryption key using the following command\n\n            IOSXR(config)#ntp authentication-key {ntp_key_id} md5 {ntp_key}"
+},
+{
+"section": "2.2.1.3",
+"title": "Set the 'ntp trusted-key'",
+"kind": "Manual",
+"level": "L2",
+"audit": "From the command prompt, execute the following commands:\n\n            RP/0/RP0/CPU0:IOSXR#sh run ntp\n            Wed Jul 19 22:08:20.188 UTC\n            ntp\n             authentication-key 1 md5 encrypted 130404160A1F\n             authenticate\n             trusted-key 1\n             server 1.1.1.1 key 1\n\n            The above command should return any NTP server(s) configured with encryption keys.\n            This value should be the same as the total number of servers configured as tested in.",
+"remediation": "Configure the NTP trusted key using the following command\n\n            IOSXR(config)#ntp trusted-key {ntp_key_id}"
+},
+{
+"section": "2.2.1.4",
+"title": "Set 'key' for each 'ntp server'",
+"kind": "Manual",
+"level": "L2",
+"audit": "From the command prompt, execute the following commands:\n\n            IOSXR#show run ntp",
+"remediation": "Configure each NTP Server to use a key ring using the following command.\n            IOSXR(config)#ntp server {ntp-server_ip_address} key {ntp_key_id}"
+},
+{
+"section": "2.2.2",
+"title": "Set 'ip address' for 'ntp server'",
+"kind": "Manual",
+"level": "L1",
+"audit": "From the command prompt, execute the following commands:\n\n            IOSXR#sh run ntp",
+"remediation": "Configure theexternal NTP Server using the following commands\n\n            IOSXR(config)#ntp server {ntp-server_ip_address} key {ntp_key_id}"
+},
+{
+"section": "2.3.1",
+"title": "Authentication",
+"kind": "Automated",
+"level": "L2",
+"audit": "Verify that VRRP is running and authentication is bsing used.\n\n\n\n\n                                                                                                Page 140\n\nInternal Only - General\n\n            RP/0/RP0/CPU0:IOSXR#sh run router vrrp\n            Mon Jul 24 14:57:34.430 UTC\n            router vrrp\n             interface MgmtEth0/RP0/CPU0/0\n              address-family ipv4\n               vrrp 1\n                text-authentication cisco",
+"remediation": "Configure VRRP with the appropriate password.\n            IOSXR(config)#router vrrp\n            IOSXR(config-vrrp)#interface {interface}\n            IOSXR(config-vrrp-if)#address-family ipv4\n            IOSXR(config-vrrp-address-family)#vrrp {virtual_router_id}\n            IOSXR(config-vrrp-virtual-router)#text-authentication {password}"
+},
+{
+"section": "2.4.1",
+"title": "Authentication",
+"kind": "Automated",
+"level": "L2",
+"audit": "Verify that HSRP is running and authentication is bsing used.\n            IOSXR#sh run router hsrp\n            Wed Jul 19 22:29:07.903 UTC\n            router hsrp\n             interface MgmtEth0/RP0/CPU0/0\n              address-family ipv4\n               hsrp 1\n                authentication cisco",
+"remediation": "Configure HSRP with the appropriate password.\n            IOSXR(config)#router hsrp\n            IOSXR(config-hsrp)#interface {interface}\n            IOSXR(config-hsrp-if)#address-family ipv4 hsrp {hsrp_group_number}\n            authentication {hsrp_password}"
+},
+{
+"section": "3.1",
+"title": "URPF",
+"kind": "Manual",
+"level": "L2",
+"audit": "Verify the appropriate key chain and mode are set on the appropriate interface(s)\n            IOSXR#sh run interface mgmtEth 0/RP0/CPU0/0\n            Wed Jul 19 22:37:55.238 UTC\n            interface MgmtEth0/RP0/CPU0/0\n             cdp\n             ipv4 address dhcp\n             ipv4 verify unicast source reachable-via rx",
+"remediation": "Configure the Interface with the RIPv2 key chain.\n            IOSXR(config)#int {interface}\n            IOSXR(config-if)#ipv4 verify unicast source reachable-via rx"
+}
+]

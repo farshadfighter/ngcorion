@@ -1,0 +1,266 @@
+[
+{
+"section": "1.1",
+"title": "Ensure SSH warning banner is configured",
+"kind": "Manual",
+"level": "L1",
+"audit": "In the CLI: Run the following command and verify that output should contain 'Banner'\nparameter:\n\n grep \"^Banner\" /etc/ssh/sshd_config",
+"remediation": "In the CLI: Edit the /etc/ssh/sshd_config file to set the parameter as follows:\n\n Banner /etc/issue.net"
+},
+{
+"section": "1.2",
+"title": "Ensure AutoConfigBackup is enable",
+"kind": "Manual",
+"level": "L1",
+"audit": "In the GUI.\n\n - Navigate to Services > Auto Config Backup.",
+"remediation": "In the GUI.\n\n - Navigate to Services > Auto Config Backup.\n - Click the Setting at the top.\n - Check on the Enable ACB.\n - Click Save"
+},
+{
+"section": "1.3",
+"title": "Ensure 'Message Of The Day (MOTD)' is set",
+"kind": "Manual",
+"level": "L1",
+"audit": "In pfSense Shell type:\n\n cat /etc/motd",
+"remediation": "In pfSense Shell:\n\n Type 'Message Of The Day (MOTD)' message here\n vi /etc/motd\n\n\n\n\n                                                                                    Page 18"
+},
+{
+"section": "1.4",
+"title": "Ensure Hostname is set",
+"kind": "Manual",
+"level": "L1",
+"audit": "In the CLI:\n\n hostname\n\n\nIn the GUI:\n\n - Navigate to System > General Setup\n - Check the Hostname Field",
+"remediation": "In the GUI:\n\n - Navigate to System > General Setup\n - Update the field 'Hostname' with the new hostname, and click \"Save\""
+},
+{
+"section": "1.5",
+"title": "Ensure DNS server is configured",
+"kind": "Manual",
+"level": "L1",
+"audit": "In the GUI:\n\n - Navigate to System > General Setup\n - Check the 'DNS Servers' Field in 'DNS Server Settings' table",
+"remediation": "In the GUI:\n\n - Navigate to System > General Setup\n - Update the field DNS Servers' with the Your DNS Server, and click \"Save\""
+},
+{
+"section": "1.6",
+"title": "Ensure IPv6 is disabled if not used",
+"kind": "Manual",
+"level": "L1",
+"audit": "In the Cli:\n\n cat /etc/sysctl.conf\n\n\ncheck below entries:\n         net.ipv6.conf.all.disable_ipv6=1\n         net.ipv6.conf.default.disable_ipv6=1\n         net.ipv6.conf.lo.disable_ipv6 = 1\nIn the GUI:\n\n Navigate to System > Advanced > Networking\n\n\nCheck if 'Allow IPv6' is checked.",
+"remediation": "In the CLI:\n\n Add below in the `/etc/sysctl.conf` file and reboot.\n - net.ipv6.conf.all.disable_ipv6=1\n - net.ipv6.conf.default.disable_ipv6=1\n - net.ipv6.conf.lo.disable_ipv6 = 1\n\n\nIn the GUI:\n\n Navigate to System > Advanced > Networking\n Uncheck 'Allow IPv6'\n\n\n\n\n                                                                                      Page 24"
+},
+{
+"section": "1.7",
+"title": "Ensure 'DNS Rebind Check' is unchecked",
+"kind": "Manual",
+"level": "L1",
+"audit": "In the GUI\n\n - Navigate to System > Advance\n - Check the 'DNS Rebind Check' Field",
+"remediation": "In the GUI\n\n - Navigate to System > Advance\n - Uncheck on 'DNS Rebind Check' Field"
+},
+{
+"section": "1.8",
+"title": "Ensure Web Management is Set to use HTTPS",
+"kind": "Manual",
+"level": "L1",
+"audit": "In the GUI:\n\n - Navigate to System > Advance > Admin Access\n - Check the 'webConfigurator' Table for HTTPS Enable.",
+"remediation": "In the GUI:\n\n - Navigate to System > Advanced > Admin Access\n - Select 'HTTPS' in the 'webConfigurator'.\n - Click 'Save'"
+},
+{
+"section": "1.9",
+"title": "Ensure a synchronized High Availability peer is configured",
+"kind": "Manual",
+"level": "L1",
+"audit": "In the GUI:\n\n - Navigate to System > High Avail. Sync\n - Check \"Synchronize Config to IP\" is configured.",
+"remediation": "In the GUI:\n\n - Navigate to System > High Avail. Sync\n - Setup each field and Hit Save"
+},
+{
+"section": "2.1",
+"title": "Ensure Sessions Timeout is set to less than or equal to 10 Minutes",
+"kind": "Manual",
+"level": "L1",
+"audit": "In GUI:\n\n - Navigate to System > User Manager\n - Click the Setting at the top.\n - Check on the 'Session Timeout' field.",
+"remediation": "In GUI:\n\n - Navigate to System > User Manager\n - Click the Setting at the top.\n - set 10 in the 'Session Timeout' field.\n - Click Save"
+},
+{
+"section": "2.2",
+"title": "Ensure LDAP or RADIUS server configured",
+"kind": "Manual",
+"level": "L1",
+"audit": "In the GUI:\n\n - Navigate to System > User Manager.\n - Click the Authentication Servers at the top.\n - Check \"Authentication Servers\" Setting",
+"remediation": "In the GUI:\n\n - Navigate to System > User Manager.\n - Click the Authentication Servers at the top.\n - Configure \"Authentication Servers\" Setting"
+},
+{
+"section": "2.3",
+"title": "Ensure Console Menu is Password Protected",
+"kind": "Manual",
+"level": "L1",
+"audit": "In the GUI:\n\n - Navigate to System > Advanced > Admin Access.\n - Check \"Console Options\" Setting",
+"remediation": "In the GUI:\n\n - Navigate to System > Advanced > Admin Access.\n - Set \"Console Options\" Setting\n - Click \"Save\""
+},
+{
+"section": "2.4",
+"title": "Ensure all default accounts are either disabled or utilize strong passwords",
+"kind": "Manual",
+"level": "L1",
+"audit": "In GUI:\n\n - Navigate to System > User Manager > Users\n - View the default users",
+"remediation": "In GUI:\n\n - Navigate to System > User Manager > Users\n - Remove any default users that are not used."
+},
+{
+"section": "3.1",
+"title": "Ensure 'Local Account status' is set to 'Disabled'",
+"kind": "Manual",
+"level": "L1",
+"audit": "Need to manually check each account.",
+"remediation": "Disabled Local User Account."
+},
+{
+"section": "3.2",
+"title": "Ensure Login Protection Threshold is set to 30 or less",
+"kind": "Manual",
+"level": "L1",
+"audit": "In the GUI:\n\n - Navigate to System > Advanced\n - Check the 'Login Protection' > 'Threshold' Field",
+"remediation": "In the GUI:\n\n - Navigate to System > Advanced\n - Set 30 in the 'Login Protection' > 'Threshold' Field\n - Click 'Save'"
+},
+{
+"section": "3.3",
+"title": "Ensure Allow access again after time is set to 300 or more second",
+"kind": "Manual",
+"level": "L2",
+"audit": "In GUI:\n\n - Navigate to System > Advanced > Admin Access\n - Check the 'Login Protection' options.\n - Check 'Blocktime' value is greater than 300 seconds.",
+"remediation": "In GUI:\n\n - Navigate to System > Advanced > Admin Access\n - set the 'Login Protection' options.\n - set 'Blocktime' value to 300.\n - Click Save"
+},
+{
+"section": "3.4",
+"title": "Ensure default password of admin is changed",
+"kind": "Manual",
+"level": "L1",
+"audit": "Try to login to the GUI with: Username: admin Password: pfsense",
+"remediation": "In the GUI:\n\n - Navigate to System > User Manager\n - Click the Pencil Icon under 'Actions'\n - Change the password of the default 'admin' user account.\n - Click 'Save' at the bottom of the page."
+},
+{
+"section": "4.1.1",
+"title": "Ensure no Allow Rule with Any in Destination Field present in the Firewall Rules",
+"kind": "Manual",
+"level": "L1",
+"audit": "Verify there are no allowed rules present in the firewall which has Any used in the\nDestination field In CLI:\n\n pfctl -sr",
+"remediation": "Delete or Disable the rule from the firewall which has Any used in the Destination field."
+},
+{
+"section": "4.1.2",
+"title": "Ensure no Allow Rule with Any in Source field present in the Firewall Rules",
+"kind": "Manual",
+"level": "L1",
+"audit": "Verify there are no allowed rules present in the firewall which has Any used in the\nSource field. If there is any such rule present in the firewall, it should have a business\njustification and also it should be documented In CLI:\n\n pfctl -sr",
+"remediation": "Delete the rule from the firewall which has Any used in the Source field."
+},
+{
+"section": "4.1.3",
+"title": "Ensure no Allow Rule with Any in Services field present in the Firewall Rules",
+"kind": "Manual",
+"level": "L1",
+"audit": "Verify there are no allowed rules present in the firewall which has Any used in the\nService field. In CLI:\n\n pfctl -sr",
+"remediation": "Delete the rule from the firewall which has Any used in the Service field."
+},
+{
+"section": "4.1.4",
+"title": "Ensure there are no Unused Policies",
+"kind": "Manual",
+"level": "L1",
+"audit": "Review all Firewall policies for use and validate the purpose of the policy.",
+"remediation": "Disable and then delete any unused firewall policies."
+},
+{
+"section": "4.1.5",
+"title": "Ensure Logging is Enable for All Firewall Rules",
+"kind": "Manual",
+"level": "L1",
+"audit": "In the GUI:\n\n - Navigate to Status > System Logs > Settings\n - Verify Desired Logging Options are enabled",
+"remediation": "In the GUI:\n\n - Navigate to Status > System Logs > Settings\n - Check Desired Logging Options to enable."
+},
+{
+"section": "4.1.6",
+"title": "Ensure ICMP Request is securely configured",
+"kind": "Manual",
+"level": "L1",
+"audit": "In GUI:\n\n - Navigate to Firewall > Rules\n - Review the firewall rules to determine if any ICMP request rules are present.\n - Review the firewall rules to determine if any ICMP request rules are present.\n - Check the configured ICMP request types for each rule to ensure that only\n necessary types are allowed",
+"remediation": "In GUI:\n\n - Navigate to Firewall > Rules\n - Review the firewall rules to determine if any ICMP request rules are present.\n - Review the firewall rules to determine if any ICMP request rules are present.\n - Check the configured ICMP request types for each rule to ensure that only\n necessary types are allowed"
+},
+{
+"section": "5.1.1",
+"title": "Ensure SNMP traps receivers is set",
+"kind": "Manual",
+"level": "L1",
+"audit": "In GUI:\n\n - Navigate to Services > SNMP.\n - Check \"SNMP Traps Enable\" is enabled.\n - Check on the \"SNMP Trap Settings\" is configured.",
+"remediation": "In GUI:\n\n - Navigate to Services > SNMP.\n - Check \"SNMP Traps Enable\" is enable.\n - Configured the \"SNMP Trap Settings\" value.\n - Click Save"
+},
+{
+"section": "5.1.2",
+"title": "Ensure SNMP traps is enabled",
+"kind": "Manual",
+"level": "L1",
+"audit": "IN GUI:\n\n - Navigate to Services > SNMP.\n - Check \"SNMP Traps Enable\" is enabled.",
+"remediation": "IN GUI:\n\n - Navigate to Services > SNMP.\n - set checkbox \"SNMP Traps Enable\".\n - Click on Save"
+},
+{
+"section": "5.1.3",
+"title": "Ensure that the add-on package NET-SNMP is installed and configured securely",
+"kind": "Manual",
+"level": "L2",
+"audit": "Check if the NET-SNMP package is installed on pfSense.\n         Verify that SNMPv3 is enabled and configured with strong encryption and\n         authentication settings.\n         Verify that SNMP access is restricted to authorized hosts only.\n         Verify that default community strings have been removed or changed.",
+"remediation": ""
+},
+{
+"section": "5.2.1",
+"title": "Ensure time zone is properly configured",
+"kind": "Manual",
+"level": "L1",
+"audit": "In the GUI:\n\n - Navigate to Services > NTP\n - verify the 'Enable NTP Server' Field",
+"remediation": "In the GUI:\n\n - Navigate to Services > NTP\n - Checked the 'Enable NTP Server' Field\n - Click 'Save'"
+},
+{
+"section": "5.3.1",
+"title": "Ensure 'DNSSEC' is Enable on DNS Service",
+"kind": "Manual",
+"level": "L1",
+"audit": "In the GUI:\n\n - Navigate to Services > DNS Resolver > General DNS Resolver Options\n - Verify if \"DNSSEC\" is checked or not.",
+"remediation": "In the GUI:\n\n - Navigate to Services > DNS Resolver > General DNS Resolver Options\n - Check the box next to 'DNSSEC' and set Enable\n - Click 'Save'"
+},
+{
+"section": "5.4.1",
+"title": "Ensure RADIUS or LDAP are being used for VPN Authentication",
+"kind": "Manual",
+"level": "L1",
+"audit": "In the GUI:\n\n - Navigate to System > User Manager.\n - Click the Authentication Servers at the top.\n - Check 'Authentication Servers' Setting",
+"remediation": "In the GUI:\n\n - Navigate to System > User Manager.\n - Click the Authentication Servers at the top.\n - Configure 'Authentication Servers' Setting"
+},
+{
+"section": "5.4.2",
+"title": "Apply a Trusted Signed Certificate for VPN Portal",
+"kind": "Manual",
+"level": "L1",
+"audit": "In GUI:\n\n - Navigate to System > Cert. Manager > CAs\n - Check the 'Issuer' Column",
+"remediation": "In GUI:\n\n - Navigate to System > Cert. Manager > CAs\n - Click \"Add\"\n - In \"Method\" use the 'Import an existing Certificate Authority'\n - Fill Textbox and Hit save."
+},
+{
+"section": "5.4.3",
+"title": "Ensure that OpenVPN is configured to use TLS encryption for secure communications.",
+"kind": "Manual",
+"level": "L2",
+"audit": "",
+"remediation": "In GUI\n         Open the pfSense web interface and navigate to VPN > OpenVPN.\n         Click on the server configuration you want to configure.\n         Under the \"Cryptographic Settings\" section, set the \"TLS Configuration\" option to\n         \"Enable\".\n         Choose the appropriate TLS key length, key direction, and digest algorithm.\n         Click \"Save\" to save the changes."
+},
+{
+"section": "5.5.1",
+"title": "Ensure that OpenVPN use strong ciphers or hashing algorithms",
+"kind": "Manual",
+"level": "L1",
+"audit": "",
+"remediation": ""
+},
+{
+"section": "6.1",
+"title": "Ensure syslog is configured",
+"kind": "Manual",
+"level": "L1",
+"audit": "In GUI:\n\n - Navigate to Status > System Logs > Settings.\n - Check 'Enable Remote Logging' Options",
+"remediation": "In GUI:\n\n - Navigate to Status > System Logs > Settings.\n - Configure 'Enable Remote Logging' Options"
+}
+]
