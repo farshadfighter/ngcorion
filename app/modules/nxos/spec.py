@@ -15,9 +15,7 @@ from .hardening import TEMPLATES
 def _backup(conn) -> str:
     """The configuration slices a hardening run would change, as they are now."""
     parts = ["##### Running configuration before hardening #####"]
-    for name, command in C.COMMANDS.items():
-        if name in ("NXOS_VERSION", "NXOS_SESSIONS", "NXOS_INTERFACES", "NXOS_BOOT"):
-            continue
+    for command in C.CONFIG_COMMANDS.values():
         parts.append(f"# {command}\n" + C.redact(conn.run(command)))
     return "\n".join(parts) + "\n"
 

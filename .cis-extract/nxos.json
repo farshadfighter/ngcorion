@@ -1,0 +1,429 @@
+[
+ {
+  "section": "1.1.1.1",
+  "title": "Configure AAA Authentication - TACACS if applicable",
+  "kind": "Automated",
+  "audit": "\"Show running-config tacacs+\" will show the basic TACACS+ configuration. The tacacs+ feature should be enabled Two or more TACACS+ servers should be defined Two or more TACACS+ servers should be in the TACACS+ server group switch(config)#sho run tacacs !Command: show running-config tacacs+ !Running configuration last done at: Mon Apr 13 05:14:30 2020 !Time: Mon Apr 13 05:14:35 2020 version 9.3(3) Bios:version feature tacacs+ tacacs-server host 3.4.5.6 key 7 \"vkqjcet\" tacacs-server host 4.5.6.7 key 7 \"vkqjgtcjjnod\" aaa group server tacacs+ TACACSGROUP server 3.4.5.6 server 4.5.6.7 for more detail, use \"show run tacacs all\" switch(config)# show run tacacs all !Command: show running-config tacacs+ all !Running configuration last done at: Mon Apr 13 05:15:05 2020 !Time: Mon Apr 13 05:15:38 2020 version 9.3(3) Bios:version feature tacacs+ no ip tacacs source-interface tacacs-server test username test password 7 wawy idle-time 0 tacacs-server timeout 5 tacacs-server deadtime 0 tacacs-server host 3.4.5.6 key 7 \"vkqjcet\" port 49 tacacs-server host 4.5.6.7 key 7 \"vkqjgtcjjnod\" port 49 tacacs-server host 3.4.5.6 test username test password 7 wawy idle-time 0 tacacs-server host 4.5.6.7 test username test password 7 wawy idle-time 0 aaa group server tacacs+ TACACSGROUP server 3.4.5.6 server 4.5.6.7 use-vrf default no source-interface Finally, verify that the aaa authentication list includes TACACS for both the default and console access: Page 18 # show run aaa !Command: show running-config aaa !Running configuration last done at: Mon Apr 13 05:15:05 2020 !Time: Mon Apr 13 05:16:11 2020 version 9.3(3) Bios:version aaa authentication login default group TACACSGROUP local aaa authentication login console group TACACSGROUP local no aaa user default-role login on-success log",
+  "remediation": "First, enable TACACS+ in NX-OS switch(config)#feature tacacs+ Next, define two or more TACACS+ servers: switch(config)#tacacs-server host 3.4.5.6 key somekey switch(config)#tacacs-server host 4.5.6.7 key someotherkey define the aaa group for TACACS+: switch(config)#aaa group server tacacs+ TACACSGROUP server 3.4.5.6 server 4.5.6.7 Finally, create the aaa authentication list for both console and default access: switch(config)#aaa authentication login default group TACACSGROUP local switch(config)#aaa authentication login console group TACACSGROUP local It is common to include \"local\" as the last entry in the list, to allow access to administer the device even if the RADIUS server is offline. Note that while this ensures access in the case of the device or the RADIUS server being offline, it also means that if an attacker can DOS the RADIUS Servers, they can authenticate locally as well."
+ },
+ {
+  "section": "1.1.1.2",
+  "title": "Configure AAA Authentication - Local SSH keys",
+  "kind": "Automated",
+  "audit": "To list the status of one user account: switch# sho user-account rvadmin user:rvadmin this user account has no expiry date roles:network-operator network-admin ssh public key: ssh-rsa AAAAB3NzaC1yc2EAAAABIwAAAIEAy19oF6QaZl9G+3f1XswK 3OiW4H7YyUyuA50rv7gsEPjhOBYmsi6PAVKui1nIf/DQhum+lJNqJP/eLowb7ubO+lVKRXFY/G+lJNIQ W3g9igG30c6k6+XVn+NjnI1B7ihvpVh7dLddMOXwOnXHYshXmSiH3UD/vKyziEh5S4Tplx8= To list all users that have SSH key authentication: switch# sho run | i sshkey username rvadmin sshkey ssh-rsa AAAAB3NzaC1yc2EAAAABIwAAAIEAy19oF6QaZl9G+3f1XswK 3OiW4H7YyUyuA50rv7gsEPjhOBYmsi6PAVKui1nIf/DQhum+lJNqJP/eLowb7ubO+lVKRXFY/G+lJNIQ W3g9igG30c6k6+XVn+NjnI1B7ihvpVh7dLddMOXwOnXHYshXmSiH3UD/vKyziEh5S4Tplx8=",
+  "remediation": "Create the client's SSH public and private keys. The keys must be in OpenSSH format for the NX-OS switch to interpret them correctly. Use either RSA or DSA algorithms, and be sure to specify enough bits for entropy (2048 minimum, more is of course better) Upload the client's SSH public key, and store it on the bootflash of the switch. Be sure that the file has a meaningful name, often the users's initials and the key algorithm (RSA or DSA) is in the filename. This makes it easier to remove or replace that file as keys are expired out, workstations migrate or administrators leave the organization. To enable key-based authentication for one local user (for instance, Davey Jones), enter the command: switch(config)# username djadmin sshkey file bootflash:dj_rsa.pub Alternatively, the ssh key can be defined in the username configuration line: switch(config)# username djadmin sshkey ssh-rsa AAAAB3NzaC1yc2EAAAABIwAAAIEAy19oF6QaZl9G+3f1XswK3OiW4H7YyUyuA50rv7gsEPjhOBYmsi6PAV Kui1nIf/DQhum+lJNqJP/eLowb7ubO+lVKRXFY/G+lJNIQW3g9igG30c6k6+XVn+NjnI1B7ihvpVh7dLdd MOXwOnXHYshXmSiH3UD/vKyziEh5S4Tplx8= The file based method is usually preferred, as they keys can be changed without modifying the configuration of the switch. Also, the keys are not stored in any archived copy of the configuration. Note that the username and file name will vary depending on your organization's policies, procedures an"
+ },
+ {
+  "section": "1.1.1.3",
+  "title": "Configure AAA Authentication - RADIUS if applicable",
+  "kind": "Automated",
+  "audit": "\"show running-config radius\" will show all radius definitions. Two or more RADIUS servers must be defined, as well as the RADIUS server group: switch(config)# sho running-config radius !Command: show running-config radius !Running configuration last done at: Mon Apr 13 05:02:06 2020 !Time: Mon Apr 13 05:07:21 2020 version 9.3(3) Bios:version radius-server host 3.4.5.6 key 7 \"vkqjcet\" authentication accounting radius-server host 4.5.6.7 key 7 \"vkqjgtcjjnod\" authentication accounting aaa group server radius RADIUSGROUP server 3.4.5.6 server 4.5.6.7 \"Show running-config radius all\" will give more detail if required: Page 25 switch# show run radius all !Command: show running-config radius all !Running configuration last done at: Mon Apr 13 05:02:06 2020 !Time: Mon Apr 13 05:10:12 2020 version 9.3(3) Bios:version radius-server test username test password 7 wawy idle-time 0 radius-server timeout 5 radius-server retransmit 1 radius-server deadtime 0 radius-server host 3.4.5.6 key 7 \"vkqjcet\" auth-port 1812 acct-port 1813 authent ication accounting timeout 5 retransmit 1 radius-server host 4.5.6.7 key 7 \"vkqjgtcjjnod\" auth-port 1812 acct-port 1813 au thentication accounting timeout 5 retransmit 1 radius-server host 3.4.5.6 test username test password 7 wawy idle-time 0 radius-server host 4.5.6.7 test username test password 7 wawy idle-time 0 aaa group server radius radius server 3.4.5.6 server 4.5.6.7 deadtime 0 use-vrf default no source-interface aaa group server radius RADIUSGROUP server 3.4.5.6 server 4.5.6.7 deadtime 0 use-vrf default no source-interface no ip radius source-interface \"Show running-config aaa\" will display the authentication lists. RADIUS should appear first in the authentication list for both default and console access: switch# sho run aaa !Command: show ru",
+  "remediation": "First define two or more RADIUS Servers switch(config)#radius-server host 3.4.5.6 key somekey authentication accounting switch(config)#radius-server host 4.5.6.7 key someotherkey authentication accounting Then create an AAA group for RADIUS switch(config)# aaa group server radius RADIUSGROUP server 3.4.5.6 server 4.5.6.7 Finally, create the authentication lists in the correct order - to be effective the RADIUS group needs to appear first in the list. Both the default and console access should be secured in the same way: switch(config)# aaa authentication login default group RADIUSGROUP local switch(config)# aaa authentication login console group RADIUSGROUP local It is common to include \"local\" as the last entry in the list, to allow access to administer the device even if the RADIUS server is offline. Note that while this ensures access in the case of the device or the RADIUS server being offline, it also means that if an attacker can DOS the RADIUS Servers, they can authenticate locally as well."
+ },
+ {
+  "section": "1.2.1",
+  "title": "Restrict Access to VTY Sessions",
+  "kind": "Manual",
+  "audit": "Perform the following to determine if the ACL is set: Verify that you see an access-class defined: switch# sho run | section vty Next, display the access-list to verify that it is appropriate for your organization: switch# sho run <Access-Class name> Page 32",
+  "remediation": "Create an access-list that defines the various trusted subnets and/or stations: switch(config)# ip access-list ACL-MGT switch(config-acl)# remark access-class ACL switch(config-acl)# permit ip 192.168.12.0/24 any switch(config-acl)# deny ip any any log It is suggested that all ACLs are commented to help self-document the configuration. The last line in the ACL should read deny ip any any log to record all attempts to reach the management interface from unauthorized stations. Apply the Access-Class to the VTY interface: switch(config)# line vty switch(config-line)# access-class ACL-MGT in"
+ },
+ {
+  "section": "1.2.2",
+  "title": "Configure IP Blocking on Failed Logins",
+  "kind": "Manual",
+  "audit": "For version 7.x: switch# show login No Quiet-Mode access list has been configured, default ACL will be applied. Switch is enabled to watch for login Attacks. If more than 5 login failures occur in 120 seconds or less, logins will be disabled for 120 seconds. Switch presently in Normal-Mode. Current Watch Window remaining time 62 seconds. Present login failure count 0. or: switch # sho run | i block-for login block-for 120 attempts 5 within 120 For version NX-OS 9.x: switch # sho system login If more than 5 login failures occur in 120 seconds or less, logins will be disabled for 120 seconds. No Quiet-Mode access list has been configured,default ACL will be applied Switch is enabled to watch for login Attacks or: switch # sho run | i block-for system login block-for 120 attempts 5 within 120 Page 34",
+  "remediation": "This configuration consists of: A \"watch\" time window (in seconds) the number of failed attempts to trigger on the amount of time (in seconds) to block further login attempts from that IP address For NX-OS 7.x: login block-for <block time window> attempts <fail count> within <detect time window> for instance: login block-for 120 attempts 5 within 120 For NX-OS 9.x: system login block-for <block time window> attempts <fail count> within <detect time window> for instance: system login block-for 120 attempts 5 within 120 Any values at all will thwart most brute force or dictionary attacks."
+ },
+ {
+  "section": "1.2.3",
+  "title": "Limit SSH Login Attempts to 3 or less",
+  "kind": "Automated",
+  "audit": "switch# sho running-config security all | i \"ssh login-attempts\" ssh login-attempts 3",
+  "remediation": "switch(config)# ssh login attempts 3"
+ },
+ {
+  "section": "1.2.4",
+  "title": "Ensure Exec Timeout for Console Sessions is set for less than 10",
+  "kind": "Automated",
+  "audit": "switch# sho run | b console line console exec-timeout 10",
+  "remediation": "switch(config)# line console switch(config)# exec-timeout 10"
+ },
+ {
+  "section": "1.2.5",
+  "title": "Ensure Exec Timeout for Remote Administrative Sessions (VTY) is set to less than 10",
+  "kind": "Automated",
+  "audit": "switch# show run | b vty line vty exec-timeout 10",
+  "remediation": "switch(config)# line vty switch(config)# exec-timeout 10"
+ },
+ {
+  "section": "1.2.6",
+  "title": "Set the Maximum Number of VTY Sessions",
+  "kind": "Automated",
+  "audit": "switch# sho run | b vty line vty exec-timeout 10 session-limit 16",
+  "remediation": "switch(config)# line vty switch(config)# session-limit 16"
+ },
+ {
+  "section": "1.2.7",
+  "title": "Disable the Telnet Feature",
+  "kind": "Automated",
+  "audit": "switch# sho feature | i telnet telnetServer          1           disabled switch# sho run | i telnet no feature telnet",
+  "remediation": "switch(config)# no feature telnet"
+ },
+ {
+  "section": "1.3.1",
+  "title": "Pre-authentication Banner",
+  "kind": "Automated",
+  "audit": "A simple filter will display the motd banner, show the running or saved configuration, with a \"b\" filter to \"begin\" the listing at the found string. switch# show run | b \"banner motd\" banner motd ^ the MOTD Banner will be listed here. ^ If the command does not return a result, the banner is not enabled. Page 46",
+  "remediation": "Configure an MOTD banner as shown below. The delimiter character shown is a \"^\", but any character can serve as a delimiter. switch(config)# banner motd ^ > Enter MOTD Banner here. > End this message with the same delimiter as above > ^ switch(config)#"
+ },
+ {
+  "section": "1.3.2",
+  "title": "Post-authentication Banner",
+  "kind": "Automated",
+  "audit": "A simple filter will display the exec banner, show the running or saved configuration, with a \"b\" filter to \"begin\" the listing at the found string. switch(config)# sho run | begin \"banner exec\" banner exec ^ Enter your standard Banner text here. End with the same delimeter as used above ^ If the command does not return a result then the exec banner is not configured Page 48",
+  "remediation": "Configure an exec banner as shown below. The delimiter character shown is a \"^\", but any character can serve as a delimiter. switch(config)# banner exec ^ > Enter your standard EXEC Banner text here.       End with the same delimiter as used above > ^ switch(config)#"
+ },
+ {
+  "section": "1.4.1",
+  "title": "Enable Password Complexity Requirements for Local Credentials",
+  "kind": "Automated",
+  "audit": "A simple \"show\" command audits the state of this setting: switch# show password strength-check Password strength check is enabled",
+  "remediation": "A single command enables this: switch(config)# password strength-check Page 51"
+ },
+ {
+  "section": "1.4.2",
+  "title": "Configure Password Encryption",
+  "kind": "Manual",
+  "audit": "switch(config)# show encryption service stat",
+  "remediation": "Configure a master key to be used with the AES password encryption feature. The key can contain between 16 and 32 alphanumeric characters switch# key config-key ascii New Master Key: Retype Master Key: switch(config)# feature password encryption aes Page 53"
+ },
+ {
+  "section": "1.4.3",
+  "title": "Set password lifetime, warning time and grace time for local credentials",
+  "kind": "Automated",
+  "audit": "To show the passphrase timers set per-user: switch# sho username <local userid> passphrase timevalues Last passphrase change(Y-M-D): 2020-04-30 Passphrase lifetime:            99999 days after last passphrase change Passphrase warning time starts: 14 days before passphrase lifetime Passphrase Gracetime ends:       3 days after passphrase lifetime To show the global defaults for passphrase timers: switch# show userpassphrase timevalues passphrase default warningtime (in days): 10 passphrase default gracetime (in days): 10 passphrase default lifetime (in days): 180 To show both the global defaults as well as the settings for all local users: switch# sho run | i passphrase username asdf passphrase lifetime 99999 warntime 14 gracetime 3 username test passphrase lifetime 180 warntime 10 gracetime 10 userpassphrase default-warntime 10 userpassphrase default-gracetime 10 userpassphrase default-lifetime 180 Page 56",
+  "remediation": "To set passphrase timers globally: switch(config)# userpassphrase default-warntime <days> switch(config)# userpassphrase default-gracetime <days> switch(config)# userpassphrase default-lifetime <days> example: switch(config)# userpassphrase default-warntime 10 switch(config)# userpassphrase default-gracetime 10 switch(config)# userpassphrase default-lifetime 365 To set passphrase time values per-user: switch(config)# username <userid> passphrase lifetime <days> warntime <time in days> gradetime <time in days> example switch(config)# username test passphrase lifetime 365 warntime 10 gracetime 10"
+ },
+ {
+  "section": "1.4.4",
+  "title": "Set password length for local credentials",
+  "kind": "Automated",
+  "audit": "The \"show userpassphrase length\" command will display the minimum and maximum password length values. switch# sho userpassphrase length Minimum passphrase length : 20 Maximum passphrase length : 127 Alternatively, the single resulting configuration command can be displayed: switch# sho run | i min-length userpassphrase min-length 20 max-length 127",
+  "remediation": "Passphrase length values can only be set globally, not per-local user switch(config)# userpassphrase min-length <minimum passphrase length> switch(config)# userpassphrase max-length <maximum passphrase length> or in a single command: userpassphrase min-length <minimum passphrase length> max-length <maximum passphrase length> example: switch(config)# userpassphrase min-length 20 switch(config)# userpassphrase max-length 127 Or in a single command: switch(config)# userpassphrase min-length 20 max-length 127"
+ },
+ {
+  "section": "1.5.1",
+  "title": "Ensure Syslog Logging is configured",
+  "kind": "Automated",
+  "audit": "To show the current logging server: switch# sho logging server Logging server:                 enabled {1.2.3.4} server severity:        notifications server facility:        local7 server VRF:             default server port:            514 To show the logging source interface: CISNXOS9# sho logging source-interface Logging source-interface :      enabled (Interface: mgmt0) To show the logging level: Page 64 CISNXOS9# sho logging level Facility         Default Severity   Current Session Severity --------         ----------------   ------------------------ aaa                      3                  3 acllog                   2                  2 aclmgr                   3                  3 aclqos                   5                  5 adbm                     2                  2 arp                      3                  3 auth                     0                  0 authpriv                 3                  3 bootvar                  5                  5 callhome                 2                  2 capability               2                  2 cdp                      2                  2 cert_enroll              2                  2 cfs                      3                  3 clis                     3                  3 clk_mgr                  2                  2 confcheck                2                  2 copp                     2                  2 cron                     3                  3 daemon                   3                  3 device_test              3                  3 dhclient                 2                  2 dhcp_snoop               2                  2 diag_port_lb             2                  2 diagclient               2                  2 diagmgr                  2                  2 ecp                      5               ",
+  "remediation": "Configure a logging level and a syslog host: switch(config)#logging server <server ip address or name> switch(config)#logging level <service name> <logging level> or switch(config)#logging level all <logging level> switch(config)#logging source-interface <interface name> switch(config)#logging server <server ip address or name> optionally: switch(config)#logging server <server ip address or name> vrf [management vrf name] switch(config)#logging source-interface <mgmt 0 or other dedicated management interface> Page 67"
+ },
+ {
+  "section": "1.5.2",
+  "title": "Log all Successful and Failed Administrative Logins",
+  "kind": "Automated",
+  "audit": "switch# sho logging level authpriv Facility        Default Severity           Current Session Severity --------        ----------------           ------------------------ authpriv                3                          5 0(emergencies)            1(alerts)        2(critical) 3(errors)                 4(warnings)      5(notifications) 6(information)            7(debugging)",
+  "remediation": "switch(config)# login level authpriv 5"
+ },
+ {
+  "section": "1.5.3",
+  "title": "Configure Netflow on Strategic Ports",
+  "kind": "Manual",
+  "audit": "To display the complete netflow configuration, use \"show running-configuration netflow\". Ensure that valid values in the flow exporter, flow record, sampler and flow monitor sections. Ensure that the flow monitor is applied to the correct interface (Layer 2 or Layer 3). A Layer 3 example is shown: switch# show run netflow !Command: show running-config netflow !Time: Mon Jan 4 13:48:45 2021 version 7.3(1)N1(1) feature netflow flow exporter FLOW-EXPORT destination 10.10.10.10 transport udp 9996 source mgmt0 version 9 option exporter-stats timeout 120 option interface-table timeout 120 flow record FLOW-RECORD match ipv4 source address match ipv4 destination address match transport source-port match transport destination-port collect routing source as collect routing destination as collect transport tcp flags collect counter bytes collect counter packets sampler FLOWSAMPLER01 mode 8 out-of 64 flow monitor FLOW-MONITOR record FLOW-RECORD exporter FLOW-EXPORT interface Vlan9 ip flow monitor FLOW-MONITOR input sampler FLOWSAMPLER01 To just show the existence of a the netflow sections in the configuration (the last line shows that it is applied to an interface, but not which interface): switch# sho run netflow | i flow feature netflow flow exporter FLOW-EXPORT flow record FLOW-RECORD flow monitor FLOW-MONITOR ip flow monitor FLOW-MONITOR input sampler FLOWSAMPLER01 Page 75",
+  "remediation": "If needed, either Layer 3 or Layer 2 netflow can be configured. Layer 3 IP and IPv6 flow monitors can be applied to VLANs, SVIs, Layer 3 routed interfaces or subinterfaces. Layer 2 flow monitors can be applied to a physical interface or trunks L3 netflow - typical application to a VLAN is shown First, enable the netflow feature: switch(config)#feature netflow The flow record defines what data to record and export. Typical settings are shown, the important thing is that a valid flow record setting exists: switch(config)# flow-record FLOW-RECORD switch(config-flow-record)# match ipv4 protocol switch(config-flow-record)# match ipv4 source address switch(config-flow-record)# match ipv4 destination address switch(config-flow-record)# match transport source-port switch(config-flow-record)# match transport destination-port switch(config-flow-record)# collect routing source as switch(config-flow-record)# collect routing destination as switch(config-flow-record)# collect transport tcp flags switch(config-flow-record)# collect counter bytes switch(config-flow-record)# collect counter packets The flow exporter defines the destination and options around sent data. Again, the specific values are not important. The VRF can be specified in the \"destination\" line if needed.: switch(config)# flow exporter FLOW-EXPORT switch(config-flow-exporter)# transport udp 9996 switch(config-flow-exporter)#"
+ },
+ {
+  "section": "1.5.4",
+  "title": "Configure Logging Timestamps",
+  "kind": "Manual",
+  "audit": "Using \"show logging timestamp\" is the reliable command to show this configuration setting, as it will show the default value of \"seconds\", which will not appear in the configuration: switch# sho logging timestamp Logging timestamp:                Seconds",
+  "remediation": "Use the \"logging timestampe\" command to configure this setting. Note that if set to \"seconds\" (the default), this command will not appear in the configuration. switch(config)# logging timestamp {microseconds | milliseconds | seconds}"
+ },
+ {
+  "section": "1.6.1",
+  "title": "Configure at least 2 external NTP Servers",
+  "kind": "Manual",
+  "audit": "The \"show running-config ntp\" command will list all configured NTP servers. Note that the IP addresses are for demonstrations purposes only, production configurations will likely vary. switch(config)# sho run ntp !Command: show running-config ntp !Running configuration last done at: Sat Apr 25 10:40:55 2020 !Time: Sat Apr 25 10:41:01 2020 version 9.3(3) Bios:version ntp server 13.86.101.172 use-vrf management ntp server 132.163.97.6 use-vrf management ntp server 132.246.11.231 use-vrf management ntp source-interface loopback1 NTP default commands which are not explicitly configured can be displayed by using the \"show running-config ntp all\" command. switch(config)# sho running-config ntp all !Command: show running-config ntp all !Running configuration last done at: Sat Apr 25 11:31:43 2020 !Time: Sat Apr 25 11:33:44 2020 version 9.3(3) Bios:version ntp server 13.86.101.172 use-vrf management ntp server 132.163.97.6 use-vrf management ntp server 132.246.11.231 use-vrf management ntp source-interface loopback1 feature ntp no ntp allow private no ntp allow control no ntp passive clock format 24-hours",
+  "remediation": "If the default VRF is used (note that the IP addresses are for demonstrations purposes only, production configurations will likely vary): switch(config)#ntp server 13.86.101.172 use-vrf default switch(config)#ntp server 132.163.97.6 use-vrf default switch(config)#ntp server 132.246.11.231 use-vrf default switch(config)#ntp source-interface loopback1 If a management VRF is used: switch(config)#ntp server 13.86.101.172 use-vrf management switch(config)#ntp server 132.163.97.6 use-vrf management switch(config)#ntp server 132.246.11.231 use-vrf management switch(config)#ntp source-interface loopback1"
+ },
+ {
+  "section": "1.6.2",
+  "title": "Configure a Time Zone",
+  "kind": "Automated",
+  "audit": "To show the current timezone, show the running configuration and filter for the word \"timezone\". switch(config)# sho run | i timezone clock timezone EST -5 0",
+  "remediation": "To set the timezone, define the timezone name, the offset in hours, then the offset in seconds. The example below shows EST (Offset of -5 hours, zero seconds). switch(config)# clock timezone EST -5 0"
+ },
+ {
+  "section": "1.6.3",
+  "title": "If a Local Time Zone is used, Configure Daylight Savings",
+  "kind": "Manual",
+  "audit": "switch(config)# sho run | i summer-time clock summer-time EDT 2 Sun Mar 02:00 1 Sun Nov 02:00 60",
+  "remediation": "In most cases, just the name of the DST timezone name is sufficient. NX-OS assumes 1 hour offset, using the United States dates for DST. switch(config)# clock summer-time <DST Timezone Name> for example: switch(config)# clock summer-time EDT If a full definition of the change is needed, it can certainly be set: switch(config)# clock summer-time <DST Timezone Name> <day1> <month1> <time1> <day2> <month2> <time2> <offset in minutes> where: day1, month1, time1 define the start of the DST period day2, month2, time2 define the end of the DST period"
+ },
+ {
+  "section": "1.6.4",
+  "title": "Configure NTP Authentication",
+  "kind": "Manual",
+  "audit": "switch#show running-config ntp !Running configuration last done at: Sat Apr 25 07:56:22 2020 !Time: Sat Apr 25 07:56:25 2020 version 9.3(3) Bios:version ntp server 132.246.11.231 use-vrf management key 42 ntp source-interface loopback1 ntp authenticate ntp authentication-key 42 md5 pu-slp-pwb 7 ntp trusted-key 42",
+  "remediation": "switch(config)# ntp authenticate switch(config)# ntp authentication-key 42 md5 my-ntp-key switch(config)# ntp trusted-key 42 switch(config)# ntp server 132.246.11.231 use-vrf management key 42"
+ },
+ {
+  "section": "1.7.1",
+  "title": "Disable Power on Auto Provisioning (POAP)",
+  "kind": "Automated",
+  "audit": "The \"show boot\" statement will show the status of POAP in both the running and saved configuration (successful audit criteria shown): switch# sho boot Current Boot Variables: sup-1 NXOS variable = bootflash:/nxos.9.3.3.bin Boot POAP Disabled Boot Variables on next reload: sup-1 NXOS variable = bootflash:/nxos.9.3.3.bin Boot POAP Disabled Alternatively, the command can be parsed from the running or startup config (failed audit criteria shown). Note that POAP is not enabled by default, and if disabled does not show in either the running or startup configuration: switch# sho run | i poap boot poap enable switch# sho start | i poap boot poap enable",
+  "remediation": "To disable POAP, use the command: switch(config)# no boot poap enable Page 92"
+ },
+ {
+  "section": "1.7.2",
+  "title": "Disable iPXE (Pre-boot eXecution Environment)",
+  "kind": "Automated",
+  "audit": "The \"show boot order\" command can be used to view if PXE is configured or not. In this example, the running config has PXE configured (audit fail): switch# sho boot order Current Boot Order: BootOrder = PXE boot first, follow by Bootflash if netboot failed Boot Order on next reload: BootOrder = PXE boot first, follow by Bootflash if netboot failed This example shows the default - no boot order set, so the system boots from the bootflash image only (audit success): CISNXOS9# show boot order Current Boot Order: BootOrder = Bootflash only Boot Order on next reload: Boot Order is not set. So, Bootflash is default This example shows the values for a bootflash boot explicitly set (also audit success): switch(config)# sho boot order Current Boot Order: BootOrder = Bootflash only Boot Order on next reload: BootOrder = Bootflash only An easier programmatic audit would be to query the running or saved configuration directly, using: switch# sho run | i \"boot order\" boot order bootflash An audit fail will include the keyword \"pxe\", and audit pass will not. So adding that: switch# sho run | i \"boot order\" | grep pxe A blank line indicates audit success, a returned line will include \"pxe\" so would indicate an audit failure. Page 95",
+  "remediation": "Setting the boot order explicity to \"bootflash\" will remediate a PXE configured device. switch(config)# boot order bootflash You can also \"no\" the current boot order line to revert to the default setting. For instance, to remove the configuration line \"boot order pxe bootflash\" command, use switch(config)# no boot order pxe bootflash"
+ },
+ {
+  "section": "1.7.3",
+  "title": "Set SSH Key Modulus Length",
+  "kind": "Manual",
+  "audit": "switch# sho ssh key | i bitcount bitcount:1024 bitcount: 0",
+  "remediation": "Again, this must be implemented using an out-of-band (ie - not ssh) method. switch(config)# no feature ssh switch(config)# ssh key rsa 2048 force switch(config)# feature ssh"
+ },
+ {
+  "section": "1.8.1",
+  "title": "Enable FIPS Mode",
+  "kind": "Manual",
+  "audit": "switch#show fips status FIPS mode is enabled",
+  "remediation": "switch(config)#fips mode enable Page 100"
+ },
+ {
+  "section": "1.9.1",
+  "title": "Configure SNMPv3",
+  "kind": "Automated",
+  "audit": "To audit the SNMPv3 configuration, use the \"show run snmp\" command. Ensure that: Ensure that SNMP version 3 is set switch# sho run snmp | i version version 9.3(3) Bios:version snmp-server host 1.2.3.4 traps version 3 priv <SNMPv3_UserName> Ensure that SNMPv3 encryption is enforced globally for all users: switch# sho run snmp | i global snmp-server globalEnforcePriv Ensure that SNMP Users have appropriate access levels: switch# sho run snmp | i user snmp-server user SNMPv3_UserName network-admin auth sha 0x12624c4dcb90cffeb43a1177324f547d priv 0x12624c4dcb90cffeb43a1177324f547d localizedkey SNMP version 2 is NOT set - \"show run snmp | i community\" should not return any statements (failed audit shown below) switch# sho run snmp | i community snmp-server community asdf group network-operator snmp-server community <SomeComplexString> group network-operator snmp-server community asdfasdfasf group network-operator",
+  "remediation": "Create SNMPv3 Users (and groups if needed). Ensure that SHA hashes are used rather than MD5. Also ensure that appropriate authorization levels are set (\"network-admin\" is shown below): switch(config)#snmp-server user SNMPv3_UserName network-admin auth sha 0x12624c4dcb90cffeb43a1177324f547d priv 0x12624c4dcb90cffeb43a1177324f547d localizedkey To set SNMP to version 3, add the \"version\" parameter to the snmp-server command (note that SNMPv3 users and groups need to be configured first): switch(config)# snmp-server host 1.2.3.4 traps version 3 priv <SNMPv3_UserName> To enforce encryption for all SNMPv3 Users. This can be done by individual user, but it's recommended to enforce it globally: switch(config)# snmp-server globalEnforcePriv"
+ },
+ {
+  "section": "1.9.2",
+  "title": "Configure SNMP Traps",
+  "kind": "Automated",
+  "audit": "switch# sho snmp traps Page 106",
+  "remediation": "Examples of traps All notifications switch(config)##switch(config)#snmp-server enable traps CISCO-AAA-SERVER-MIB switch(config)#switch(config)#snmp-server enable traps aaa ENITY-MIB, CISCO-ENTITY-FRU-CONTROL-MIB, CISCO-ENTITY-SENSOR-MIB switch(config)#switch(config)#snmp-server enable traps entity switch(config)#switch(config)#snmp-server enable traps entity fru CISCO-LICENSE-MGR-MIB switch(config)#switch(config)#snmp-server enable traps license IF-MIB switch(config)#switch(config)#snmp-server enable traps link switch(config)#CISCO-PSM-MIB switch(config)#switch(config)#snmp-server enable traps port-security switch(config)#snmpv2-MIB switch(config)#switch(config)#snmp-server enable traps switch(config)#snmp switch(config)#switch(config)#snmp-server enable traps switch(config)#snmp authentication CISCO-FCC-MIB switch(config)##switch(config)#snmp-server enable traps fcc CISCO-DM-MIB switch(config)#snmp-server enable traps fcdomain CISCO-NS-MIB switch(config)#snmp-server enable traps fcns CISCO-FCS-MIB switch(config)#snmp-server enable traps fcs discovery-complete switch(config)#snmp-server enable traps fcs request-reject CISCO-FDMI-MIB switch(config)#snmp-server enable traps fdmi CISCO-FSPF-MIB Page 107 switch(config)#snmp-server enable traps fspf CISCO-PSM-MIB switch(config)#snmp-server enable traps port-security CISCO-RSCN-MIB switch(config)#snmp-server enable traps rscn switch("
+ },
+ {
+  "section": "1.9.3",
+  "title": "Configure source interface for SNMP Traps",
+  "kind": "Manual",
+  "audit": "There are two typical commands to show the snmp source-interface configuration. The first shows only the explicit definitions for traps and informs: switch# sho snmp source-interface ------------------------------------------------------------------- Notification                      source-interface ------------------------------------------------------------------- trap                            mgmt0 inform                          mgmt0 ------------------------------------------------------------------- or, more completely, use the \"show running-config snmp\" command, and filter for the keyword \"source\": switch# sho run snmp | i source snmp-server source-interface traps mgmt0 snmp-server source-interface informs mgmt0 snmp-server host 1.2.3.4 source-interface loopback0 Page 109",
+  "remediation": "switch(config)# snmp-server host 1.2.3.4 source-interface mgmt 0 or switch(config)# snmp-server host 1.2.3.4 source-interface loopback 0 SNMP Server traps or informs: switch(config)# snmp-server source-interface traps loopback 0 switch(config)# snmp-server source-interface informs loopback 0 or switch(config)# snmp-server source-interface traps mgmt 0 switch(config)# snmp-server source-interface informs mgmt 0"
+ },
+ {
+  "section": "1.9.4",
+  "title": "Ensure Read Write privileges are not configured for SNMP",
+  "kind": "Manual",
+  "audit": "The command \"show run snmp | i community\" will list all community strings, and which SNMP Groups each is in. The \"show snmp groups\" shows all SNMP groups, and what access they have. Ensure that only groups with RO access are used in any SNMPv2 deployment. The group \"network-operator\" is the most commonly seen read-only group. switch# sho run snmp | i community snmp-server community <SomeComplexString> group network-operator This listing shows the SNMP groups on the switch by default: Page 112 CISNXOS9# sho snmp group Role: aaa-db-admin",
+  "remediation": "Only use RO groups for SNMPv2. The most common implementation is \"network- operator\", because if you use the legacy syntax: switch(config)# snmp-server community <some complex string> ro the switch will translate this to the new syntax, using \"network-operator\" group switch(config)# snmp-server community <some complex string> group network-operator"
+ },
+ {
+  "section": "1.10",
+  "title": "Use Dedicated \"mgmt\" Interface and VRF for Administrative Functions",
+  "kind": "Manual",
+  "audit": "Use the command \"show running-config | i source-interface\" Ensure that (if configured) the source-interface is configured for snmp traps, snmp informs, ntp and logging. switch# sho run | i source-interface snmp-server source-interface traps mgmt0 snmp-server source-interface informs mgmt0 snmp-server host 1.2.3.4 source-interface mgmt0 ntp source-interface mgmt0 logging source-interface mgmt0",
+  "remediation": "First configure the mgmt0 interface: switch(config)# interface mgmt0 switch(config-if)#   ip address 1.2.3.1/24 If needed, add the various routes needed for connectivity for the mgmt interface. Note that this can also be accomplished with a routing protocol implemented for the vrf \"management\" ip route 5.6.7.8 255.255.255.0 1.2.3.254 vrf management Then, configure the source-interface commands for each target protocol that is implemented: switch(config)# snmp-server source-interface traps mgmt0 switch(config)# snmp-server source-interface informs mgmt0 switch(config)# snmp-server host 1.2.3.4 source-interface loopback0 switch(config)# ntp source-interface mgmt0 switch(config)# logging source-interface mgmt0"
+ },
+ {
+  "section": "2.1.1",
+  "title": "Configure Control Plane Policing",
+  "kind": "Manual",
+  "audit": "To just show the COPP Policy applied: switch# sho copp status Last Config Operation: None Last Config Operation Timestamp: None Last Config Operation Status: None Error Timestamp: 14:11:09 UTC May 11 2020 Error Occurred: TCAM region is not configured. Please configure TCAM region and retry the command (0x410400c5) Policy-map attached to the control-plane: copp-system-p-policy-strict or switch# sho run | i copp copp profile strict To then show the policy itself (the default \"strict\" policy is shown): Page 123 switch# sho copp profile strict ip access-list copp-system-p-acl-auto-rp permit ip any 224.0.1.39/32 permit ip any 224.0.1.40/32 ip access-list copp-system-p-acl-bgp permit tcp any gt 1023 any eq bgp permit tcp any eq bgp any gt 1023 ipv6 access-list copp-system-p-acl-bgp6 permit tcp any gt 1023 any eq bgp permit tcp any eq bgp any gt 1023 ip access-list copp-system-p-acl-dhcp permit udp any eq bootpc any permit udp any neq bootps any eq bootps ip access-list copp-system-p-acl-dhcp-relay-response permit udp any eq bootps any permit udp any any eq bootpc ipv6 access-list copp-system-p-acl-dhcp6 permit udp any eq 546 any permit udp any any eq 547 ipv6 access-list copp-system-p-acl-dhcp6-relay-response permit udp any eq 547 any permit udp any any eq 546 ip access-list copp-system-p-acl-eigrp permit eigrp any any ipv6 access-list copp-system-p-acl-eigrp6 permit eigrp any any ip access-list copp-system-p-acl-ftp permit tcp any any eq ftp-data permit tcp any any eq ftp permit tcp any eq ftp-data any permit tcp any eq ftp any ip access-list copp-system-p-acl-hsrp permit udp any 224.0.0.0/24 eq 1985 ipv6 access-list copp-system-p-acl-hsrp6 permit udp any ff02::66/128 eq 2029 ip access-list copp-system-p-acl-http permit tcp any eq 80 any permit tcp any any eq 80 ip access-li",
+  "remediation": "Normally the \"strict\" Control Plane Policing Policy is recommended. If additional protections are required for a specific situation, then this policy can be copied - the copy can then be modified and applied. As noted in the command's response, applying a COPP Policy may disrupt other control traffic. switch(config)# copp profile strict This operation can cause disruption of control traffic. Proceed (y/n)?       [no] y switch(config)# Page 134"
+ },
+ {
+  "section": "3.1.1.1",
+  "title": "Configure EIGRP Authentication on all EIGRP Routing Devices",
+  "kind": "Manual",
+  "audit": "The \"show running-configuration eigrp\" command will show all of the EIGRP configuration, ensure that in the main EIGRP address-family section (whether that is ipv4 or ipv6) has both \"authentication mode md5\" set, and the appropriate key-chain assigned switch(config-if)# sho run eigrp !Command: show running-config eigrp !Running configuration last done at: Wed May 20 14:39:55 2020 !Time: Wed May 20 14:48:11 2020 version 9.3(3) Bios:version feature eigrp router eigrp 10 address-family ipv4 unicast passive-interface default authentication mode md5 authentication key-chain <EIGRP key-chain name> interface Vlan1 no ip passive-interface eigrp 10 Page 137",
+  "remediation": "Ensure that you have enabled the EIGRP feature. Ensure that all neighbors for an EIGRP process share the same authentication configuration, including the shared authentication key. Create the key-chain for this authentication configuration. See the Cisco NX-OS Security Configuration Guide. Ensure that you are in the correct VDC (or use the switchto vdc command) Configure authentication: switch(config)# router eigrp [instance-tag] switch(config-router)# address-family {ipv4 | ipv6} unicast switch(config-router)# authentication key-chain [key-chain] switch(config-router)# authentication mode md5 Next assign the interface: switch(config)# interface [interface-type slot/port] switch(config-if)# router eigrp [instance-tag] switch(config-if)# authentication key-chain eigrp [instance-tag key-chain] switch(config-if)# authentication mode eigrp [instance-tag] md5 Every EIGRP routeable interface should be set to either passive-interface, or be configured with authentication keys."
+ },
+ {
+  "section": "3.1.1.2",
+  "title": "Configure EIGRP Passive interfaces for interfaces that do not have peers",
+  "kind": "Manual",
+  "audit": "The \"show running-config eigrp\" command will list the entire EIGRP configuration. Passive interfaces are listed individually - in this example, interface VLAN 1 is passive switch# sho run eigrp !Command: show running-config eigrp !Running configuration last done at: Wed May 20 14:13:17 2020 !Time: Wed May 20 14:17:22 2020 version 9.3(3) Bios:version feature eigrp router eigrp 10 address-family ipv4 unicast authentication mode md5 authentication key-chain <key-chain-name> interface Vlan1 ip passive-interface eigrp 10 Page 140",
+  "remediation": "If some IP interfaces have peers and some do not, set the ones with no peers to \"passive\" switch(config-if)# int vlan 1 switch(config-if)# ip passive-interface eigrp <EIGRP process number>"
+ },
+ {
+  "section": "3.1.1.3",
+  "title": "Configure EIGRP log-adjacency-changes",
+  "kind": "Manual",
+  "audit": "By default EIGRP adjacency changes are logged, and this does not show in the configuration. Audit pass (no output): switch# sho run eigrp | i adjacency Audit failure (logging is disabled, as shown in the output): switch# sho run eigrp | i adjacency no log-adjacency-changes Log entries of adjacency changes being formed and dropped are shown below. Logging servers and SIEMs should be configured to alert on the keyword \"NBRCHANGE\": 2020 May 22 18:47:32 switch %EIGRP-5-NBRCHANGE_DUAL: eigrp-10 [3857] (default- base) IP-EIGRP(0) 10: Neighbor 10.10.10.11 (Vlan1) is up: new adjacency 2020 May 22 18:48:07 switch %EIGRP-5-NBRCHANGE_DUAL: eigrp-10 [3857] (default- base) IP-EIGRP(0) 10: Neighbor 10.10.10.11 (Vlan1) is down: holding time expired Page 142",
+  "remediation": "By default EIGRP adjacency changes are logged, and this does not show in the configuration. If however it is disabled, it can be re-enabled as shown below. switch(config)# router eigrp <eigrp process tag> switch(config-router)# log-adjacency-changes"
+ },
+ {
+  "section": "3.1.2.1",
+  "title": "Configure BGP to Log Neighbor Changes",
+  "kind": "Manual",
+  "audit": "The \"show running-config bgp\" command will list out the full BGP configuration. For each BGP neighbor stanza, ensure that the \"log-neighbor-changes\" command is present. switch# sho run bgp !Command: show running-config bgp !Running configuration last done at: Wed May 20 11:47:06 2020 !Time: Wed May 20 11:47:10 2020 version 9.3(3) Bios:version feature bgp router bgp 65520 router-id 10.10.10.10 neighbor 10.10.10.11 remote-as 65521 log-neighbor-changes Logging events triggered by BGP sessions being established or dropped are shown below. The keyword \"BGP-5-ADJCHANGE\", or just \"ADJCHANGE\" should be configured in any logging or SIEM platform to generate an alert. switch# sho logging | i ADJCHANGE 2020 May 20 11:54:18 CISNXOS9 %BGP-5-ADJCHANGE: bgp- [7984] (default) neighbor 10.10.10.11 Up 2020 May 20 13:08:15 CISNXOS9 %BGP-5-ADJCHANGE: bgp- [7984] (default) neighbor 10.10.10.11 Down - sent: holdtimer expired error Page 145",
+  "remediation": "In each \"neigbor\" stanza of the BGP configuration, add the command \"log-neighbor- changes\" switch(config)# router bgp <asn> switch(config-router)#   router-id <local ip, preferably a loopback> switch(config-router)#   neighbor <neighbor ip address> switch(config-router-neighbor)#     remote-as <neighbor asn> switch(config-router-neighbor)#     log-neighbor-changes In addition, the events below should be configured in any log or SIEM solution to generate an alert for investigation. A good keyword to alert on is \"ADJCHANGE\" 2020 May 20 11:54:18 CISNXOS9 %BGP-5-ADJCHANGE: bgp- [7984] (default) neighbor 10.10.10.11 Up 2020 May 20 13:08:15 CISNXOS9 %BGP-5-ADJCHANGE: bgp- [7984] (default) neighbor 10.10.10.11 Down - sent: holdtimer expired error"
+ },
+ {
+  "section": "3.1.2.2",
+  "title": "If Possible, Limit the BGP Routes Accepted from Peers",
+  "kind": "Manual",
+  "audit": "\"Show run bgp\" will show a summary of the BGP configuration. In this case, we are looking for the inbound route-map statement (the last line in this example): switch# sho run bgp !Command: show running-config bgp !Running configuration last done at: Tue May 19 17:08:35 2020 !Time: Tue May 19 17:14:14 2020 version 9.3(3) Bios:version feature bgp router bgp 65520 router-id 10.10.10.10 address-family ipv4 unicast network 10.10.10.0/24 neighbor 10.10.10.11 remote-as 65521 address-family ipv4 unicast route-map route-map RM_BGP_PEERNAME_IN in Showing the route-map displays the prefix list, which defines what subnets are permitted: switch# sho route-map RM_BGP_PEERNAME_IN route-map RM_BGP_PEERNAME_IN, permit, sequence 10 Match clauses: ip address prefix-lists: PL_PEERNAME_PERMIT_SUBNETS Set clauses: Finally, to display the prefixes: switch# show ip prefix-list PL_PEERNAME_PERMIT_SUBNETS ip prefix-list PL_PEERNAME_PERMIT_SUBNETS: 2 entries seq 5 permit 10.11.11.0/24 seq 10 permit 10.11.12.0/24 Page 148",
+  "remediation": "First, define the subnets that will be permitted from the peer PEERNAME (use descriptive, self documenting names in NX-OS constructions where possible). Note that any subnets not listed as permitted are by default denied (there is an implicit \"deny all\" at the bottom of the list) switch(config)# ip prefix-list PL_PEERNAME_PERMIT_SUBNETS description Permitted Subnets from Peer PEERNAME switch(config)# ip prefix-list PL_PEERNAME_PERMIT_SUBNETS permit 10.11.11.0/24 switch(config)# ip prefix-list PL_PEERNAME_PERMIT_SUBNETS permit 10.11.12.0/24 In this example above, only \"permits\" are defined. Deny lines are also allowed - refusing routes that are not accepted (for instance \"bogon\" or \"martian\" subnets), and may be more important in some situations, for example if this switch is accepting routes from the public internet. (note that this is not typical deployment scenario for an NX-OS switch) Next, create the route-map, will will apply that list: switch(config)# route-map RM_BGP_PEERNAME_IN permit 10 switch(config-route-map)#   match ip address prefix-list PL_PEERNAME_PERMIT_SUBNETS Finally, within the BGP configuration, apply that route-map to the BGP peer definition. Note that the \"in\" keyword denotes inbound (accepted) information.: switch(config)# router bgp 65520 switch(config-router)#    router-id 10.10.10.10 switch(config-router)#    address-family ipv4 unicast switch(config-"
+ },
+ {
+  "section": "3.1.2.3",
+  "title": "Configure BGP Authentication",
+  "kind": "Manual",
+  "audit": "The \"show running-confguration bgp\" command will list the entire BGP configuration. Ensure that the \"password\" command is present in each neighbor stanza. switch# sho run bgp !Command: show running-config bgp !Running configuration last done at: Wed May 20 13:52:03 2020 !Time: Wed May 20 13:54:17 2020 version 9.3(3) Bios:version feature bgp router bgp 65520 router-id 10.10.10.10 neighbor 10.10.10.11 remote-as 65521 log-neighbor-changes password 3 34a1d2277d4f4cc9e9fa97b9d4434019f46f16ae96bb54a3 address-family ipv4 unicast Page 151",
+  "remediation": "For each BGP neighbor, add the \"password\" command to the matching stanza, with a long and complex string. Note that the same password must be used on the matching peer. Different passwords should be used for each peer. switch(config)# router bgp 65520 switch(config-router)# neigh 10.10.10.11 switch(config-router-neighbor)# password ? 0     Specifies an UNENCRYPTED neighbor password will follow 3     Specifies an 3DES ENCRYPTED neighbor password will follow 7     Specifies a Cisco type 7 ENCRYPTED neighbor password will follow LINE The UNENCRYPTED (cleartext) neighbor password switch(config-router-neighbor)# password somelongcomplexstring"
+ },
+ {
+  "section": "3.1.3.1",
+  "title": "Set Interfaces with no Peers to Passive-Interface",
+  "kind": "Manual",
+  "audit": "The \"show running-configuration ospf\" command will list the complete OSPF configuration. For all interfaces that do not have facing peers, ensure that those interfaces have the \"ip ospf passive-interface\" set. Every routeable interface should be set to either passive-interface, or be configured with authentication keys. switch# sho running-config ospf !Command: show running-config ospf !Running configuration last done at: Wed May 20 14:24:49 2020 !Time: Wed May 20 14:26:46 2020 version 9.3(3) Bios:version feature ospf router ospf 10 router-id 10.10.10.10 interface Vlan1 ip ospf passive-interface ip router ospf 10 area 0.0.0.0 Page 154",
+  "remediation": "For each routeable interface, if there is no facing peer on that interface set that interface to passive with the \"ip ospf passive-interface\" configuration command. Every routeable interface should be set to either passive-interface, or be configured with authentication keys. switch(config)# int vlan 1 switch(config-if)# ip router ospf 10 area 0 switch(config-if)# ip ospf passive-interface"
+ },
+ {
+  "section": "3.1.3.2",
+  "title": "Authenticate OSPF peers with MD5 authentication keys",
+  "kind": "Manual",
+  "audit": "The \"show running-configuration ospf\" lists the entire OSPF configuration. For all interfaces that face peers, ensure that these two commands are in place: interface <interfacename> ip ospf authentication message-digest ip ospf authentication key-chain <OSPF Key-Chain name> Each OSPF routeable interface should either have authentication configured or be configured as an OSPF passive interface. switch(config-if)# sho run ospf !Command: show running-config ospf !Running configuration last done at: Wed May 20 14:39:55 2020 !Time: Wed May 20 14:43:02 2020 version 9.3(3) Bios:version feature ospf router ospf 10 router-id 10.10.10.10 interface Vlan1 ip ospf authentication message-digest ip ospf authentication key-chain OSPFKeyChain ip router ospf 10 area 0.0.0.0",
+  "remediation": "For each OSPF routeable interface, set the message-digest authentication method, and assign the appropriate keychain. Each OSPF routeable interface should either have authentication configured or be configured as an OSPF passive interface. switch(config)# interface Vlan1 switch(config-int)# ip ospf authentication message-digest switch(config-int)# ip ospf authentication key-chain <OSPF Key Chain>"
+ },
+ {
+  "section": "3.1.3.3",
+  "title": "Log OSPF Adjacency Changes",
+  "kind": "Manual",
+  "audit": "The \"show running-config OSPF\" command will list out the full OSPF configuration. Ensure that the \"log-adjacency-changes\" command is present. It is globally applied to all adjacencies. switch# sho run ospf | i log-adjacency log-adjacency-changes Log entries for adjacencies being established are shown below. Configuring any syslog servers or SIEM to alert on the keyword 'ADJCHANGE\" is recommended. 2020 May 22 10:34:28 CISNXOS9 %OSPF-5-ADJCHANGE:     ospf-10 [10184]   Nbr 10.10.10.11 on Vlan1 went EXSTART 2020 May 22 10:34:28 CISNXOS9 %OSPF-5-ADJCHANGE:     ospf-10 [10184]   Nbr 10.10.10.11 on Vlan1 went FULL Log entries for adjacencies being dropped are shown below: 2020 May 22 10:32:04 CISNXOS9 %OSPF-5-ADJCHANGE:     ospf-10 [10184]   Nbr 10.10.10.11 on Vlan1 went DOWN Page 159",
+  "remediation": "Enabling the logging of adjacencies is a single line in the OSPF process section. It is globally applied to all OSPF neighbors. switch(config)# router ospf <Process tag> switch(config-router)# log-adjacency-changes"
+ },
+ {
+  "section": "3.1.4.1",
+  "title": "If VLAN interfaces have IP addreses, configure anti spoofing / ingress filtering protections",
+  "kind": "Manual",
+  "audit": "The \"show run ip\" command will show all IP interfaces as well as their URPF settings. All non-loopback interfaces that have IP addresses should have URPF configured (ip verify unicast source). switch# sho run ip !Command: show running-config ip !Running configuration last done at: Sun May 17 13:32:08 2020 !Time: Sun May 17 13:36:49 2020 version 9.3(3) Bios:version vrf context management ip route 0.0.0.0/0 10.17.8.2 ip route 0.0.0.0/0 192.168.122.1 interface Vlan1 ip address 10.10.10.10/24 ip verify unicast source reachable-via rx",
+  "remediation": "Apply the command \"ip verify unicast source reachable-via rx\" to all VLAN interfaces that have IP addresses. This forces the check to verify that the packet is arriving on the correct interface. The command variant \"ip verify unicast source reachable-via any\" is not recommended, as it only filters for valid IP addresses. If the device has a default route, then this command variant has no affect. switch(config)# interface Vlan X switch(config-if)# ip verify unicast source reachable-via rx"
+ },
+ {
+  "section": "3.1.4.2",
+  "title": "Create and use a single Loopback Address for Routing Protocol Peering",
+  "kind": "Manual",
+  "audit": "switch# sho ip int brief | i Lo Lo0                  10.11.11.1         protocol-up/link-up/admin-up",
+  "remediation": "Creating the loopback interface is a simple process. Addressing the loopback, in particular computing the subnet mask will vary by the organization and application. Often smaller subnets can be used for loopbacks, depending on how many potential peers are possible. switch(config)# int loopback 0 switch(config-if)# ip address 10.11.11.1 255.255.255.252 In order to use the loopback interface (rather than the closest interface to the routing peer), it must be explicitly configured in the routing protocol. This is described in the recommendations for each respective routing protocol."
+ },
+ {
+  "section": "3.1.4.3",
+  "title": "Use Unicast Routing Protocols Only",
+  "kind": "Manual",
+  "audit": "In practice, this typically means \"do not use RIP or EIGRP, OSPF in their default configuration, use unicast only\" In order to audit for this, check for the \"multicast group\" keyword for each configured routing protocol. Note that there is in some cases a \"-\" character in this keyword, also that the word \"multicast\" does not have consistent upper/lower case from protocol to protocol. For these reasons it is recommended to filter by the phrase \"ulticast\" switch#show ip <routing protocol> | i ulticast for instance: switch# sho ip rip | i ulticast RIP port 520, multicast-group 224.0.0.9 switch# sho ip eigrp | i ulticast IP proto: 88 Multicast group: 224.0.0.10 (note again the inconsistency in upper/lower case in the \"multicast group\" keywords)",
+  "remediation": "Configure unicast routing only, for instance BGP. Page 167"
+ },
+ {
+  "section": "3.1.4.4",
+  "title": "Configure HSRP protections",
+  "kind": "Manual",
+  "audit": "The \"show running-config hsrp\" shows all HSRP configurations. Ensure that MD5 authentication is configured for each HSRP configuration. switch# sho run hsrp !Command: show running-config hsrp !Running configuration last done at: Wed May 20 17:24:20 2020 !Time: Wed May 20 17:25:33 2020 version 9.3(3) Bios:version feature hsrp interface Vlan1 hsrp version 2 hsrp 1 authentication md5 key-chain HSRP-KEYCHAIN name HSRPVLAN1 preempt priority 110 ip 10.10.10.1",
+  "remediation": "First, enable HSRP switch(config)# feature hsrp set the HSRP version to \"2\" to allow for MD5 encryption (per interface) switch(config)# int vlan 1 switch(config-if)# hsrp version 2 Finally, configure the remainder of that interfaces HSRP setup. The key command is of course the \"authentication md5\" clause switch(config-if)#   hsrp 1 switch(config-if-hsrp)#     authentication md5 key-chain <HSRP-KEYCHAIN> switch(config-if-hsrp)#     name HSRPVLAN1 switch(config-if-hsrp)#     preempt switch(config-if-hsrp)#     priority 110 switch(config-if-hsrp)#     ip 10.10.10.1"
+ },
+ {
+  "section": "3.2.1.1",
+  "title": "Configure RA Guard",
+  "kind": "Manual",
+  "audit": "Use the command \"sho ipv6 nd raguard policy\" to audit for this configuration. Ensure that a valid RA Guard Policy is applied to all routed VLANs, unless this causes some operational issue. switch# sho ipv6 nd raguard policy Policy RAGuardPol01 configuration: trusted-port device-role router hop-limit minimum 3 managed-config-flag on other-config-flag on router-preference maximum high Policy RAGuardPol01 is applied on the following targets: Target               Type Policy                Feature         Target range vlan 10              VLAN RAGuardPol01          RA guard        vlan all",
+  "remediation": "In the example below, the RA Guard policy is created, then applied to a VLAN. Example switch(config)# ipv6 nd raguard policy RAGuardPol01 switch(config-ra-guard)# device-role router switch(config-ra-guard)# hop-limit minimum 3 switch(config-ra-guard)# managed-config-flag on switch(config-ra-guard)# other-config-flag on switch(config-ra-guard)# router-preference maximum high switch(config-ra-guard)# trusted-port Configuring RA Guard on an interface Example switch(config)#vlan configuration 10 switch(config-if) ipv6 nd raguard attach-policy RAGuardPol01"
+ },
+ {
+  "section": "3.2.2",
+  "title": "Disable ICMP Redirects on all Layer 3 Interfaces",
+  "kind": "Automated",
+  "audit": "switch# show running-config [layer 3 int] For instance, this shows an audit success (redirects disabled) CISNXOS9# sho run int vlan 9 !Command: show running-config interface Vlan9 !Running configuration last done at: Sun Jun 21 13:53:16 2020 !Time: Sun Jun 21 13:53:21 2020 version 9.3(3) Bios:version interface Vlan9 no ip redirects ip address 10.99.99.99/24 This shows an audit failure (no display, so the default of \"redirects enabled\" is active) switch# sho run int vlan 9 !Command: show running-config interface Vlan9 !Running configuration last done at: Sun Jun 21 13:49:56 2020 !Time: Sun Jun 21 13:50:45 2020 version 9.3(3) Bios:version interface Vlan9 ip address 10.99.99.99/24",
+  "remediation": "It is recommended that you perform this task on all Layer 3 Interfaces which have both a primary and a backup routed path to any destination. In particular, the next hop will need to be in the same subnet as the potential victim hosts. The corollary to this is that if the network is architected such that all layer 3 egress paths are on dedicated or \"point to point\" segments (with no other hosts on those segments), then the ip redirect issue will never arise. switch(config-if) no ip redirects switch(config)#"
+ },
+ {
+  "section": "3.2.3",
+  "title": "Disable Proxy ARP on all Layer 3 Interfaces",
+  "kind": "Automated",
+  "audit": "Since Proxy ARP should be disabled on all routed interfaces, and if disabled it does not show in the configuration, any occurence of the keyword \"proxy-arp\" in the configuration is an audit failure for this check: switch# Show running-config     | inc proxy-arp More completely, an interface state can be viewed, filtering only for Proxy ARP settings (note that the case of the word \"proxy\" varies, so the \"P\" is removed from the filter): switch# sho ip int vlan 1 | i roxy IP proxy ARP : disabled IP Local Proxy ARP : disabled Or to quickly view the Proxy ARP status of all interfaces: switch# sho ip int | i roxy IP proxy ARP : disabled IP Local Proxy ARP : disabled IP proxy ARP : disabled IP Local Proxy ARP : disabled In these last two examples, the desired state is that all entries should be \"disabled\". The presence of the word \"enabled\" is an audit failure.",
+  "remediation": "Proxy ARP is disabled on all interfaces by default, and that configuration does not appear in the running or saved configuration. Proxy ARP only appears in the configuration if it is enabled (which is not desired in most cases). To disable this on an interface if it is enabled: switch(config-if)# no ip proxy-arp for instance: switch(config)# int vlan 9 switch(config-if)# no ip proxy-arp Page 179"
+ },
+ {
+  "section": "3.2.4",
+  "title": "Disable IP Directed Broadcasts on all Layer 3 Interfaces",
+  "kind": "Manual",
+  "audit": "switch# show running-config | beg [int or vlan]",
+  "remediation": "switch(config-if)# no ip directed-broadcast"
+ },
+ {
+  "section": "3.2.5",
+  "title": "Disable IP Source-Routing",
+  "kind": "Automated",
+  "audit": "switch# show running-configuration | i source-route no ip source-route",
+  "remediation": "switch(config)# no ip source-route"
+ },
+ {
+  "section": "3.3.1",
+  "title": "Configure DHCP Trust",
+  "kind": "Manual",
+  "audit": "switch(config)# show running-config dhcp",
+  "remediation": "First, enable DHCP Snooping switch(config)#ip dhcp snooping Next, enable DHCP Snooping on target VLANs switch(config)# ip dhcp snooping vlan 100,200,250-252 Configure Interface as Trusted switch(config)# interface port-channel 5 switch(config)# ip dhcp snooping trust On a distribution or access switch (for instance in a wiring closet or branch office), typically only the uplink ports are configured as trusted - the ports leading towards the DHCP server On a datacenter switch, especially with virtualization, usually multiple ports are candidates for where the DHCP servers may appear on, all possible ports that may have a DHCP server on them should be trusted."
+ },
+ {
+  "section": "3.3.2",
+  "title": "Configure Storm Control",
+  "kind": "Manual",
+  "audit": "The storm control levels and measurement methods will vary depending on normal traffic in your environment. Normally the action should be \"shutdown\", unless the values are in the process of being determined (in which case this is normally set to \"trap\"). If measuring in percent, remember that these are usually 10Gbps or faster interfaces. The \"show running-config interface\" command will display the storm control parameters on one or several interfaces To show for one interface: switch# sho run interface e1/6 !Command: show running-config interface Ethernet1/6 !Running configuration last done at: Thu May 21 12:25:37 2020 !Time: Thu May 21 12:26:10 2020 version 9.3(3) Bios:version interface Ethernet1/6 storm-control broadcast level pps 1000 storm-control multicast level pps 1000 storm-control action shutdown To show for all Ethernet interfaces: switch# sho run interface e1/1 - 48 To show for all interfaces (which will then include port-channels): switch# sho run interface",
+  "remediation": "To set the broadcast limit in percent (multicast limit shown): switch(config)# interface ethernet 1/1 switch(config)# storm-control multicast level 10 or to set in packets per second (broadcast limit shown) switch(config)# storm-control broadcast level pps 8000 Configure to send SNMP trap if a broadcast limit is exceeded switch(config-if)# storm-control action trap or to place an interface into an ERR-DISABLE state if a broadcast limit is exceeded: switch(config-if)# storm-control action disable Page 188"
+ },
+ {
+  "section": "3.4.1",
+  "title": "Configure LLDP",
+  "kind": "Manual",
+  "audit": "To show the global LLDP configuration switch#   sho run lldp !Command: show running-config lldp !Running configuration last done at: Tue May 19 16:19:19 2020 !Time: Tue May 19 16:33:51 2020 version 9.3(3) Bios:version feature lldp To show the LLDP status for all interfaces: switch# sho lldp all Interface Information: Eth1/8 Enable (tx/rx/dcbx): Y/Y/Y Interface Information: Eth1/7 Enable (tx/rx/dcbx): Y/Y/Y Interface Information: Eth1/6 Enable (tx/rx/dcbx): Y/Y/Y To show connected LLDP capable devices (neighbors): switch# sho lldp neighbors Capability codes: (R) Router, (B) Bridge, (T) Telephone, (C) DOCSIS Cable Device (W) WLAN Access Point, (P) Repeater, (S) Station, (O) Other Device ID            Local Intf      Hold-time Capability Port ID 0050.56c0.0001       mgmt0           3601                   0050.56c0.0001 0050.56c0.0003       Eth1/1          3601                   0050.56c0.0003 In many environments, LLDP is required. For instance, LLDP send and receive is often required in workstation switches to facilitate the registration of VOIP telephones.",
+  "remediation": "To enable the LLDP feature, then enable LLDP: switch(config)# feature lldp To disable LLDP globally: switch(config)# no feature lldp To disable LLDP on a specific interface - note that transmit and receive capabilities are controlled independently. While in many cases LLDP is not required at all, often only LLDP receive is needed for correct operation.: switch(config)# int Ethernet x/y switch(config-if)# no lldp transmit switch(config-if)# no lldp receive Page 192"
+ },
+ {
+  "section": "3.4.2",
+  "title": "Configure CDP",
+  "kind": "Manual",
+  "audit": "To show all CDP definitions, for all interfaces: switch# sho cdp all To show CDP status for any single interface: switch# sho cdp interface Ethernet x/y Ethernetx/y is up CDP disabled globally CDP enabled on interface Refresh time is 60 seconds Hold time is 180 seconds Page 194",
+  "remediation": "Enabling CDP Globally switch(config)# cdp enable Enabling on one interface switch(config)# int Ethernet x/y switch(config-if)# cdp enable To disable CDP globally: switch(config-if)# no cdp enable To disable CDP on one interface only: switch(config)# int Ethernet x/y switch(config-if)# no cdp enable"
+ },
+ {
+  "section": "3.5.1",
+  "title": "Basic Fiber Channel Configuration",
+  "kind": "Manual",
+  "audit": "switch# sho interface fcoe Ethernet1/1 is FCoE down Ethernet1/2 is FCoE UP Ethernet1/3 is FCoE down Ethernet1/4 is FCoE down Displays basic FCoE status switch# sho fcoe Global FCF details FCF-MAC is 8c:60:4f:a6:29:60 FC-MAP is 0e:fc:00 FCF Priority is 128 FKA Advertisement period for FCF is 8 seconds Displays full FCoE database: switch# show fcoe database Displays the FCoE settings for an interface or all interfaces. switch# show interface [interface number] fcoe Displays LLDP configuration. switch# show lldp neighbors Page 197",
+  "remediation": "Enable the FCoE feature globally on the switch: switch(config)# feature fcoe FC license checked out successfully fc_plugin extracted successfully FC plugin loaded successfully FCoE manager enabled successfully FC enabled on all modules successfully Warning: Ensure class-fcoe is included in qos policy-maps of all types Enable FCoE on a specific port (not required on all models): switch(config)# interface ethernet x/y switch(config-if)# fcoe mode on set the priority flow mode on a specific port: switch(config-if)# priority-flow-control mode auto FCoE also requires the DCBX (Data Center Bridging Exchange) protocol, which is used to negotiate capabilities between the FCOE endpoints. DCBX is an extension of LLDP, and LLDP is enabled globally and on all interfaces by default. If LLDP is disabled on any particular interface, it can be re-enabled as: switch(config-if)# int Ethernet x/y switch(config-if)# lldp transmit switch(config-if)# lldp receive"
+ },
+ {
+  "section": "3.5.2",
+  "title": "Configure FCoE Zoning",
+  "kind": "Manual",
+  "audit": "switch# sho vsan 101 vsan 101 information name:HOST_X_SAN_Y state:active interoperability mode:default loadbalancing:src-id/dst-id/oxid operational state:down switch# sho vsan membership vsan 1 interfaces: vsan 100 interfaces: vsan 101 interfaces: vfc1001            vfc1002 vsan 4079(evfp_isolated_vsan) interfaces: vsan 4094(isolated_vsan) interfaces: switch# sho int vfc 1001 vfc1001 is down (Administratively down) Bound MAC is 00:01:0b:00:00:02 Hardware is Ethernet Port WWN is 23:e8:8c:60:4f:a6:29:bf Admin port mode is F, trunk mode is on snmp link state traps are enabled Port vsan is 101 1 minute input rate 0 bits/sec, 0 bytes/sec, 0 frames/sec 1 minute output rate 0 bits/sec, 0 bytes/sec, 0 frames/sec 0 frames input, 0 bytes 0 discards, 0 errors 0 frames output, 0 bytes 0 discards, 0 errors last clearing of \"show interface\" counters never switch# sho fcoe database ------------------------------------------------------------------------------- INTERFACE       FCID            PORT NAME               MAC ADDRESS ------------------------------------------------------------------------------- Page 201",
+  "remediation": "Create a VSAN. Give it a meaningful name switch(config-if)# vsan database switch(config-vsan-db)# vsan 101 switch(config-vsan-db)# vsan 101 name HOST_X_SAN_Y Create Virtual Fiber Channel Interfaces. switch(config)# interface vfc 1001 switch(config-if)# bind mac-address 00:01:0b:00:00:02 switch(config-if)# int vfc 1002 switch(config-if)# bind mac-address 00:01:0b:00:00:08 switch(config)# int vfc 1003 switch(config-if)# bind interface e 1/4 Add VFC interfaces to the VSAN switch(config-if)# vsan database switch(config-vsan-db)# vsan 101 interface vfc 1001 switch(config-vsan-db)# vsan 101 interface vfc 1002 switch(config-vsan-db)# vsan 101 interface vfc 1003"
+ },
+ {
+  "section": "4.1",
+  "title": "Configure Local Configuration Backup Schedule",
+  "kind": "Manual",
+  "audit": "switch(config)# sho scheduler job",
+  "remediation": "switch(config)# scheduler job name [local backup] switch(config-job)#copy running-config startup-config Set up timetable for this backup. switch(config)# scheduler schedule name [backups] switch(config-schedule)# schedule name [backups] switch(config-schedule)# time weekly [day 00:00]"
+ },
+ {
+  "section": "4.2",
+  "title": "Configure a Remote Backup Schedule",
+  "kind": "Manual",
+  "audit": "switch# sho scheduler config Page 206",
+  "remediation": "Note that this first example job uses tftp for backups. The risk here is that the backup is sent in clear-text, so can be intercepted and/or modified in transit. switch(config)# Scheduler job name [backup-cfg] switch(config-job)copy running-config tftp://1.2.3.4/$(SWITCHNAME)- cfg.$(TIMESTAMP) vrf management This example job uses SCP. The risk here is that the credentials need to be embedded in the configuration, so can be recovered if the backup repository is compromised. As this is true for all local passwords, the risk may be deemed low in some organizations. switch(config)# scheduler aaa-authentication username <username> password <some complex password> switch(config)# Scheduler job name <backup-cfg> switch(config-job)copy running-config scp://1.2.3.4/$(SWITCHNAME)-cfg.$(TIMESTAMP) vrf management Whatever the protocol, set timetable for this backup switch(config)# scheduler schedule name [backups] switch(config-schedule)# schedule name [backups] switch(config-schedule)# job name <backup-cfg> switch(config-schedule)# time weekly [day 00:00] While this can certainly work, if the backup server IP should ever change, the effort to fix this across multiple switches can be both error-prone and time-intensive. It is normally recommended to backup configurations from the backup server to the NX-OS switch over SSH or SCP, rather than from the switch to the host. As this config (hos"
+ },
+ {
+  "section": "4.3",
+  "title": "Configure Alerts on all Configuration Changes",
+  "kind": "Manual",
+  "audit": "This should be an automated process running on the host that is the repository for daily backups. An assessment should be made on that host.",
+  "remediation": "This is not a process that typically runs on the switch, there is no on-switch remediation."
+ }
+]

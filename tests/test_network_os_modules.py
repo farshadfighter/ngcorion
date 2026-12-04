@@ -28,34 +28,87 @@ def _findings(dump, rules):
 def _nxos_good(**overrides):
     sections = dict(
         NXOS_VERSION="Cisco Nexus Operating System (NX-OS) Software\n  system:    version 10.2(4)",
+        NXOS_FEATURES="feature ssh\nfeature tacacs+\nfeature lldp",
+        NXOS_TACACS="feature tacacs+\ntacacs-server host 10.0.0.7 key ***\n"
+                    "tacacs-server host 10.0.0.8 key ***\naaa group server tacacs+ TACACSGROUP\n"
+                    "  server 10.0.0.7\n  server 10.0.0.8",
+        NXOS_RADIUS="(no output)",
+        NXOS_AAA="aaa authentication login default group TACACSGROUP local\n"
+                 "aaa authentication login console group TACACSGROUP local",
+        NXOS_USERS="username admin password *** sshkey *** role network-admin",
+        NXOS_SSHKEYS="username admin sshkey ssh-rsa AAAAB3NzaC1yc2E",
+        NXOS_LINES="line console\n  exec-timeout 10\nline vty\n  access-class mgmt in\n"
+                   "  exec-timeout 10\n  session-limit 16",
+        NXOS_LOGIN="Switch is enabled to watch for login Attacks.",
         NXOS_SSH="ssh login-attempts 3\nssh key rsa 2048",
         NXOS_TELNET="(no output)",
-        NXOS_FEATURES="feature ssh",
-        NXOS_AAA="aaa authentication login default group tacacs+ local",
-        NXOS_USERS="username admin password 5 $5$abc role network-admin",
-        NXOS_SNMP="snmp-server user monitor netmon auth sha *** priv aes-128 ***",
-        NXOS_LOGGING="logging server 10.0.0.5 6 use-vrf management\nlogging level local7 5\nlogging console 5",
+        NXOS_BANNER="banner motd # Authorized access only #\nbanner exec # Authorized access only #",
+        NXOS_PWSTRENGTH="Password strength check is enabled",
+        NXOS_ENCRYPT="Encryption service status: enabled",
+        NXOS_PASSLIFE="userpassphrase default-warntime 10\nuserpassphrase default-gracetime 10\n"
+                      "userpassphrase default-lifetime 365",
+        NXOS_PASSLEN="Minimum passphrase length : 20\nMaximum passphrase length : 127",
+        NXOS_LOGGING="logging server 10.0.0.5 6 use-vrf management\nlogging level authpriv 5",
+        NXOS_LOGGING_SERVER="Logging server:                 enabled {10.0.0.5}\n"
+                            "server severity:        notifications",
+        NXOS_AUTHPRIV="Facility        Default Severity           Current Session Severity\n"
+                      "--------        ----------------           ------------------------\n"
+                      "authpriv                3                          5",
+        NXOS_NETFLOW="(no output)",
+        NXOS_LOGGING_TS="Logging timestamp:                Milliseconds",
         NXOS_NTP="ntp server 10.0.0.5\nntp authentication-key 1 md5 ***\nntp trusted-key 1",
-        NXOS_HTTP="(no output)",
-        NXOS_LINES="line console\nexec-timeout 10\nline vty\nexec-timeout 10",
-        NXOS_BANNER="banner motd # Authorized access only #",
-        NXOS_CDP="no cdp enable",
-        NXOS_ACL="ip access-group mgmt in\naccess-class mgmt in\ninterface mgmt0",
-        NXOS_COPP="control-plane",
-        NXOS_BOOT="NXOS image file is: bootflash:///nxos.10.2.4.bin\nboot nxos bootflash:///nxos.10.2.4.bin",
-        NXOS_SESSIONS="admin pts/0 10.0.0.9",
-        NXOS_INTERFACES="Eth1/1 connected",
-        NXOS_TACACS="tacacs-server host 10.0.0.7 key 7 ***",
-        NXOS_PRIV="(no output)",
-        NXOS_PWDENC="service password-encryption",
-        NXOS_VLAN="vlan 1",
-        NXOS_PORT="switchport port-security\nspanning-tree bpduguard enable\nstorm-control broadcast level 1",
+        NXOS_CLOCK="clock timezone UTC 0 0",
+        NXOS_BOOT="Current Boot Variables:\n  sup-1 NXOS variable = bootflash:/nxos.10.2.4.bin\n"
+                  "  Boot POAP Disabled\nBoot Variables on next reload:\n"
+                  "  sup-1 NXOS variable = bootflash:/nxos.10.2.4.bin\n  Boot POAP Disabled",
+        NXOS_BOOT_ORDER="Current Boot Order:\n  BootOrder = Bootflash only",
+        NXOS_SSH_KEY="bitcount:2048",
+        NXOS_FIPS="FIPS mode is enabled",
+        NXOS_SNMP="snmp-server user monitor netmon auth sha *** priv aes-128 ***\n"
+                  "snmp-server globalEnforcePriv\n"
+                  "snmp-server host 10.0.0.8 traps version 3 priv monitor\n"
+                  "snmp-server enable traps link",
+        NXOS_SNMP_TRAPS="snmp-server enable traps link",
+        NXOS_SNMP_SRC="Notification source-interface: mgmt0",
+        NXOS_SNMP_GROUPS="network-operator",
+        NXOS_SRCINT="snmp-server source-interface traps mgmt0",
         NXOS_MGMT="vrf context management",
-        NXOS_TRAP="snmp-server host 10.0.0.8 traps version 3 auth monitor",
-        NXOS_CLOCK="clock protocol ntp",
+        NXOS_COPP="Policy-map attached to the control-plane: copp-system-policy",
+        NXOS_EIGRP="(no output)",
+        NXOS_BGP="(no output)",
+        NXOS_OSPF="(no output)",
+        NXOS_L3="interface Vlan9\n  no ip redirects\n  ip address 10.99.99.99/24\n"
+                "interface Vlan10\n  no ip redirects\n  ip address 10.99.100.1/24\n"
+                "no ip source-route",
+        NXOS_IP_INT="Vlan9 10.99.99.99 protocol-up/link-up/admin-up",
+        NXOS_ROUTING="(no output)",
+        NXOS_HSRP="(no output)",
+        NXOS_RAGUARD="(no output)",
+        NXOS_DHCP="(no output)",
+        NXOS_STORM="storm-control broadcast level 1",
+        NXOS_LLDP="feature lldp",
+        NXOS_CDP="no cdp enable",
+        NXOS_FCOE="(no output)",
+        NXOS_VSAN="(no output)",
+        NXOS_SCHEDULER="(no output)",
+        NXOS_SCHEDULER_JOB="(no output)",
+        NXOS_INTERFACES="Eth1/1 connected",
     )
     sections.update(overrides)
     return assemble(sections)
+
+
+def test_nxos_covers_every_control_of_the_benchmark():
+    """The CIS Cisco NX-OS Benchmark v1.2.1 has 61 controls; the release gate is
+    this module's own and is the only rule outside that numbering."""
+    from app.modules.nxos.hardening import TEMPLATES
+
+    rules = NX.build_rules()
+    assert len(rules) == 62
+    assert len({r.section for r in rules}) == 62
+    assert [r for r in rules if r.source == "Beyond CIS"] == [rules[0]]
+    assert len([r for r in rules if not r.manual]) == 24
+    assert all(r.id in TEMPLATES.templates for r in rules)
 
 
 def test_nxos_a_compliant_switch_passes_every_automatic_check():
@@ -65,14 +118,14 @@ def test_nxos_a_compliant_switch_passes_every_automatic_check():
 
 
 @pytest.mark.parametrize("section,value,rule", [
-    ("NXOS_TELNET", "telnet server enable", "NXOS-2.2"),
-    ("NXOS_FEATURES", "feature telnet", "NXOS-2.2"),
-    ("NXOS_HTTP", "ip http server", "NXOS-2.3"),
-    ("NXOS_AAA", "(no output)", "NXOS-3.1"),
-    ("NXOS_USERS", "username admin role network-admin", "NXOS-3.2"),
-    ("NXOS_NTP", "(no output)", "NXOS-4.1"),
-    ("NXOS_SNMP", "snmp-server community public RO", "NXOS-5.1"),
-    ("NXOS_LOGGING", "logging level local7 7", "NXOS-4.4"),
+    ("NXOS_TELNET", "telnet server enable", "NXOS-1.2.7"),
+    ("NXOS_FEATURES", "feature telnet", "NXOS-1.2.7"),
+    ("NXOS_AAA", "(no output)", "NXOS-1.1.1.1"),
+    ("NXOS_USERS", "username admin role network-admin", "NXOS-1.1.1.2"),
+    ("NXOS_SSH", "(no output)", "NXOS-1.2.3"),
+    ("NXOS_PASSLEN", "Minimum passphrase length : 8", "NXOS-1.4.4"),
+    ("NXOS_SNMP", "snmp-server community public RO", "NXOS-1.9.1"),
+    ("NXOS_AUTHPRIV", "authpriv 3 7", "NXOS-1.5.2"),
 ])
 def test_nxos_a_weak_setting_fails_its_check(section, value, rule):
     findings = _findings(_nxos_good(**{section: value}), NX)
@@ -81,16 +134,18 @@ def test_nxos_a_weak_setting_fails_its_check(section, value, rule):
 
 def test_nxos_an_unsupported_release_is_flagged():
     dump = _nxos_good(NXOS_VERSION="  system:    version 7.0(3)")
-    assert _findings(dump, NX)["NXOS-1.1"]["compliant"] is False
+    assert _findings(dump, NX)["NXOS-0.1"]["compliant"] is False
 
 
 @pytest.mark.parametrize("section,value,rule", [
-    ("NXOS_TACACS", "(no output)", "NXOS-3.5"),
-    ("NXOS_PWDENC", "(no output)", "NXOS-6.4"),
-    ("NXOS_CLOCK", "(no output)", "NXOS-4.7"),
-    ("NXOS_MGMT", "(no output)", "NXOS-9.3"),
-    ("NXOS_PORT", "(no output)", "NXOS-7.3"),
-    ("NXOS_TRAP", "(no output)", "NXOS-5.4"),
+    ("NXOS_TACACS", "tacacs-server host 10.0.0.7 key ***", "NXOS-1.1.1.1"),
+    ("NXOS_CLOCK", "(no output)", "NXOS-1.6.2"),
+    ("NXOS_BOOT", "Boot POAP Enabled", "NXOS-1.7.1"),
+    ("NXOS_BOOT_ORDER", "BootOrder = PXE boot first, follow by Bootflash", "NXOS-1.7.2"),
+    ("NXOS_L3", "interface Vlan9\n  ip proxy-arp\n  ip address 10.99.99.99/24", "NXOS-3.2.3"),
+    ("NXOS_L3", "interface Vlan9\n  no ip redirects\n  ip address 10.99.99.99/24", "NXOS-3.2.5"),
+    ("NXOS_L3", "interface Vlan9\n  ip address 10.99.99.99/24\nno ip source-route", "NXOS-3.2.2"),
+    ("NXOS_LINES", "line console\n  exec-timeout 10\nline vty\n  exec-timeout 10", "NXOS-1.2.6"),
 ])
 def test_nxos_an_expanded_weak_setting_fails_its_check(section, value, rule):
     findings = _findings(_nxos_good(**{section: value}), NX)
@@ -99,8 +154,25 @@ def test_nxos_an_expanded_weak_setting_fails_its_check(section, value, rule):
 
 def test_nxos_a_rejected_command_is_not_scored():
     """A rule whose only section failed is reported as not evaluated, not as a pass."""
-    findings = _findings(_nxos_good(NXOS_NTP="CMD_ERROR: % Invalid input"), NX)
-    assert findings["NXOS-4.1"]["error"] is True
+    findings = _findings(_nxos_good(NXOS_CLOCK="CMD_ERROR: % Invalid input"), NX)
+    assert findings["NXOS-1.6.2"]["error"] is True
+
+
+def test_nxos_a_device_without_radius_is_not_failed_for_it():
+    """1.1.1.3 says "if applicable": no RADIUS configuration is not a finding."""
+    assert _findings(_nxos_good(), NX)["NXOS-1.1.1.3"]["compliant"] is True
+
+
+def test_nxos_the_username_hash_never_reaches_the_dump():
+    from app.modules.nxos import collect as C
+
+    out = C.redact("username admin password 5 $5$abc$def role network-admin\n"
+                   "snmp-server community public RO\n"
+                   "snmp-server user mon netmon auth sha 0xdeadbeef priv aes-128 0xcafe\n"
+                   "tacacs-server host 10.0.0.7 key 7 \"secretkey\"")
+    assert "$5$abc" not in out and "0xdeadbeef" not in out and "secretkey" not in out
+    assert "username admin password *** role network-admin" in out
+    assert "snmp-server community ***" in out
 
 
 def test_nxos_the_version_gate_names_the_release():

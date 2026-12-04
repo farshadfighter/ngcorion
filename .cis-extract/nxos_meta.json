@@ -1,0 +1,368 @@
+[
+{
+"s": "1.1.1.1",
+"t": "Configure AAA Authentication - TACACS if applicable",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "1.1.1.2",
+"t": "Configure AAA Authentication - Local SSH keys",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "1.1.1.3",
+"t": "Configure AAA Authentication - RADIUS if applicable",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "1.2.1",
+"t": "Restrict Access to VTY Sessions",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "1.2.2",
+"t": "Configure IP Blocking on Failed Logins",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "1.2.3",
+"t": "Limit SSH Login Attempts to 3 or less",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "1.2.4",
+"t": "Ensure Exec Timeout for Console Sessions is set for less than 10",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "1.2.5",
+"t": "Ensure Exec Timeout for Remote Administrative Sessions (VTY) is set to less than 10",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "1.2.6",
+"t": "Set the Maximum Number of VTY Sessions",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "1.2.7",
+"t": "Disable the Telnet Feature",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "1.3.1",
+"t": "Pre-authentication Banner",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "1.3.2",
+"t": "Post-authentication Banner",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "1.4.1",
+"t": "Enable Password Complexity Requirements for Local Credentials",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "1.4.2",
+"t": "Configure Password Encryption",
+"k": "Manual",
+"l": "Level 2"
+},
+{
+"s": "1.4.3",
+"t": "Set password lifetime, warning time and grace time for local credentials",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "1.4.4",
+"t": "Set password length for local credentials",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "1.5.1",
+"t": "Ensure Syslog Logging is configured",
+"k": "Automated",
+"l": "Level 2"
+},
+{
+"s": "1.5.2",
+"t": "Log all Successful and Failed Administrative Logins",
+"k": "Automated",
+"l": "Level 2"
+},
+{
+"s": "1.5.3",
+"t": "Configure Netflow on Strategic Ports",
+"k": "Manual",
+"l": "Level 2"
+},
+{
+"s": "1.5.4",
+"t": "Configure Logging Timestamps",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "1.6.1",
+"t": "Configure at least 2 external NTP Servers",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "1.6.2",
+"t": "Configure a Time Zone",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "1.6.3",
+"t": "If a Local Time Zone is used, Configure Daylight Savings",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "1.6.4",
+"t": "Configure NTP Authentication",
+"k": "Manual",
+"l": "Level 2"
+},
+{
+"s": "1.7.1",
+"t": "Disable Power on Auto Provisioning (POAP)",
+"k": "Automated",
+"l": "Level 2"
+},
+{
+"s": "1.7.2",
+"t": "Disable iPXE (Pre-boot eXecution Environment)",
+"k": "Automated",
+"l": "Level 2"
+},
+{
+"s": "1.7.3",
+"t": "Set SSH Key Modulus Length",
+"k": "Manual",
+"l": "Level 2"
+},
+{
+"s": "1.8.1",
+"t": "Enable FIPS Mode",
+"k": "Manual",
+"l": "Level 2"
+},
+{
+"s": "1.9.1",
+"t": "Configure SNMPv3",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "1.9.2",
+"t": "Configure SNMP Traps",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "1.9.3",
+"t": "Configure source interface for SNMP Traps",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "1.9.4",
+"t": "Ensure Read Write privileges are not configured for SNMP",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "1.10",
+"t": "Use Dedicated \"mgmt\" Interface and VRF for Administrative Functions",
+"k": "Manual",
+"l": "Level 2"
+},
+{
+"s": "2.1.1",
+"t": "Configure Control Plane Policing",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "3.1.1.1",
+"t": "Configure EIGRP Authentication on all EIGRP Routing Devices",
+"k": "Manual",
+"l": "Level 2"
+},
+{
+"s": "3.1.1.2",
+"t": "Configure EIGRP Passive interfaces for interfaces that do not have peers",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "3.1.1.3",
+"t": "Configure EIGRP log-adjacency-changes",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "3.1.2.1",
+"t": "Configure BGP to Log Neighbor Changes",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "3.1.2.2",
+"t": "If Possible, Limit the BGP Routes Accepted from Peers",
+"k": "Manual",
+"l": "Level 2"
+},
+{
+"s": "3.1.2.3",
+"t": "Configure BGP Authentication",
+"k": "Manual",
+"l": "Level 2"
+},
+{
+"s": "3.1.3.1",
+"t": "Set Interfaces with no Peers to Passive-Interface",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "3.1.3.2",
+"t": "Authenticate OSPF peers with MD5 authentication keys",
+"k": "Manual",
+"l": "Level 2"
+},
+{
+"s": "3.1.3.3",
+"t": "Log OSPF Adjacency Changes",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "3.1.4.1",
+"t": "If VLAN interfaces have IP addreses, configure anti spoofing / ingress filtering protections",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "3.1.4.2",
+"t": "Create and use a single Loopback Address for Routing Protocol Peering",
+"k": "Manual",
+"l": "Level 2"
+},
+{
+"s": "3.1.4.3",
+"t": "Use Unicast Routing Protocols Only",
+"k": "Manual",
+"l": "Level 2"
+},
+{
+"s": "3.1.4.4",
+"t": "Configure HSRP protections",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "3.2.1.1",
+"t": "Configure RA Guard",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "3.2.2",
+"t": "Disable ICMP Redirects on all Layer 3 Interfaces",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "3.2.3",
+"t": "Disable Proxy ARP on all Layer 3 Interfaces",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "3.2.4",
+"t": "Disable IP Directed Broadcasts on all Layer 3 Interfaces",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "3.2.5",
+"t": "Disable IP Source-Routing",
+"k": "Automated",
+"l": "Level 1"
+},
+{
+"s": "3.3.1",
+"t": "Configure DHCP Trust",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "3.3.2",
+"t": "Configure Storm Control",
+"k": "Manual",
+"l": "Level 2"
+},
+{
+"s": "3.4.1",
+"t": "Configure LLDP",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "3.4.2",
+"t": "Configure CDP",
+"k": "Manual",
+"l": "Level 2"
+},
+{
+"s": "3.5.1",
+"t": "Basic Fiber Channel Configuration",
+"k": "Manual",
+"l": "Level 2"
+},
+{
+"s": "3.5.2",
+"t": "Configure FCoE Zoning",
+"k": "Manual",
+"l": "Level 2"
+},
+{
+"s": "4.1",
+"t": "Configure Local Configuration Backup Schedule",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "4.2",
+"t": "Configure a Remote Backup Schedule",
+"k": "Manual",
+"l": "Level 1"
+},
+{
+"s": "4.3",
+"t": "Configure Alerts on all Configuration Changes",
+"k": "Manual",
+"l": "Level 2"
+}
+]

@@ -1,0 +1,4378 @@
+{
+ "CIS_Cisco_IOS_XE_16.x_Benchmark_v2.2.0": [
+  {
+   "section": "1.1.1",
+   "title": "Enable 'aaa new-model'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.2",
+   "title": "Enable 'aaa authentication login'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.3",
+   "title": "Enable 'aaa authentication enable default'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.4",
+   "title": "Set 'login authentication for 'line vty'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.5",
+   "title": "Set 'login authentication for 'ip http'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.6",
+   "title": "Set 'aaa accounting' to log all privileged use commands using 'commands 15'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.7",
+   "title": "Set 'aaa accounting connection'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.8",
+   "title": "Set 'aaa accounting exec'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.9",
+   "title": "Set 'aaa accounting network'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.10",
+   "title": "Set 'aaa accounting system'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.1",
+   "title": "Set 'privilege 1' for local users",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.2.2",
+   "title": "Set 'transport input ssh' for 'line vty' connections",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.3",
+   "title": "Set 'no exec' for 'line aux 0'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.4",
+   "title": "Create 'access-list' for use with 'line vty'",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.2.5",
+   "title": "Set 'access-class' for 'line vty'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.6",
+   "title": "Set 'exec-timeout' to less than or equal to 10 minutes for 'line aux 0'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.7",
+   "title": "Set 'exec-timeout' to less than or equal to 10 minutes 'line console 0'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.8",
+   "title": "Set 'exec-timeout' to less than or equal to 10 minutes 'line vty'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.9",
+   "title": "Set 'transport input none' for 'line aux 0'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.10",
+   "title": "Set 'http Secure-server' limit",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.11",
+   "title": "Set 'exec-timeout' to less than or equal to 10 min on 'ip http'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.1",
+   "title": "Set the 'banner-text' for 'banner exec'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.2",
+   "title": "Set the 'banner-text' for 'banner login'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.3",
+   "title": "Set the 'banner-text' for 'banner motd'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.4",
+   "title": "Set the 'banner-text' for 'webauth banner'",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.4.1",
+   "title": "Set 'password' for 'enable secret'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.2",
+   "title": "Enable 'service password-encryption'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.3",
+   "title": "Set 'username secret' for all local users",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.5.1",
+   "title": "Set 'no snmp-server' to disable SNMP when unused",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.5.2",
+   "title": "Unset 'private' for 'snmp-server community'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.3",
+   "title": "Unset 'public' for 'snmp-server community'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.4",
+   "title": "Do not set 'RW' for any 'snmp-server community'",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.5.5",
+   "title": "Set the ACL for each 'snmp-server community'",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.5.6",
+   "title": "Create an 'access-list' for use with SNMP",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.5.7",
+   "title": "Set 'snmp-server host' when using SNMP",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.8",
+   "title": "Set 'snmp-server enable traps snmp'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.9",
+   "title": "Set 'priv' for each 'snmp-server group' using SNMPv3",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.10",
+   "title": "Require 'aes 128' as minimum for 'snmp-server user' when using SNMPv3",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.1.1.1",
+   "title": "Set the 'hostname'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.1.1.2",
+   "title": "Set the 'ip domain-name'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.1.1.3",
+   "title": "Set 'modulus' to greater than or equal to 2048 for 'crypto key generate rsa'",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.1.1.4",
+   "title": "Set 'seconds' for 'ip ssh timeout' for 60 seconds or less",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.1.1.5",
+   "title": "Set maximum value for 'ip ssh authentication-retries'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.1.2",
+   "title": "Set version 2 for 'ip ssh version'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.2",
+   "title": "Set 'no cdp run'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.3",
+   "title": "Set 'no ip bootp server'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.4",
+   "title": "Set 'no service dhcp'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.5",
+   "title": "Set 'service tcp-keepalives-in'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.6",
+   "title": "Set 'service tcp-keepalives-out'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.7",
+   "title": "Set 'no service pad'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.1",
+   "title": "Set 'logging enable'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.2",
+   "title": "Set 'buffer size' for 'logging buffered'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.3",
+   "title": "Set 'logging console critical'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.4",
+   "title": "Set IP address for 'logging host'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.5",
+   "title": "Set 'logging trap informational'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.6",
+   "title": "Set 'service timestamps debug datetime'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.7",
+   "title": "Set 'logging source interface'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.8",
+   "title": "Set 'login success/failure logging'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.3.1.1",
+   "title": "Set 'ntp authenticate'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.3.1.2",
+   "title": "Set 'ntp authentication-key'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.3.1.3",
+   "title": "Set the 'ntp trusted-key'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.3.1.4",
+   "title": "Set 'key' for each 'ntp server'",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.3.2",
+   "title": "Set 'ip address' for 'ntp server'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4.1",
+   "title": "Create a single 'interface loopback'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4.2",
+   "title": "Set AAA 'source-interface'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4.3",
+   "title": "Set 'ntp source' to Loopback Interface",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4.4",
+   "title": "Set 'ip tftp source-interface' to the Loopback Interface",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.1.1",
+   "title": "Set 'no ip source-route'",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.1.2",
+   "title": "Set 'no ip proxy-arp'",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.1.3",
+   "title": "Set 'no interface tunnel'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.4",
+   "title": "Set 'ip verify unicast source reachable-via'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.2.1",
+   "title": "Set 'ip access-list extended' to Forbid Private Source Addresses from External Networks",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.2.2",
+   "title": "Set inbound 'ip access-group' on the External Interface",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.1.1",
+   "title": "Set 'key chain'",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.3.1.2",
+   "title": "Set 'key'",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.3.1.3",
+   "title": "Set 'key-string'",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.3.1.4",
+   "title": "Set 'address-family ipv4 autonomous-system'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.1.5",
+   "title": "Set 'af-interface default'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.1.6",
+   "title": "Set 'authentication key-chain'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.1.7",
+   "title": "Set 'authentication mode md5'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.1.8",
+   "title": "Set 'ip authentication key-chain eigrp'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.1.9",
+   "title": "Set 'ip authentication mode eigrp'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.2.1",
+   "title": "Set 'authentication message-digest' for OSPF area",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.2.2",
+   "title": "Set 'ip ospf message-digest-key md5'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.3.1",
+   "title": "Set 'neighbor password'",
+   "kind": "Manual"
+  }
+ ],
+ "CIS_Cisco_IOS_XE_17.x_Benchmark_v2.2.2": [
+  {
+   "section": "1.1.1",
+   "title": "Enable 'aaa new-model'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.2",
+   "title": "Enable 'aaa authentication login'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.3",
+   "title": "Enable 'aaa authentication enable default'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.4",
+   "title": "Set 'login authentication for 'line vty'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.5",
+   "title": "Set 'login authentication for 'ip http'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.6",
+   "title": "Set 'aaa accounting' to log all privileged use commands using 'commands 15'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.7",
+   "title": "Set 'aaa accounting connection'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.8",
+   "title": "Set 'aaa accounting exec'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.9",
+   "title": "Set 'aaa accounting network'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.10",
+   "title": "Set 'aaa accounting system'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.1",
+   "title": "Set 'privilege 1' for local users",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.2.2",
+   "title": "Set 'transport input ssh' for 'line vty' connections",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.3",
+   "title": "Set 'no exec' for 'line aux 0'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.4",
+   "title": "Create 'access-list' for use with 'line vty'",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.2.5",
+   "title": "Set 'access-class' for 'line vty'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.6",
+   "title": "Set 'exec-timeout' to less than or equal to 10 minutes for 'line aux 0'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.7",
+   "title": "Set 'exec-timeout' to less than or equal to 10 minutes 'line console 0'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.8",
+   "title": "Set 'exec-timeout' to less than or equal to 10 minutes 'line vty'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.9",
+   "title": "Set 'http Secure-server' limit",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.10",
+   "title": "Set 'exec-timeout' to less than or equal to 10 min on 'ip http'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.1",
+   "title": "Set the 'banner-text' for 'banner exec'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.2",
+   "title": "Set the 'banner-text' for 'banner login'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.3",
+   "title": "Set the 'banner-text' for 'banner motd'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.4",
+   "title": "Set the 'banner-text' for 'webauth banner'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.1",
+   "title": "Set 'password' for 'enable secret'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.2",
+   "title": "Enable 'service password-encryption'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.3",
+   "title": "Set 'username secret' for all local users",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.1",
+   "title": "Set 'no snmp-server' to disable SNMP when unused",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.5.2",
+   "title": "Unset 'private' for 'snmp-server community'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.3",
+   "title": "Unset 'public' for 'snmp-server community'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.4",
+   "title": "Do not set 'RW' for any 'snmp-server community'",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.5.5",
+   "title": "Set the ACL for each 'snmp-server community'",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.5.6",
+   "title": "Create an 'access-list' for use with SNMP",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.5.7",
+   "title": "Set 'snmp-server host' when using SNMP",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.8",
+   "title": "Set 'snmp-server enable traps snmp'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.9",
+   "title": "Set 'priv' for each 'snmp-server group' using SNMPv3",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.10",
+   "title": "Require 'aes 128' as minimum for 'snmp-server user' when using SNMPv3",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.1.1.1",
+   "title": "Set the 'hostname'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.1.1.2",
+   "title": "Set the 'ip domain-name'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.1.1.3",
+   "title": "Set 'modulus' to greater than or equal to 2048 for 'crypto key generate rsa'",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.1.1.4",
+   "title": "Set 'seconds' for 'ip ssh timeout' for 60 seconds or less",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.1.1.5",
+   "title": "Set maximum value for 'ip ssh authentication-retries'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.1.2",
+   "title": "Set version 2 for 'ip ssh version'",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.2",
+   "title": "Set 'no cdp run'",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.3",
+   "title": "Set 'no ip bootp server'",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.4",
+   "title": "Set 'no service dhcp'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.5",
+   "title": "Set 'service tcp-keepalives-in'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.6",
+   "title": "Set 'service tcp-keepalives-out'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.7",
+   "title": "Set 'no service pad'",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.2.1",
+   "title": "Set 'logging enable'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.2",
+   "title": "Set 'buffer size' for 'logging buffered'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.3",
+   "title": "Set 'logging console critical'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.4",
+   "title": "Set IP address for 'logging host'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.5",
+   "title": "Set 'logging trap informational'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.6",
+   "title": "Set 'service timestamps debug datetime'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.7",
+   "title": "Set 'logging source interface'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.8",
+   "title": "Set 'login success/failure logging'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.3.1.1",
+   "title": "Set 'ntp authenticate'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.3.1.2",
+   "title": "Set 'ntp authentication-key'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.3.1.3",
+   "title": "Set the 'ntp trusted-key'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.3.1.4",
+   "title": "Set 'key' for each 'ntp server'",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.3.2",
+   "title": "Set 'ip address' for 'ntp server'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4.1",
+   "title": "Create a single 'interface loopback'",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4.2",
+   "title": "Set AAA 'source-interface'",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.4.3",
+   "title": "Set 'ntp source' to Loopback Interface",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4.4",
+   "title": "Set 'ip tftp source-interface' to the Loopback Interface",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.1",
+   "title": "Set 'no ip source-route'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.2",
+   "title": "Set 'no ip proxy-arp'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.3",
+   "title": "Set 'no interface tunnel'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.4",
+   "title": "Set 'ip verify unicast source reachable-via'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.2.1",
+   "title": "Set 'ip access-list extended' to Forbid Private Source Addresses from External Networks",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.2.2",
+   "title": "Set inbound 'ip access-group' on the External Interface",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.1.1",
+   "title": "Set 'key chain'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.1.2",
+   "title": "Set 'key'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.1.3",
+   "title": "Set 'key-string'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.1.4",
+   "title": "Set 'address-family ipv4 autonomous-system'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.1.5",
+   "title": "Set 'af-interface default'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.1.6",
+   "title": "Set 'authentication key-chain'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.1.7",
+   "title": "Set 'authentication mode md5'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.1.8",
+   "title": "Set 'ip authentication key-chain eigrp'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.1.9",
+   "title": "Set 'ip authentication mode eigrp'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.2.1",
+   "title": "Set 'authentication message-digest' for OSPF area",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.2.2",
+   "title": "Set 'ip ospf message-digest-key md5'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.3.1",
+   "title": "Set 'neighbor password'",
+   "kind": "Manual"
+  }
+ ],
+ "CIS_Cisco_IOS_XR_7.x_v1.0.1": [
+  {
+   "section": "1.1.1.1",
+   "title": "TACACS+",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.1.2",
+   "title": "RADIUS",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.3.1",
+   "title": "Configure Authorization",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.5",
+   "title": "Local users, groups and tasks",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.2.1",
+   "title": "Set the 'hostname'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.2",
+   "title": "Set 'modulus' to greater than or equal to 2048 for 'crypto key generate rsa'",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.2.3",
+   "title": "Set 'seconds' for 'ssh timeout' for 60 seconds or less",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.1",
+   "title": "Disable CDP",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.3.2",
+   "title": "Disable TCP and UDP small servers",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.4.1",
+   "title": "Enable logging",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.2",
+   "title": "Set 'buffer size'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.3",
+   "title": "Set 'logging console critical'",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.4.4",
+   "title": "Set IP address for 'logging host'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.5",
+   "title": "Set 'logging trap informational'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.6",
+   "title": "Set logging timestamps",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.7",
+   "title": "Set 'logging source interface'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.1",
+   "title": "Unset 'private' for 'snmp-server community'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.2",
+   "title": "Unset 'public' for 'snmp-server community'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.3",
+   "title": "Do not set 'RW' for any 'snmp-server community'",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.5.4",
+   "title": "Set the ACL for each 'snmp-server community'",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.5.5",
+   "title": "Set 'snmp-server host' when using SNMP",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.5.6",
+   "title": "Set 'snmp-server enable traps snmp'",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.7",
+   "title": "Set 'priv' for each 'snmp-server group' using SNMPv3",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.8",
+   "title": "Require 'aes 128' as minimum for 'snmp-server user' when using SNMPv3",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.6.1",
+   "title": "Disable Telnet Access",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.6.2",
+   "title": "Restrict VTY Access",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.6.3",
+   "title": "Ensure Exec Timeout for Console Sessions is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.7.1",
+   "title": "Pre-authentication Banner",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.7.2",
+   "title": "Post-authentication Banner",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.8.1",
+   "title": "Enable AES Password Encryption",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.8.2",
+   "title": "Set username secret for all local users",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.8.3",
+   "title": "Configure a Password Policy",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.9",
+   "title": "Management plane protection",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.1.1",
+   "title": "Authentication",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.2.1",
+   "title": "Authentication",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.3.1",
+   "title": "Authentication",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.4.1",
+   "title": "Authentication",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.5.1",
+   "title": "Authentication",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.6",
+   "title": "Key chains",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.1.1",
+   "title": "Set 'ntp authenticate'",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.2.1.2",
+   "title": "Set 'ntp authentication-key'",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.2.1.3",
+   "title": "Set the 'ntp trusted-key'",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.2.1.4",
+   "title": "Set 'key' for each 'ntp server'",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.2.2",
+   "title": "Set 'ip address' for 'ntp server'",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.3.1",
+   "title": "Authentication",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4.1",
+   "title": "Authentication",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.1",
+   "title": "URPF",
+   "kind": "Manual"
+  }
+ ],
+ "CIS_Cisco_NX-OS_Benchmark_v1.2.1": [
+  {
+   "section": "1.1.1.1",
+   "title": "Configure AAA Authentication - TACACS if applicable",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.1.2",
+   "title": "Configure AAA Authentication - Local SSH keys",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.1.3",
+   "title": "Configure AAA Authentication - RADIUS if applicable",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.1",
+   "title": "Restrict Access to VTY Sessions",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.2.2",
+   "title": "Configure IP Blocking on Failed Logins",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.2.3",
+   "title": "Limit SSH Login Attempts to 3 or less",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.4",
+   "title": "Ensure Exec Timeout for Console Sessions is set for less than 10",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.5",
+   "title": "Ensure Exec Timeout for Remote Administrative Sessions (VTY) is set to less than 10",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.6",
+   "title": "Set the Maximum Number of VTY Sessions",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.7",
+   "title": "Disable the Telnet Feature",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.1",
+   "title": "Pre-authentication Banner",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.2",
+   "title": "Post-authentication Banner",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.1",
+   "title": "Enable Password Complexity Requirements for Local Credentials",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.2",
+   "title": "Configure Password Encryption",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.4.3",
+   "title": "Set password lifetime, warning time and grace time for local credentials",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.4",
+   "title": "Set password length for local credentials",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.1",
+   "title": "Ensure Syslog Logging is configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.2",
+   "title": "Log all Successful and Failed Administrative Logins",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.3",
+   "title": "Configure Netflow on Strategic Ports",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.5.4",
+   "title": "Configure Logging Timestamps",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.6.1",
+   "title": "Configure at least 2 external NTP Servers",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.6.2",
+   "title": "Configure a Time Zone",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.6.3",
+   "title": "If a Local Time Zone is used, Configure Daylight Savings",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.6.4",
+   "title": "Configure NTP Authentication",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.7.1",
+   "title": "Disable Power on Auto Provisioning (POAP)",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.7.2",
+   "title": "Disable iPXE (Pre-boot eXecution Environment)",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.7.3",
+   "title": "Set SSH Key Modulus Length",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.8.1",
+   "title": "Enable FIPS Mode",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.9.1",
+   "title": "Configure SNMPv3",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.9.2",
+   "title": "Configure SNMP Traps",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.9.3",
+   "title": "Configure source interface for SNMP Traps",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.9.4",
+   "title": "Ensure Read Write privileges are not configured for SNMP",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.10",
+   "title": "Use Dedicated \"mgmt\" Interface and VRF for Administrative Functions",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.1",
+   "title": "Configure Control Plane Policing",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.1.1",
+   "title": "Configure EIGRP Authentication on all EIGRP Routing Devices",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.1.2",
+   "title": "Configure EIGRP Passive interfaces for interfaces that do not have peers",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.1.3",
+   "title": "Configure EIGRP log-adjacency-changes",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.2.1",
+   "title": "Configure BGP to Log Neighbor Changes",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.2.2",
+   "title": "If Possible, Limit the BGP Routes Accepted from Peers",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.2.3",
+   "title": "Configure BGP Authentication",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.3.1",
+   "title": "Set Interfaces with no Peers to Passive-Interface",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.3.2",
+   "title": "Authenticate OSPF peers with MD5 authentication keys",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.3.3",
+   "title": "Log OSPF Adjacency Changes",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.4.1",
+   "title": "If VLAN interfaces have IP addreses, configure anti spoofing / ingress filtering protections",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.4.2",
+   "title": "Create and use a single Loopback Address for Routing Protocol Peering",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.4.3",
+   "title": "Use Unicast Routing Protocols Only",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.4.4",
+   "title": "Configure HSRP protections",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.2.1.1",
+   "title": "Configure RA Guard",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.2.2",
+   "title": "Disable ICMP Redirects on all Layer 3 Interfaces",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.2.3",
+   "title": "Disable Proxy ARP on all Layer 3 Interfaces",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.2.4",
+   "title": "Disable IP Directed Broadcasts on all Layer 3 Interfaces",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.2.5",
+   "title": "Disable IP Source-Routing",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.3.1",
+   "title": "Configure DHCP Trust",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3.2",
+   "title": "Configure Storm Control",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.4.1",
+   "title": "Configure LLDP",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.4.2",
+   "title": "Configure CDP",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.5.1",
+   "title": "Basic Fiber Channel Configuration",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.5.2",
+   "title": "Configure FCoE Zoning",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.1",
+   "title": "Configure Local Configuration Backup Schedule",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.2",
+   "title": "Configure a Remote Backup Schedule",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.3",
+   "title": "Configure Alerts on all Configuration Changes",
+   "kind": "Manual"
+  }
+ ],
+ "CIS_F5_Networks_Benchmark_v1.0.0_ARCHIVE": [
+  {
+   "section": "1.1",
+   "title": "Passwords 1.1.1 Ensure default password of root is not allowed",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.2",
+   "title": "Ensure default password of admin is not used",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.3",
+   "title": "Configure Secure Password Policy",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1",
+   "title": "Ensure that Remote Radius is used for Authentication Only",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2",
+   "title": "Ensure redundant remote authentication servers are configured",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.3",
+   "title": "Ensure that \"Fallback to local\" option is disabled for Remote Authentication Settings",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.4",
+   "title": "Ensure External Users' role is set to \"No Access\"",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.5",
+   "title": "Ensure External Users' has access to needed Partitions only",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.6",
+   "title": "Ensure External Users' Terminal Access is Disabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.1",
+   "title": "Ensure 'Idle timeout' is less than or equal to 10 minutes for Configuration utility sessions",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.2",
+   "title": "Ensure access to Configuration utility by clients using TLS version 1.2 or later",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.3",
+   "title": "Ensure access to Configuration utility is restricted to needed IP addresses only",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.1",
+   "title": "Ensure Prelogin 'Login Banner' is set",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.2",
+   "title": "Ensure 'Idle timeout' is less than or equal to 10 minutes for SSH connections",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.3",
+   "title": "Ensure 'Idle timeout' is less than or equal to 10 minutes for tmsh sessions",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.4",
+   "title": "Ensure 'Idle timeout' is less than or equal to 10 minutes for serial console sessions",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.5",
+   "title": "Ensure minimum SSH Encryption algorithm is set to aes128-cbc",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.6",
+   "title": "Ensure to set SSH MAC algorithm to hmac-sha2-256",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.7",
+   "title": "Ensure to set Strong SSH KEY Exchange algorithm",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.8",
+   "title": "Ensure access SSH to CLI interface is restricted to needed IP addresses only",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.1",
+   "title": "Ensure redundant NTP servers are configured appropriately",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.2",
+   "title": "Ensure to exclude inode information from ETags HTTP Header",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.3",
+   "title": "Ensure port lockdown for self IP is set",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.4",
+   "title": "Ensure to disable unused services in BIG-IP configuration",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.1",
+   "title": "Ensure that SNMP access is allowed to trusted agents IPs only",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.2",
+   "title": "Ensure minimum SNMP version is set to V3 for agent access",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.3",
+   "title": "Ensure to lockdown access logs to \"Administrator , Resource Administrator and Auditor \" roles only",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.4",
+   "title": "Ensure that audit logging for \"MCP, tmsh and GUI\" is set to enabled",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.5",
+   "title": "Ensure that Remote Syslog Servers are configured",
+   "kind": "Manual"
+  }
+ ],
+ "CIS_FortiGate_7.4.x_Benchmark_v1.0.1": [
+  {
+   "section": "1.1",
+   "title": "Ensure DNS server is configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2",
+   "title": "Ensure intra-zone traffic is not always allowed",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.3",
+   "title": "Disable all management related services on WAN port",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.1",
+   "title": "Ensure 'Pre-Login Banner' is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.2",
+   "title": "Ensure 'Post-Login-Banner' is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.3",
+   "title": "Ensure timezone is properly configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.4",
+   "title": "Ensure correct system time is configured through NTP",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.5",
+   "title": "Ensure hostname is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.6",
+   "title": "Ensure the latest firmware is installed",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.7",
+   "title": "Disable USB Firmware and configuration installation",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.8",
+   "title": "Disable static keys for TLS",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.9",
+   "title": "Enable Global Strong Encryption",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.10",
+   "title": "Ensure management GUI listens on secure TLS version",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.11",
+   "title": "Ensure CDN is enabled for improved GUI performance",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.12",
+   "title": "Ensure single CPU core overloaded event is logged",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.13",
+   "title": "Ensure Hostname is Not Displayed On Login GUI",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.1",
+   "title": "Ensure 'Password Policy' is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.2",
+   "title": "Ensure administrator password retries and lockout time are configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.3.1",
+   "title": "Ensure only SNMPv3 is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.3.2",
+   "title": "Allow only trusted hosts in SNMPv3",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.3.3",
+   "title": "Disable SNMPv3 Query Per User",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.3.4",
+   "title": "Enabling SNMP trap for memory usage",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4.1",
+   "title": "Remove default admin user and create one with other name",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4.2",
+   "title": "Ensure all the login accounts having specific trusted hosts enabled",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.4.3",
+   "title": "Ensure admin accounts with different privileges have their correct profiles assigned",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.4.4",
+   "title": "Ensure Admin idle timeout time is configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4.5",
+   "title": "Ensure only encrypted access channels are enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4.6",
+   "title": "Apply Local-in Policies",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4.7",
+   "title": "Ensure default Admin ports are changed",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4.8",
+   "title": "Virtual patching on the local-in management interface",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.5.1",
+   "title": "Ensure High Availability configuration is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.5.2",
+   "title": "Ensure \"Monitor Interfaces\" for High Availability devices is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.5.3",
+   "title": "Ensure HA Reserved Management Interface is configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.5.4",
+   "title": "Ensure High Availability Group-ID is configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.1",
+   "title": "Ensure that unused policies are reviewed regularly",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.2",
+   "title": "Ensure that policies do not use \"ALL\" as Service",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.3",
+   "title": "Ensure firewall policy denying all traffic to/from Tor, malicious server, or scanner IP addresses using ISDB",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.4",
+   "title": "Ensure logging is enabled on all firewall policies",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.1.1",
+   "title": "Detect Botnet connections",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.1.2",
+   "title": "Apply IPS Security Profile to Policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.2.1",
+   "title": "Ensure Antivirus Definition Push Updates are Configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2.2",
+   "title": "Apply Antivirus Security Profile to Policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.2.3",
+   "title": "Enable Outbreak Prevention Database",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2.4",
+   "title": "Enable AI /heuristic based malware detection",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2.5",
+   "title": "Enable grayware detection on antivirus",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2.6",
+   "title": "Ensure inline scanning with FortiGuard AI-Based Sandbox Service is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2.7",
+   "title": "Enable CDR for proxy mode on XLSB, OpenOffice, and RTF files",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.3.1",
+   "title": "Enable Botnet C&C Domain Blocking DNS Filter",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.3.2",
+   "title": "Ensure DNS Filter logs all DNS queries and responses",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.3.3",
+   "title": "Apply DNS Filter Security Profile to Policies",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.4.1",
+   "title": "Create a Web Filtering Profile",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.5.1",
+   "title": "Block high risk categories on Application Control",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.5.2",
+   "title": "Block applications running on non-default ports",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.5.3",
+   "title": "Ensure all Application Control related traffic is logged",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.5.4",
+   "title": "Apply Application Control Security Profile to Policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.1.1",
+   "title": "Enable Compromised Host Quarantine",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.2.1.1",
+   "title": "Ensure Security Fabric is Configured",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.1.1",
+   "title": "Apply a Trusted Signed Certificate for VPN Portal",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.1.2",
+   "title": "Enable Limited TLS Versions for SSL VPN",
+   "kind": "Automated"
+  },
+  {
+   "section": "7.1.1",
+   "title": "Enable Event Logging",
+   "kind": "Automated"
+  },
+  {
+   "section": "7.2.1",
+   "title": "Centralized Logging and Reporting",
+   "kind": "Automated"
+  },
+  {
+   "section": "7.3.1",
+   "title": "Encrypt Log Transmission to FortiAnalyzer / FortiManager",
+   "kind": "Automated"
+  },
+  {
+   "section": "7.3.2",
+   "title": "Encrypt Log Transmission to Syslog",
+   "kind": "Manual"
+  },
+  {
+   "section": "7.3.3",
+   "title": "Encrypt Log Transmission to Syslog",
+   "kind": "Manual"
+  }
+ ],
+ "CIS_Fortigate_7.0.x_Benchmark_v1.4.1": [
+  {
+   "section": "1.1",
+   "title": "Ensure DNS server is configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2",
+   "title": "Ensure intra-zone traffic is not always allowed",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.3",
+   "title": "Disable all management related services on WAN port",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.1",
+   "title": "Ensure 'Pre-Login Banner' is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.2",
+   "title": "Ensure 'Post-Login-Banner' is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.3",
+   "title": "Ensure timezone is properly configured",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.4",
+   "title": "Ensure correct system time is configured through NTP",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.5",
+   "title": "Ensure hostname is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.6",
+   "title": "Ensure the latest firmware is installed",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.7",
+   "title": "Disable USB Firmware and configuration installation",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.8",
+   "title": "Disable static keys for TLS",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.9",
+   "title": "Enable Global Strong Encryption",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.1.10",
+   "title": "Ensure management GUI listens on secure TLS version",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.11",
+   "title": "Ensure CDN is enabled for improved GUI performance",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1.12",
+   "title": "Ensure single CPU core overloaded event is logged",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.2.1",
+   "title": "Ensure 'Password Policy' is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2.2",
+   "title": "Ensure administrator password retries and lockout time are configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.3.1",
+   "title": "Ensure only SNMPv3 is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.3.2",
+   "title": "Allow only trusted hosts in SNMPv3",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.4.1",
+   "title": "Ensure default 'admin' password is changed",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.4.2",
+   "title": "Ensure all the login accounts having specific trusted hosts enabled",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.4.3",
+   "title": "Ensure admin accounts with different privileges have their correct profiles assigned",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.4.4",
+   "title": "Ensure idle timeout time is configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4.5",
+   "title": "Ensure only encrypted access channels are enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4.6",
+   "title": "Apply Local-in Policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.4.7",
+   "title": "Ensure default Admin ports are changed",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.4.8",
+   "title": "Virtual patching on the local-in management interface",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.5.1",
+   "title": "Ensure High Availability configuration is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.5.2",
+   "title": "Ensure \"Monitor Interfaces\" for High Availability devices is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.5.3",
+   "title": "Ensure HA Reserved Management Interface is configured",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1",
+   "title": "Ensure that unused policies are reviewed regularly",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.2",
+   "title": "Ensure that policies do not use \"ALL\" as Service",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.3",
+   "title": "Ensure firewall policy denying all traffic to/from Tor, malicious server, or scanner IP addresses using ISDB",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.4",
+   "title": "Ensure logging is enabled on all firewall policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.1.1",
+   "title": "Detect Botnet connections",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.1.2",
+   "title": "Apply IPS Security Profile to Policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.2.1",
+   "title": "Ensure Antivirus Definition Push Updates are Configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2.2",
+   "title": "Apply Antivirus Security Profile to Policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.2.3",
+   "title": "Enable Outbreak Prevention Database",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2.4",
+   "title": "Enable AI /heuristic based malware detection",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2.5",
+   "title": "Enable grayware detection on antivirus",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2.6",
+   "title": "Ensure inline scanning with FortiGuard AI-Based Sandbox Service is enabled",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.3.1",
+   "title": "Enable Botnet C&C Domain Blocking DNS Filter",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.3.2",
+   "title": "Ensure DNS Filter logs all DNS queries and responses",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.3.3",
+   "title": "Apply DNS Filter Security Profile to Policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.4.1",
+   "title": "Block high risk categories on Application Control",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.4.2",
+   "title": "Block applications running on non-default ports",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.4.3",
+   "title": "Ensure all Application Control related traffic is logged",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.4.4",
+   "title": "Apply Application Control Security Profile to Policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.1.1",
+   "title": "Enable Compromised Host Quarantine",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.2.1.1",
+   "title": "Ensure Security Fabric is Configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.1.1",
+   "title": "Apply a Trusted Signed Certificate for VPN Portal",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.1.2",
+   "title": "Enable Limited TLS Versions for SSL VPN",
+   "kind": "Manual"
+  },
+  {
+   "section": "7.1.1",
+   "title": "Enable Event Logging",
+   "kind": "Automated"
+  },
+  {
+   "section": "7.2.1",
+   "title": "Encrypt Log Transmission to FortiAnalyzer / FortiManager",
+   "kind": "Automated"
+  },
+  {
+   "section": "7.3.1",
+   "title": "Centralized Logging and Reporting",
+   "kind": "Automated"
+  }
+ ],
+ "CIS_Juniper_OS_Benchmark_v2.1.0-PDF": [
+  {
+   "section": "1.1",
+   "title": "Ensure Device is running Current Junos Software",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.2",
+   "title": "Ensure End of Life JUNOS Devices are not used",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.3",
+   "title": "Ensure device is physically secured",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.4",
+   "title": "Ensure configuration is backed up on a regular schedule",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.5",
+   "title": "Ensure backup data is stored and transferred securely",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.6",
+   "title": "Ensure maximum RAM is installed",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.7",
+   "title": "Ensure logging data is monitored",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.8",
+   "title": "Ensure Retired JUNOS Devices are Disposed of Securely",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1",
+   "title": "Ensure \"Protect RE\" Firewall Filter is set for inbound traffic to the Routing Engine",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.2",
+   "title": "Ensure \"Protect RE\" Firewall Filter includes explicit terms for all Management Services",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.3",
+   "title": "Ensure \"Protect RE\" Firewall filter includes Rate-Limiting for Management Services terms",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.4",
+   "title": "Ensure \"Protect RE\" Firewall Filter includes explicit terms for all Protocols",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.5",
+   "title": "Ensure \"Protect RE\" Firewall Filter includes Flood Attack Protection terms",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.6",
+   "title": "Ensure firewall filters contain explicit deny and log term",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.7",
+   "title": "Ensure internal sources are blocked on external networks",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1.1",
+   "title": "Ensure Caller ID is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.1.2",
+   "title": "Ensure access profile is set to use CHAP",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.1.3",
+   "title": "Forbid Dial in Access",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.2.1",
+   "title": "Ensure VRRP authentication-key is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.2.2",
+   "title": "Ensure authentication-type is set to MD5",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.3",
+   "title": "Ensure unused interfaces are set to disable",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.4",
+   "title": "Ensure interface description is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.5",
+   "title": "Ensure proxy-arp is disabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.6",
+   "title": "Ensure ICMP Redirects are set to disabled (on all untrusted IPv4 networks)",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.7",
+   "title": "Ensure ICMP Redirects are set to disabled (on all untrusted IPv6 networks)",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.8",
+   "title": "Ensure Loopback interface address is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.9",
+   "title": "Ensure only one loopback address is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.10",
+   "title": "Ensure inbound firewall filter is set for Loopback interface",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.1.1",
+   "title": "Ensure peer authentication is set to MD5",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.1.2",
+   "title": "Ensure peer authentication is set to IPSEC SA",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.1.3",
+   "title": "Ensure EBGP peers are set to use GTSM",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.1.4",
+   "title": "Ensure Bogon Filtering is set (where EBGP is used)",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.1.5",
+   "title": "Ensure Ingress Filtering is set for EBGP peers",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.1.6",
+   "title": "Ensure RPKI is set for Origin Validation of EBGP peers",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.2.1",
+   "title": "Ensure IS-IS neighbor authentication is set to MD5",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2.2",
+   "title": "Ensure IS-IS neighbor authentication is set to SHA1",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2.3",
+   "title": "Ensure authentication check is not suppressed",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2.4",
+   "title": "Ensure loose authentication check is not configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2.5",
+   "title": "Ensure IS-IS Hello authentication check is not suppressed",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2.6",
+   "title": "Ensure PSNP authentication check is not set to suppressed",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2.7",
+   "title": "Ensure CSNP authentication check is not set to suppressed",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.3.1",
+   "title": "Ensure OSPF authentication is set to MD5",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.3.2",
+   "title": "Ensure OSPF authentication is set to IPSEC SA with SHA",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.4.1",
+   "title": "Ensure OSPFv3 authentication is set to IPSEC SA",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.5.1",
+   "title": "Ensure RIP authentication is set to MD5",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.5.2",
+   "title": "Ensure RIP is set to check for zero values in reserved fields",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.6.1",
+   "title": "Ensure BFD Authentication is Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.6.2",
+   "title": "Ensure BFD Authentication is Not Set to Loose-Check",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.7.1",
+   "title": "Ensure authentication is set to MD5",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.7.2",
+   "title": "Ensure authentication is set to AES-CMAC",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.8.1",
+   "title": "Ensure authentication is set to MD5",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.9.1",
+   "title": "Ensure Secure Neighbor Discovery is configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.10.1",
+   "title": "Ensure ICMP Router Discovery is disabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.11.1",
+   "title": "Ensure authentication is set to MD5",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.12.1",
+   "title": "Ensure LLDP is Disabled if not Required",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.12.2",
+   "title": "Ensure LLDP-MED is Disabled if not Required",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.1",
+   "title": "Ensure Common SNMP Community Strings are NOT used",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.2",
+   "title": "Ensure SNMPv1/2 are set to Read Only",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.3",
+   "title": "Ensure a client list is set for SNMPv1/v2 communities",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.4",
+   "title": "Ensure \u201cDefault Restrict\u201d is set in all client lists",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.5",
+   "title": "Ensure SNMP Write Access is not set",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.6",
+   "title": "Ensure AES128 is set for all SNMPv3 users",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.7",
+   "title": "Ensure SHA1 is set for SNMPv3 authentication",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.8",
+   "title": "Ensure interface restrictions are set for SNMP",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.9",
+   "title": "Ensure SNMP is set to OOB management only",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.1.1",
+   "title": "Ensure Accounting Destination is configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.1.2",
+   "title": "Ensure Accounting of Logins",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.1.3",
+   "title": "Ensure Accounting of Configuration Changes",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.1.4",
+   "title": "Recommend Accounting of Interactive Commands (where External AAA is used)",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.2.1",
+   "title": "Ensure Archive on Commit",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.2.2",
+   "title": "Ensure at least one SCP Archive Site is configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.2.3",
+   "title": "Ensure NO Plain Text Archive Sites are configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.3.1",
+   "title": "Ensure external AAA is used",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.3.2",
+   "title": "Ensure Local Accounts can ONLY be used during loss of external AAA",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.4.1",
+   "title": "Ensure Authentication is configured for Diagnostic Ports",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.4.2",
+   "title": "Ensure Diagnostic Port Authentication uses a complex password",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.5.1",
+   "title": "Ensure ICMPv4 rate-limit is Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.5.2",
+   "title": "Ensure ICMPv6 rate-limit is Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.5.3",
+   "title": "Ensure ICMP Source-Quench is Set to Disabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.5.4",
+   "title": "Ensure TCP SYN/FIN is Set to Drop",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.5.5",
+   "title": "Ensure TCP RST is Set to Disabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.1.1",
+   "title": "Ensure Max 3 Failed Login Attempts",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.1.2",
+   "title": "Ensure Max Login Backoff Threshold of 2",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.1.3",
+   "title": "Ensure Minimum Backoff Factor of 5",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.1.4",
+   "title": "Ensure Minimum Session Time of at least 20 seconds",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.1.5",
+   "title": "Ensure Lockout-period is set to at least 30 minutes",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.2",
+   "title": "Ensure Login Class is set for all Users Accounts",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.3",
+   "title": "Ensure Idle Timeout is set for all Login Classes",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.4",
+   "title": "Ensure Custom Login Classes have Permissions Defined",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.5",
+   "title": "Ensure all Custom Login Classes Forbid Shell Access",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.6",
+   "title": "Ensure Predefined Login Classes are not used",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.7",
+   "title": "Ensure Remote Login Class for Authorization through External AAA",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.8",
+   "title": "Ensure login message is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.9",
+   "title": "Ensure local passwords require multiple character sets",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.10",
+   "title": "Ensure at least 4 set changes in local passwords",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.11",
+   "title": "Ensure local passwords are at least 10 characters",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.12",
+   "title": "Ensure SHA512 is used to hash local passwords",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.13",
+   "title": "Ensure SSH Key Authentication is not set for User Logins",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6.14",
+   "title": "Ensure Multi-Factor is used with External AAA",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.7.1",
+   "title": "Ensure External NTP Servers are set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.7.2",
+   "title": "Ensure Multiple External NTP Servers are set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.7.3",
+   "title": "Ensure NTP Boot-Server is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.7.4",
+   "title": "Ensure NTP uses version 4",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.7.5",
+   "title": "Ensure Authentication Keys are used for all NTP Servers",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.7.6",
+   "title": "Ensure Different Authentication Keys for each NTP Server",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.7.7",
+   "title": "Ensure Strong Authentication Methods are used for NTP Authentication",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.8.1",
+   "title": "Ensure External AAA Server is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.8.2",
+   "title": "Ensure Share-Secret is set for External AAA Servers",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.8.3",
+   "title": "Ensure a Different Shared Secret is Set for each External AAA Server",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.8.4",
+   "title": "Ensure MS-CHAPv2 RADIUS Authentication",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.8.5",
+   "title": "Ensure Source-Address is set for External AAA Servers",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.9.1",
+   "title": "Ensure a complex Root Password is Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.9.2",
+   "title": "Ensure Root Password is Unique",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.9.3",
+   "title": "Ensure SSH Key Authentication is not set for Root Login",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.1.1",
+   "title": "Ensure SSH Service is Configured if Remote CLI is Required",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.10.1.2",
+   "title": "Ensure SSH is Restricted to Version 2",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.1.3",
+   "title": "Ensure SSH Connection Limit is Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.1.4",
+   "title": "Ensure SSH Rate Limit is Configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.1.5",
+   "title": "Ensure Remote Root-Login is denied via SSH",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.1.6",
+   "title": "Ensure Strong Ciphers are set for SSH",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.1.7",
+   "title": "Ensure Only Suite B Ciphers are set for SSH",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.1.8",
+   "title": "Ensure Strong MACs are set for SSH",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.1.9",
+   "title": "Ensure Strong Key Exchange Methods are set for SSH",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.1.10",
+   "title": "Ensure Only Suite B Key Exchange Methods are set for SSH",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.1.11",
+   "title": "Ensure Strong Key Signing Algorithms are set for SSH",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.1.12",
+   "title": "Ensure Only Suite B Based Key Signing Algorithms are set for SSH",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.1.13",
+   "title": "Ensure SSH Key Authentication is Disabled",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.10.2.1",
+   "title": "Ensure Web-Management is not Set to HTTP",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.2.2",
+   "title": "Ensure Web-Management is Set to use HTTPS",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.2.3",
+   "title": "Ensure Web-Management is Set to use PKI Certificate for HTTPS",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.2.4",
+   "title": "Ensure Idle Timeout is Set for Web-Management",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.2.5",
+   "title": "Ensure Session Limited is Set for Web-Management",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.2.6",
+   "title": "Ensure Web-Management Interface Restriction is Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.2.7",
+   "title": "Ensure Web-Management Interface Restriction is set to OOB Management",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.3.1",
+   "title": "Ensure XNM-Clear-Text Service is Not Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.3.2",
+   "title": "Ensure XNM-SSL Connection Limit is Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.3.3",
+   "title": "Ensure XNM-SSL Rate Limit is Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.3.4",
+   "title": "Ensure XNM-SSL SSLv3 Support is Not Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.4.1",
+   "title": "Ensure NETCONF Rate Limit is Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.4.2",
+   "title": "Ensure NETCONF Connection Limit is Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.5.1",
+   "title": "Ensure REST is Not Set to HTTP",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.5.2",
+   "title": "Ensure REST is Set to HTTPS",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.5.3",
+   "title": "Ensure REST is Set to use PKI Certificate for HTTPS",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.5.4",
+   "title": "Ensure REST HTTPS is Set to use Mutual Authentication",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.5.5",
+   "title": "Ensure REST HTTPS Cipher List is Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.5.6",
+   "title": "Ensure REST HTTPS Cipher List is Set to Suite B Only",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.5.7",
+   "title": "Ensure REST API Explorer is Not Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.5.8",
+   "title": "Ensure REST Allowed Sources is Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.5.9",
+   "title": "Ensure REST Connection Limit is Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.5.10",
+   "title": "Ensure REST Service Address is Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.5.11",
+   "title": "Ensure REST Service Address is Set to OOB Management Only",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.6",
+   "title": "Ensure Telnet is Not Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.7",
+   "title": "Ensure Reverse Telnet is Not Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.8",
+   "title": "Ensure FTP Service is Not Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.9",
+   "title": "Ensure Finger Service is Not Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10.10",
+   "title": "Ensure Unused DHCP Service is Not Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.11.1",
+   "title": "Ensure Auxiliary Port is Set to Disabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.11.2",
+   "title": "Ensure Auxiliary Port is Set as Insecure If Used",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.11.3",
+   "title": "Ensure Console Port is Set to Disabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.11.4",
+   "title": "Ensure Console Port is Set as Insecure",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.11.5",
+   "title": "Ensure Log-out-on-disconnect is Set for Console",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.12.1",
+   "title": "Ensure External SYSLOG Host is Set with Any Facility and Informational Severity",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.12.2",
+   "title": "Ensure At Least 2 External SYSLOG Hosts are Set with Any/Info",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.12.3",
+   "title": "Ensure Local Logging is Set for Firewall Events",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.12.4",
+   "title": "Ensure Local Logging is Set for Authentication and Authorization Events",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.12.5",
+   "title": "Ensure Local Logging is Set for Interactive-Commands",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.12.6",
+   "title": "Ensure Local Logging is Set to Messages File",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.13",
+   "title": "Ensure Autoinstallation is Set to Disabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.14",
+   "title": "Ensure Configuration File Encryption is Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.15",
+   "title": "Ensure Multicast Echo is Set to Disabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.16",
+   "title": "Ensure Ping Record Route is Set to Disabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.17",
+   "title": "Ensure Ping Timestamps are Set to Disabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.18",
+   "title": "Ensure Time-Zone is Set to UTC",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.19",
+   "title": "Ensure Hostname is Not Set to Device Make or Model",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.20",
+   "title": "Ensure Default Address Selection is Set",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.21",
+   "title": "Ensure ICMP Redirects are Disabled for IPv4",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.22",
+   "title": "Ensure ICMP Redirects are Disabled for IPv6",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.23",
+   "title": "Ensure Password is Set for PIC-Console-Authentication",
+   "kind": "Automated"
+  }
+ ],
+ "CIS_Palo_Alto_Firewall_10_Benchmark_v1.3.0": [
+  {
+   "section": "1.1.1.1",
+   "title": "Syslog logging should be configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.1.2",
+   "title": "SNMPv3 traps should be configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.2",
+   "title": "Ensure 'Login Banner' is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.3",
+   "title": "Ensure 'Enable Log on High DP Load' is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.1",
+   "title": "Ensure 'Permitted IP Addresses' is set to those necessary for device management",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.2",
+   "title": "Ensure 'Permitted IP Addresses' is set for all management profiles where SSH, HTTPS, or SNMP is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.3",
+   "title": "Ensure HTTP and Telnet options are disabled for the management interface",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.4",
+   "title": "Ensure HTTP and Telnet options are disabled for all management profiles",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.5",
+   "title": "Ensure valid certificate is set for browser-based administrator interface",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.1",
+   "title": "Ensure 'Minimum Password Complexity' is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.2",
+   "title": "Ensure 'Minimum Length' is greater than or equal to 12",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.3",
+   "title": "Ensure 'Minimum Uppercase Letters' is greater than or equal to 1",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.4",
+   "title": "Ensure 'Minimum Lowercase Letters' is greater than or equal to 1",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.5",
+   "title": "Ensure 'Minimum Numeric Letters' is greater than or equal to 1",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.6",
+   "title": "Ensure 'Minimum Special Characters' is greater than or equal to 1",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.7",
+   "title": "Ensure 'Required Password Change Period' is less than or equal to 90 days",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.3.8",
+   "title": "Ensure 'New Password Differs By Characters' is greater than or equal to 3",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.9",
+   "title": "Ensure 'Prevent Password Reuse Limit' is set to 24 or more passwords",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.10",
+   "title": "Ensure 'Password Profiles' do not exist",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.1",
+   "title": "Ensure 'Idle timeout' is less than or equal to 10 minutes for device management",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.2",
+   "title": "Ensure 'Failed Attempts' and 'Lockout Time' for Authentication Profile are properly configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.1",
+   "title": "Ensure 'V3' is selected for SNMP polling",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.6.1",
+   "title": "Ensure 'Verify Update Server Identity' is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.6.2",
+   "title": "Ensure redundant NTP servers are configured appropriately",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.6.3",
+   "title": "Ensure that the Certificate Securing Remote Access VPNs is Valid",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.7.1",
+   "title": "Enabling Post-Quantum (PQ) on IKEv2 VPNs",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1",
+   "title": "Ensure that IP addresses are mapped to usernames",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2",
+   "title": "Ensure that WMI probing is disabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.3",
+   "title": "Ensure that User-ID is only enabled for internal trusted interfaces",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4",
+   "title": "Ensure that 'Include/Exclude Networks' is used if User-ID is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.5",
+   "title": "Ensure that the User-ID Agent has minimal permissions if User-ID is enabled",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.6",
+   "title": "Ensure that the User-ID service account does not have interactive logon rights",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.7",
+   "title": "Ensure remote access capabilities for the User-ID service account are forbidden.",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.8",
+   "title": "Ensure that security policies restrict User-ID Agent traffic from crossing into untrusted zones",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.1",
+   "title": "Ensure a fully-synchronized High Availability peer is configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.2",
+   "title": "Ensure 'High Availability' requires Link Monitoring and/or Path Monitoring",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.3",
+   "title": "Ensure 'Passive Link State' and 'Preemptive' are configured appropriately",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.1",
+   "title": "Ensure 'Antivirus Update Schedule' is set to download and install updates hourly",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2",
+   "title": "Ensure 'Applications and Threats Update Schedule' is set to download and install updates at daily or shorter intervals",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.1",
+   "title": "Ensure that WildFire file size upload limits are maximized",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.2",
+   "title": "Ensure a WildFire Analysis profile is enabled for all security policies",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.3",
+   "title": "Ensure forwarding of decrypted content to WildFire is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.4",
+   "title": "Ensure all WildFire session information settings are enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.5",
+   "title": "Ensure alerts are enabled for malicious files detected by WildFire",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.6",
+   "title": "Ensure 'WildFire Update Schedule' is set to download and install updates in real-time",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.7",
+   "title": "Choosing Wildfire public cloud region",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.1",
+   "title": "Ensure that antivirus profiles are set to reset-both on all decoders except 'imap' and 'pop3'",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.2",
+   "title": "Ensure a secure antivirus profile is applied to all relevant security policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.3",
+   "title": "Ensure an anti-spyware profile is configured to block on specified spyware severity levels, categories, and threats",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.4",
+   "title": "Ensure DNS sinkholing is configured on all anti-spyware profiles in use",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.5",
+   "title": "Ensure a secure anti-spyware profile is applied to all security policies permitting traffic to the Internet",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6",
+   "title": "Ensure a Vulnerability Protection Profile is set to block attacks against critical and high vulnerabilities, and set to default on medium, low, and informational vulnerabilities",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.7",
+   "title": "Ensure a secure Vulnerability Protection Profile is applied to all security rules allowing traffic",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.8",
+   "title": "Ensure that PAN-DB URL Filtering is used",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.9",
+   "title": "Ensure that URL Filtering uses the action of \u201cblock\u201d or \u201coverride\u201d on the URL categories",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10",
+   "title": "Ensure that access to every URL is logged",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.11",
+   "title": "Ensure all HTTP Header Logging options are enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.12",
+   "title": "Ensure secure URL filtering is enabled for all security policies allowing traffic to the Internet",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.13",
+   "title": "Ensure alerting after a threshold of credit card or Social Security numbers is detected is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.14",
+   "title": "Ensure a secure Data Filtering profile is applied to all security policies allowing traffic to or from the Internet",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.15",
+   "title": "Ensure that a Zone Protection Profile with an enabled SYN Flood Action of SYN Cookies is attached to all untrusted zones",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.16",
+   "title": "Ensure that a Zone Protection Profile with tuned Flood Protection settings enabled for all flood types is attached to all untrusted zones",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.17",
+   "title": "Ensure that all zones have Zone Protection Profiles with all Reconnaissance Protection settings enabled, tuned, and set to appropriate actions",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.18",
+   "title": "Ensure all zones have Zone Protection Profiles that drop specially crafted packets",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.19",
+   "title": "Ensure that User Credential Submission uses the action of \u201cblock\u201d or \u201ccontinue\u201d on the URL categories",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.20",
+   "title": "Ensure that 'Wildfire Inline ML Action' on antivirus profiles are set to reset-both on all decoders except 'imap' and 'pop3'",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.21",
+   "title": "Ensure that 'Wildfire Inline ML' on antivirus profiles are set to enable for all file types",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.22",
+   "title": "Ensure that 'Inline Cloud Analysis' on Vulnerability Protection profiles are enabled if 'Advanced Threat Prevention' is available",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.23",
+   "title": "Ensure that 'Cloud Inline Categorization' on URL Filtering profiles are enabled if 'Advanced Threat Prevention' is available",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.24",
+   "title": "Ensure that 'Inline Cloud Analysis' on Anti-Spyware profiles are enabled if 'Advanced Threat Prevention' is available",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.25",
+   "title": "Ensure that 'DNS Policies' is configured on Anti-Spyware profiles if 'DNS Security' license is available",
+   "kind": "Manual"
+  },
+  {
+   "section": "7.1",
+   "title": "Ensure application security policies exist when allowing traffic from an untrusted zone to a more trusted zone",
+   "kind": "Automated"
+  },
+  {
+   "section": "7.2",
+   "title": "Ensure 'Service setting of ANY' in a security policy allowing traffic does not exist",
+   "kind": "Automated"
+  },
+  {
+   "section": "7.3",
+   "title": "Ensure 'Security Policy' denying any/all traffic to/from IP addresses on Trusted Threat Intelligence Sources Exists",
+   "kind": "Automated"
+  },
+  {
+   "section": "7.4",
+   "title": "Ensure that logging is enabled on built-in default security policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "8.1",
+   "title": "Ensure 'SSL Forward Proxy Policy' for traffic destined to the Internet is configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "8.2",
+   "title": "Ensure 'SSL Inbound Inspection' is required for all untrusted traffic destined for servers using SSL or TLS",
+   "kind": "Manual"
+  },
+  {
+   "section": "8.3",
+   "title": "Ensure that the Certificate used for Decryption is Trusted",
+   "kind": "Automated"
+  }
+ ],
+ "CIS_Palo_Alto_Firewall_11_Benchmark_v1.2.1": [
+  {
+   "section": "1.1.1.1",
+   "title": "Syslog logging should be configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.1.2",
+   "title": "SNMPv3 traps should be configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.2",
+   "title": "Ensure 'Login Banner' is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.3",
+   "title": "Ensure 'Enable Log on High DP Load' is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.1",
+   "title": "Ensure 'Permitted IP Addresses' is set to those necessary for device management",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.2.2",
+   "title": "Ensure 'Permitted IP Addresses' is set for all management profiles where SSH, HTTPS, or SNMP is enabled",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.2.3",
+   "title": "Ensure HTTP and Telnet options are disabled for the management interface",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.4",
+   "title": "Ensure HTTP and Telnet options are disabled for all management profiles",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.2.5",
+   "title": "Ensure valid certificate is set for browser-based administrator interface",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.3.1",
+   "title": "Ensure 'Minimum Password Complexity' is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.2",
+   "title": "Ensure 'Minimum Length' is greater than or equal to 12",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.3",
+   "title": "Ensure 'Minimum Uppercase Letters' is greater than or equal to 1",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.4",
+   "title": "Ensure 'Minimum Lowercase Letters' is greater than or equal to 1",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.5",
+   "title": "Ensure 'Minimum Numeric Letters' is greater than or equal to 1",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.6",
+   "title": "Ensure 'Minimum Special Characters' is greater than or equal to 1",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.7",
+   "title": "Ensure 'Required Password Change Period' is less than or equal to 90 days",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.8",
+   "title": "Ensure 'New Password Differs By Characters' is greater than or equal to 3",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.9",
+   "title": "Ensure 'Prevent Password Reuse Limit' is set to 24 or more passwords",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.3.10",
+   "title": "Ensure 'Password Profiles' do not exist",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.1",
+   "title": "Ensure 'Idle timeout' is less than or equal to 10 minutes for device management",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.4.2",
+   "title": "Ensure 'Failed Attempts' and 'Lockout Time' for Authentication Profile are properly configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.5.1",
+   "title": "Ensure 'V3' is selected for SNMP polling",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.6.1",
+   "title": "Ensure 'Verify Update Server Identity' is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.6.2",
+   "title": "Ensure redundant NTP servers are configured appropriately",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.6.3",
+   "title": "Ensure that the Certificate Securing Remote Access VPNs is Valid",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.7.1",
+   "title": "Enabling Post-Quantum (PQ) on IKEv2 VPNs",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1",
+   "title": "Ensure that IP addresses are mapped to usernames",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.2",
+   "title": "Ensure that WMI probing is disabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.3",
+   "title": "Ensure that User-ID is only enabled for internal trusted interfaces",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.4",
+   "title": "Ensure that 'Include/Exclude Networks' is used if User-ID is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.5",
+   "title": "Ensure that the User-ID Agent has minimal permissions if User-ID is enabled",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.6",
+   "title": "Ensure that the User-ID service account does not have interactive logon rights",
+   "kind": "Automated"
+  },
+  {
+   "section": "2.7",
+   "title": "Ensure remote access capabilities for the User-ID service account are forbidden.",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.8",
+   "title": "Ensure that security policies restrict User-ID Agent traffic from crossing into untrusted zones",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.1",
+   "title": "Ensure a fully-synchronized High Availability peer is configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.2",
+   "title": "Ensure 'High Availability' requires Link Monitoring and/or Path Monitoring",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.3",
+   "title": "Ensure 'Passive Link State' and 'Preemptive' are configured appropriately",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.1",
+   "title": "Ensure 'Antivirus Update Schedule' is set to download and install updates hourly",
+   "kind": "Automated"
+  },
+  {
+   "section": "4.2",
+   "title": "Ensure 'Applications and Threats Update Schedule' is set to download and install updates at daily or shorter intervals",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.1",
+   "title": "Ensure that WildFire file size upload limits are maximized",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.2",
+   "title": "Ensure a WildFire Analysis profile is enabled for all security policies",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.3",
+   "title": "Ensure forwarding of decrypted content to WildFire is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.4",
+   "title": "Ensure all WildFire session information settings are enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.5",
+   "title": "Ensure alerts are enabled for malicious files detected by WildFire",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.6",
+   "title": "Ensure 'WildFire Update Schedule' is set to download and install updates in real-time",
+   "kind": "Automated"
+  },
+  {
+   "section": "5.7",
+   "title": "Choosing Wildfire public cloud region",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.8",
+   "title": "Ensure that 'Inline Cloud Analysis' on Wildfire profiles is enabled",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.1",
+   "title": "Ensure that antivirus profiles are set to reset-both on all decoders except 'imap' and 'pop3'",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.2",
+   "title": "Ensure a secure antivirus profile is applied to all relevant security policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.3",
+   "title": "Ensure an anti-spyware profile is configured to block on specified spyware severity levels, categories, and threats",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.4",
+   "title": "Ensure DNS sinkholing is configured on all anti-spyware profiles in use",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.5",
+   "title": "Ensure a secure anti-spyware profile is applied to all security policies permitting traffic to the Internet",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.6",
+   "title": "Ensure a Vulnerability Protection Profile is set to block attacks against critical and high vulnerabilities, and set to default on medium, low, and informational vulnerabilities",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.7",
+   "title": "Ensure a secure Vulnerability Protection Profile is applied to all security rules allowing traffic",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.8",
+   "title": "Ensure that PAN-DB URL Filtering is used",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.9",
+   "title": "Ensure that URL Filtering uses the action of \u201cblock\u201d or \u201coverride\u201d on the <enterprise approved value> URL categories",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.10",
+   "title": "Ensure that access to every URL is logged",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.11",
+   "title": "Ensure all HTTP Header Logging options are enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.12",
+   "title": "Ensure secure URL filtering is enabled for all security policies allowing traffic to the Internet",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.13",
+   "title": "Ensure alerting after a threshold of credit card or Social Security numbers is detected is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.14",
+   "title": "Ensure a secure Data Filtering profile is applied to all security policies allowing traffic to or from the Internet",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.15",
+   "title": "Ensure that a Zone Protection Profile with an enabled SYN Flood Action of SYN Cookies is attached to all untrusted zones",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.16",
+   "title": "Ensure that a Zone Protection Profile with tuned Flood Protection settings enabled for all flood types is attached to all untrusted zones",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.17",
+   "title": "Ensure that all zones have Zone Protection Profiles with all Reconnaissance Protection settings enabled, tuned, and set to appropriate actions",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.18",
+   "title": "Ensure all zones have Zone Protection Profiles that drop specially crafted packets",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.19",
+   "title": "Ensure that User Credential Submission uses the action of \u201cblock\u201d or \u201ccontinue\u201d on the URL categories",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.20",
+   "title": "Ensure that 'Wildfire Inline ML Action' on antivirus profiles are set to reset-both on all decoders except 'imap' and 'pop3'",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.21",
+   "title": "Ensure that 'Wildfire Inline ML' on antivirus profiles are set to enable for all file types",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.22",
+   "title": "Ensure that 'Inline Cloud Analysis' on Vulnerability Protection profiles are enabled if 'Advanced Threat Prevention' is available",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.23",
+   "title": "Ensure that 'Cloud Inline Categorization' on URL Filtering profiles are enabled if 'Advanced Threat Prevention' is available",
+   "kind": "Automated"
+  },
+  {
+   "section": "6.24",
+   "title": "Ensure that 'Inline Cloud Analysis' on Anti-Spyware profiles are enabled if 'Advanced Threat Prevention' is available",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.25",
+   "title": "Ensure that 'DNS Policies' is configured on Anti-Spyware profiles if 'DNS Security' license is available",
+   "kind": "Manual"
+  },
+  {
+   "section": "7.1",
+   "title": "Ensure application security policies exist when allowing traffic from an untrusted zone to a more trusted zone",
+   "kind": "Automated"
+  },
+  {
+   "section": "7.2",
+   "title": "Ensure 'Service setting of ANY' in a security policy allowing traffic does not exist",
+   "kind": "Automated"
+  },
+  {
+   "section": "7.3",
+   "title": "Ensure 'Security Policy' denying any/all traffic to/from IP addresses on Trusted Threat Intelligence Sources Exists",
+   "kind": "Automated"
+  },
+  {
+   "section": "7.4",
+   "title": "Ensure that logging is enabled on built-in default security policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "8.1",
+   "title": "Ensure 'SSL Forward Proxy Policy' for traffic destined to the Internet is configured",
+   "kind": "Automated"
+  },
+  {
+   "section": "8.2",
+   "title": "Ensure 'SSL Inbound Inspection' is required for all untrusted traffic destined for servers using SSL or TLS",
+   "kind": "Manual"
+  },
+  {
+   "section": "8.3",
+   "title": "Ensure that the Certificate used for Decryption is Trusted",
+   "kind": "Manual"
+  }
+ ],
+ "CIS_Sophos_Firewall_v21_Benchmark_v1.0.0": [
+  {
+   "section": "1.1.1",
+   "title": "Ensure admin session 'logout' for inactivity and 'block' is configured for failed sign-in",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.2",
+   "title": "Ensure login disclaimer is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.3",
+   "title": "Ensure NTP servers are configured appropriately",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.4",
+   "title": "Ensure SSL server certificate for remote SSL VPN is configured correctly",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.1.5",
+   "title": "Ensure password complexity check is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.6",
+   "title": "Ensure management access to the device is restricted from selected IP addresses and disable from WAN Zone",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.7",
+   "title": "Ensure valid certificate is set for web browser used to access Webadmin interface",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.1",
+   "title": "Ensure SNMPv3 is selected for queries and traps",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.2.2",
+   "title": "Ensure notification is configured to send system and security events",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1",
+   "title": "Ensure Firewall rules are configured to identify users before authorizing access",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.2",
+   "title": "Ensure Encrypted connection is used in connecting external Active Directory and LDAP",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1",
+   "title": "Ensure Firewall rules are configured to identify users before authorizing access",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.2",
+   "title": "Ensure Encrypted connection is used in connecting external Active Directory and LDAP",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.1",
+   "title": "Ensure \"Fully Synchronized\" High Availability peer is configured",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.2",
+   "title": "Ensure 'Pattern updates' is set to download and install updates every 15 minutes",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.3",
+   "title": "Ensure \u2018Hotfix\u2019 is set to \u2018Allow Automatic Installation of hotfixes\u2019",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.4",
+   "title": "Ensure Sophos Firewall takes encrypted backup of the configuration and send to designated email address with scheduled frequency",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.5",
+   "title": "Ensure No Expired Subscription Licenses",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.6",
+   "title": "Ensure Site-to-Site IPSec VPN is not configured with \"Aggressive Mode\"",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.7",
+   "title": "Ensure Logging is enabled on firewall rules and configured to send logs to the external syslog server",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.1",
+   "title": "Ensure 'Sophos X-Ops threat feeds (Advanced threat protection)' is set to \u2018Enabled\u2019 and Policy is set to \u2018Log and drop\u2019",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.2",
+   "title": "Ensure Zero-day protection is enabled at the firewall rule for web protection and does not exclude any file type from zero-day protection analysis",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.3",
+   "title": "Ensure Zero-day protection is enabled for Email Protection and set to MTA mode",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.4",
+   "title": "Ensure Synchronized Security Heartbeat is enforced on Firewall Rules",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.5",
+   "title": "MDR Threat Feeds",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.6",
+   "title": "Third-party threat feeds",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.1",
+   "title": "Ensure Web Policy is configured to block inappropriate URLs, Malware and content scanning is configured correctly.",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.2",
+   "title": "Ensure SSL/TLS inspection rules is enabled to all relevant firewall policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.3",
+   "title": "Ensure Application filter is set to block high risk (Risk Level 4 and 5) applications",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.4",
+   "title": "Ensure Intrusion Prevention(IPS) policy is configured on active firewall rules",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.5",
+   "title": "Ensure Web Application Firewall (WAF) is configured with appropriate protection policies in all the WAF rules in use",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.6",
+   "title": "Ensure Email protection is configured with appropriate protection policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.7",
+   "title": "Ensure DoS & Spoof Protection is enabled with the appropriate settings",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.8",
+   "title": "Ensure Firewall Rules with SMB, Netbios, RDP and other unencrypted protocols should not be directly accessible from WAN Zone",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.9",
+   "title": "Ensure Wireless Protection is configured with secure configuration",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.10",
+   "title": "Ensure No Firewall Rules with source `ANY`, service `ANY` and destination `ANY` from `WAN` Zone",
+   "kind": "Manual"
+  }
+ ],
+ "CIS_Sophos_Firewall_v22_Benchmark_v1.0.0": [
+  {
+   "section": "1.1.1",
+   "title": "Ensure admin session 'logout' for inactivity and 'block' is configured for failed sign-in",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.2",
+   "title": "Ensure login disclaimer is set",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.3",
+   "title": "Ensure NTP servers are configured appropriately",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.1.4",
+   "title": "Ensure SSL server certificate for remote SSL VPN is configured correctly",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.1.5",
+   "title": "Ensure password complexity check is enabled",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.1.6",
+   "title": "Ensure management access to the device is restricted from selected IP addresses and disable from WAN Zone",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.1.7",
+   "title": "Ensure valid certificate is set for web browser used to access Webadmin interface",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.1.8",
+   "title": "Ensure MFA for Web console access and remote access VPN",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.1.9",
+   "title": "Ensure MFA for default admin",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.1.10",
+   "title": "Set Hostname",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.1",
+   "title": "Ensure SNMPv3 is selected for queries and traps",
+   "kind": "Automated"
+  },
+  {
+   "section": "1.2.2",
+   "title": "Ensure notification is configured to send system and security events",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1",
+   "title": "Ensure Firewall rules are configured to identify users before authorizing access",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.2",
+   "title": "Ensure Encrypted connection is used in connecting external Active Directory and LDAP",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1",
+   "title": "Ensure \"Fully Synchronized\" High Availability peer is configured",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.2",
+   "title": "Ensure 'Pattern updates' is set to download and install updates every 15 minutes",
+   "kind": "Automated"
+  },
+  {
+   "section": "3.3",
+   "title": "Ensure \u2018Hotfix\u2019 is set to \u2018Allow Automatic Installation of hotfixes\u2019",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.4",
+   "title": "Ensure Sophos Firewall takes encrypted backup of the configuration and send to designated email address with scheduled frequency",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.5",
+   "title": "Ensure No Expired Subscription Licenses",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.6",
+   "title": "Ensure Site-to-Site IPSec VPN is not configured with \"Aggressive Mode\"",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.7",
+   "title": "Ensure Logging is enabled on firewall rules and configured to send logs to the external syslog server",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.1",
+   "title": "Ensure 'Sophos X-Ops threat feeds (Advanced threat protection)' is set to \u2018Enabled\u2019 and Policy is set to \u2018Log and drop\u2019",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.2",
+   "title": "Ensure Zero-day protection is enabled at the firewall rule for web protection and does not exclude any file type from zero-day protection analysis",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.3",
+   "title": "Ensure Zero-day protection is enabled for Email Protection and set to MTA mode",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.4",
+   "title": "Ensure Synchronized Security Heartbeat is enforced on Firewall Rules",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.5",
+   "title": "Ensure MDR Threat Feeds is enabled",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.6",
+   "title": "Ensure Third-party Threat Feeds is enabled",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.7",
+   "title": "Ensure NDR Essentials is enabled and configured",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.1",
+   "title": "Ensure Web Policy is configured to block inappropriate URLs, Malware and content scanning is configured correctly.",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.2",
+   "title": "Ensure SSL/TLS inspection rules is enabled to all relevant firewall policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.3",
+   "title": "Ensure Application filter is set to block high risk (Risk Level 4 and 5) applications",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.4",
+   "title": "Ensure Intrusion Prevention(IPS) policy is configured on active firewall rules",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.5",
+   "title": "Ensure Web Application Firewall (WAF) is configured with appropriate protection policies in all the WAF rules in use",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.6",
+   "title": "Ensure Email protection is configured with appropriate protection policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.7",
+   "title": "Ensure DoS & Spoof Protection is enabled with the appropriate settings",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.8",
+   "title": "Ensure Firewall Rules with SMB, Netbios, RDP and other unencrypted protocols should not be directly accessible from WAN Zone",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.9",
+   "title": "Ensure Wireless Protection is configured with secure configuration",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.10",
+   "title": "Ensure No Firewall Rules with source `ANY`, service `ANY` and destination `ANY` from `WAN` Zone",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.11",
+   "title": "Ensure a Optimal Firewall health check score",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.12",
+   "title": "Ensure Sophos DNS protection is configured",
+   "kind": "Manual"
+  }
+ ],
+ "CIS_pfSense_Firewall_Benchmark_v1.1.1": [
+  {
+   "section": "1.1",
+   "title": "Ensure SSH warning banner is configured",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.2",
+   "title": "Ensure AutoConfigBackup is enable",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.3",
+   "title": "Ensure 'Message Of The Day (MOTD)' is set",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.4",
+   "title": "Ensure Hostname is set",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.5",
+   "title": "Ensure DNS server is configured",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.6",
+   "title": "Ensure IPv6 is disabled if not used",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.7",
+   "title": "Ensure 'DNS Rebind Check' is unchecked",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.8",
+   "title": "Ensure Web Management is Set to use HTTPS",
+   "kind": "Manual"
+  },
+  {
+   "section": "1.9",
+   "title": "Ensure a synchronized High Availability peer is configured",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.1",
+   "title": "Ensure Sessions Timeout is set to less than or equal to 10 Minutes",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.2",
+   "title": "Ensure LDAP or RADIUS server configured",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.3",
+   "title": "Ensure Console Menu is Password Protected",
+   "kind": "Manual"
+  },
+  {
+   "section": "2.4",
+   "title": "Ensure all default accounts are either disabled or utilize strong passwords",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.1",
+   "title": "Ensure 'Local Account status' is set to 'Disabled'",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.2",
+   "title": "Ensure Login Protection Threshold is set to 30 or less",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.3",
+   "title": "Ensure Allow access again after time is set to 300 or more second",
+   "kind": "Manual"
+  },
+  {
+   "section": "3.4",
+   "title": "Ensure default password of admin is changed",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.1.1",
+   "title": "Ensure no Allow Rule with Any in Destination Field present in the Firewall Rules",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.1.2",
+   "title": "Ensure no Allow Rule with Any in Source field present in the Firewall Rules",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.1.3",
+   "title": "Ensure no Allow Rule with Any in Services field present in the Firewall Rules",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.1.4",
+   "title": "Ensure there are no Unused Policies",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.1.5",
+   "title": "Ensure Logging is Enable for All Firewall Rules",
+   "kind": "Manual"
+  },
+  {
+   "section": "4.1.6",
+   "title": "Ensure ICMP Request is securely configured",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.1.1",
+   "title": "Ensure SNMP traps receivers is set",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.1.2",
+   "title": "Ensure SNMP traps is enabled",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.1.3",
+   "title": "Ensure that the add-on package NET-SNMP is installed and configured securely",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.2.1",
+   "title": "Ensure time zone is properly configured",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.3.1",
+   "title": "Ensure 'DNSSEC' is Enable on DNS Service",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.4.1",
+   "title": "Ensure RADIUS or LDAP are being used for VPN Authentication",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.4.2",
+   "title": "Apply a Trusted Signed Certificate for VPN Portal",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.4.3",
+   "title": "Ensure that OpenVPN is configured to use TLS encryption for secure communications.",
+   "kind": "Manual"
+  },
+  {
+   "section": "5.5.1",
+   "title": "Ensure that OpenVPN use strong ciphers or hashing algorithms",
+   "kind": "Manual"
+  },
+  {
+   "section": "6.1",
+   "title": "Ensure syslog is configured",
+   "kind": "Manual"
+  }
+ ]
+}
