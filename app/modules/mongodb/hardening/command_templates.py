@@ -90,24 +90,9 @@ _register(MongoDBHardeningTemplate(
     requires_service_restart=True,
 ))
 
-# MONGO-L1-005 (CIS 2.4): Enforce SCRAM-SHA-256 authentication
+# MONGO-L2-017 (CIS 5.3): Do not suppress log detail
 _register(MongoDBHardeningTemplate(
-    check_id="MONGO-L1-005",
-    description="Configure SCRAM-SHA-256 as the authentication mechanism",
-    commands=[
-        "cp -f /etc/mongod.conf /etc/mongod.conf.bak",
-        "if grep -qE '^[[:space:]]+authenticationMechanisms[[:space:]]*:' /etc/mongod.conf; then sed -i -E 's/^([[:space:]]+authenticationMechanisms[[:space:]]*:[[:space:]]*).*/\\1SCRAM-SHA-256/' /etc/mongod.conf; elif grep -q '^setParameter:' /etc/mongod.conf; then sed -i '/^setParameter:/a\\  authenticationMechanisms: SCRAM-SHA-256' /etc/mongod.conf; else printf '\\nsetParameter:\\n  authenticationMechanisms: SCRAM-SHA-256\\n' >> /etc/mongod.conf; fi",
-        "systemctl restart mongod 2>/dev/null || service mongod restart 2>/dev/null || true",
-    ],
-    verify_commands=[
-        "grep -qE '^[[:space:]]+authenticationMechanisms[[:space:]]*:[[:space:]]*SCRAM-SHA-256' /etc/mongod.conf && echo 'PASS' || echo 'FAIL'",
-    ],
-    requires_service_restart=True,
-))
-
-# MONGO-L1-017 (CIS 5.3): Do not suppress log detail
-_register(MongoDBHardeningTemplate(
-    check_id="MONGO-L1-017",
+    check_id="MONGO-L2-017",
     description="Disable systemLog.quiet so logging captures full detail",
     commands=[
         "cp -f /etc/mongod.conf /etc/mongod.conf.bak",
@@ -120,9 +105,9 @@ _register(MongoDBHardeningTemplate(
     requires_service_restart=True,
 ))
 
-# MONGO-L1-018 (CIS 5.4): Enable log appending
+# MONGO-L2-018 (CIS 5.4): Enable log appending
 _register(MongoDBHardeningTemplate(
-    check_id="MONGO-L1-018",
+    check_id="MONGO-L2-018",
     description="Enable systemLog.logAppend to preserve log history across restarts",
     commands=[
         "cp -f /etc/mongod.conf /etc/mongod.conf.bak",
@@ -137,24 +122,9 @@ _register(MongoDBHardeningTemplate(
 
 # MONGO-L1-019 (CIS 6.1) — HTTP status interface must be off.
 # Only flip an explicit `enabled: true` inside the http: block; the audit
-# passes when the block is absent, so a failing host always has the line.
+# MONGO-L2-021 (CIS 6.3): OS resource limits for mongod
 _register(MongoDBHardeningTemplate(
-    check_id="MONGO-L1-019",
-    description="Disable the legacy HTTP status interface (net.http.enabled)",
-    commands=[
-        "cp -f /etc/mongod.conf /etc/mongod.conf.bak",
-        "sed -i -E '/^[[:space:]]*http:/,/^[^[:space:]]/ s/^([[:space:]]+enabled[[:space:]]*:[[:space:]]*)true/\\1false/' /etc/mongod.conf",
-        "systemctl restart mongod 2>/dev/null || service mongod restart 2>/dev/null || true",
-    ],
-    verify_commands=[
-        "sed -n '/^[[:space:]]*http:/,/^[^[:space:]]/p' /etc/mongod.conf | grep -qE 'enabled[[:space:]]*:[[:space:]]*true' && echo 'FAIL' || echo 'PASS'",
-    ],
-    requires_service_restart=True,
-))
-
-# MONGO-L1-021 (CIS 6.3): OS resource limits for mongod
-_register(MongoDBHardeningTemplate(
-    check_id="MONGO-L1-021",
+    check_id="MONGO-L2-021",
     description="Raise OS resource limits (nofile/nproc 64000) for mongod",
     commands=[
         "printf 'mongod soft nofile 64000\\nmongod hard nofile 64000\\nmongod soft nproc 64000\\nmongod hard nproc 64000\\n' > /etc/security/limits.d/99-mongodb.conf",
@@ -183,47 +153,32 @@ _register(MongoDBHardeningTemplate(
     requires_service_restart=True,
 ))
 
-# MONGO-L1-023 (CIS 6.5): HTTP interface off (same edit as 6.1)
+# MONGO-L2-029 (CIS 4.1): Disable legacy TLS protocols
 _register(MongoDBHardeningTemplate(
-    check_id="MONGO-L1-023",
-    description="Disable the embedded HTTP interface (net.http.enabled)",
+    check_id="MONGO-L2-029",
+    description="Disable TLS 1.0 and TLS 1.1 (net.tls.disabledProtocols)",
     commands=[
         "cp -f /etc/mongod.conf /etc/mongod.conf.bak",
-        "sed -i -E '/^[[:space:]]*http:/,/^[^[:space:]]/ s/^([[:space:]]+enabled[[:space:]]*:[[:space:]]*)true/\\1false/' /etc/mongod.conf",
+        "if grep -qE '^[[:space:]]+disabledProtocols[[:space:]]*:' /etc/mongod.conf; then sed -i -E 's/^([[:space:]]+disabledProtocols[[:space:]]*:[[:space:]]*).*/\\1TLS1_0,TLS1_1/' /etc/mongod.conf; else sed -i -E '/^[[:space:]]*(tls|ssl):/a\\    disabledProtocols: TLS1_0,TLS1_1' /etc/mongod.conf; fi",
         "systemctl restart mongod 2>/dev/null || service mongod restart 2>/dev/null || true",
     ],
     verify_commands=[
-        "sed -n '/^[[:space:]]*http:/,/^[^[:space:]]/p' /etc/mongod.conf | grep -qE 'enabled[[:space:]]*:[[:space:]]*true' && echo 'FAIL' || echo 'PASS'",
+        "grep -qE '^[[:space:]]+disabledProtocols[[:space:]]*:.*TLS1_0' /etc/mongod.conf && grep -qE '^[[:space:]]+disabledProtocols[[:space:]]*:.*TLS1_1' /etc/mongod.conf && echo 'PASS' || echo 'FAIL'",
     ],
     requires_service_restart=True,
 ))
 
-# MONGO-L1-024 (CIS 6.6): Disable JSONP access
+# MONGO-L1-030 (CIS 4.2): Disable weak protocols in the ssl block
 _register(MongoDBHardeningTemplate(
-    check_id="MONGO-L1-024",
-    description="Disable JSONP access via the HTTP interface",
+    check_id="MONGO-L1-030",
+    description="Disable TLS 1.0 and TLS 1.1 in the ssl block (net.ssl.disabledProtocols)",
     commands=[
         "cp -f /etc/mongod.conf /etc/mongod.conf.bak",
-        "sed -i -E 's/^([[:space:]]+JSONPEnabled[[:space:]]*:[[:space:]]*)true/\\1false/' /etc/mongod.conf",
+        "if grep -qE '^[[:space:]]+disabledProtocols[[:space:]]*:' /etc/mongod.conf; then sed -i -E 's/^([[:space:]]+disabledProtocols[[:space:]]*:[[:space:]]*).*/\\1TLS1_0,TLS1_1/' /etc/mongod.conf; else sed -i -E '/^[[:space:]]*(tls|ssl):/a\\    disabledProtocols: TLS1_0,TLS1_1' /etc/mongod.conf; fi",
         "systemctl restart mongod 2>/dev/null || service mongod restart 2>/dev/null || true",
     ],
     verify_commands=[
-        "grep -qE '^[[:space:]]+JSONPEnabled[[:space:]]*:[[:space:]]*true' /etc/mongod.conf && echo 'FAIL' || echo 'PASS'",
-    ],
-    requires_service_restart=True,
-))
-
-# MONGO-L1-025 (CIS 6.7): Disable the REST API
-_register(MongoDBHardeningTemplate(
-    check_id="MONGO-L1-025",
-    description="Disable the legacy REST API interface",
-    commands=[
-        "cp -f /etc/mongod.conf /etc/mongod.conf.bak",
-        "sed -i -E 's/^([[:space:]]+RESTInterfaceEnabled[[:space:]]*:[[:space:]]*)true/\\1false/' /etc/mongod.conf",
-        "systemctl restart mongod 2>/dev/null || service mongod restart 2>/dev/null || true",
-    ],
-    verify_commands=[
-        "grep -qE '^[[:space:]]+RESTInterfaceEnabled[[:space:]]*:[[:space:]]*true' /etc/mongod.conf && echo 'FAIL' || echo 'PASS'",
+        "grep -qE '^[[:space:]]+disabledProtocols[[:space:]]*:.*TLS1_0' /etc/mongod.conf && grep -qE '^[[:space:]]+disabledProtocols[[:space:]]*:.*TLS1_1' /etc/mongod.conf && echo 'PASS' || echo 'FAIL'",
     ],
     requires_service_restart=True,
 ))
@@ -236,7 +191,7 @@ _register(MongoDBHardeningTemplate(
         "KF=$(grep -E '^[[:space:]]*keyFile[[:space:]]*:' /etc/mongod.conf | awk '{print $2}' | head -1); if [ -n \"$KF\" ] && [ -e \"$KF\" ]; then chmod 600 \"$KF\"; chown mongod:mongod \"$KF\" 2>/dev/null || chown mongodb:mongodb \"$KF\" 2>/dev/null || true; fi",
     ],
     verify_commands=[
-        "KF=$(grep -E '^[[:space:]]*keyFile[[:space:]]*:' /etc/mongod.conf | awk '{print $2}' | head -1); if [ -z \"$KF\" ]; then echo 'FAIL - no keyFile configured (fix MONGO-L1-004 first)'; elif stat -c '%a' \"$KF\" 2>/dev/null | grep -qE '^(400|600)$'; then echo 'PASS'; else echo 'FAIL'; fi",
+        "KF=$(grep -E '^[[:space:]]*keyFile[[:space:]]*:' /etc/mongod.conf | awk '{print $2}' | head -1); if [ -z \"$KF\" ]; then echo 'FAIL - no keyFile configured (fix MONGO-L2-004 first)'; elif stat -c '%a' \"$KF\" 2>/dev/null | grep -qE '^(400|600)$'; then echo 'PASS'; else echo 'FAIL'; fi",
     ],
     requires_service_restart=False,
 ))
@@ -259,9 +214,9 @@ _register(MongoDBHardeningTemplate(
 # PARAMETERIZED TEMPLATES (require user-supplied values or defaults)
 # ===================================================================
 
-# MONGO-L1-004 (CIS 2.3): Configure keyfile for internal authentication
+# MONGO-L2-004 (CIS 2.3): Configure keyfile for internal authentication
 _register(MongoDBHardeningTemplate(
-    check_id="MONGO-L1-004",
+    check_id="MONGO-L2-004",
     description="Configure internal authentication keyfile ({KEYFILE_PATH})",
     commands=[
         "cp -f /etc/mongod.conf /etc/mongod.conf.bak",
@@ -274,22 +229,6 @@ _register(MongoDBHardeningTemplate(
     ],
     verify_commands=[
         "grep -qE '^[[:space:]]+keyFile[[:space:]]*:' /etc/mongod.conf && test -f {KEYFILE_PATH} && echo 'PASS' || echo 'FAIL'",
-    ],
-    requires_service_restart=True,
-))
-
-# MONGO-L1-007 (CIS 3.2): Restrict network binding
-_register(MongoDBHardeningTemplate(
-    check_id="MONGO-L1-007",
-    description="Restrict MongoDB network binding to authorized interfaces ({MONGO_BIND_IP})",
-    commands=[
-        "cp -f /etc/mongod.conf /etc/mongod.conf.bak",
-        "if grep -qE '^[[:space:]]+bindIpAll[[:space:]]*:' /etc/mongod.conf; then sed -i -E 's/^([[:space:]]+bindIpAll[[:space:]]*:[[:space:]]*).*/\\1false/' /etc/mongod.conf; fi",
-        "if grep -qE '^[[:space:]]+bindIp[[:space:]]*:' /etc/mongod.conf; then sed -i -E 's/^([[:space:]]+bindIp[[:space:]]*:[[:space:]]*).*/\\1{MONGO_BIND_IP}/' /etc/mongod.conf; elif grep -q '^net:' /etc/mongod.conf; then sed -i '/^net:/a\\  bindIp: {MONGO_BIND_IP}' /etc/mongod.conf; else printf '\\nnet:\\n  bindIp: {MONGO_BIND_IP}\\n' >> /etc/mongod.conf; fi",
-        "systemctl restart mongod 2>/dev/null || service mongod restart 2>/dev/null || true",
-    ],
-    verify_commands=[
-        "grep -qE '^[[:space:]]+bindIp[[:space:]]*:[[:space:]]*{MONGO_BIND_IP}' /etc/mongod.conf && echo 'PASS' || echo 'FAIL'",
     ],
     requires_service_restart=True,
 ))
@@ -365,9 +304,9 @@ _register(MongoDBHardeningTemplate(
     requires_service_restart=True,
 ))
 
-# MONGO-L2-020 (CIS 6.2): Set a non-default MongoDB listen port
+# MONGO-L1-020 (CIS 6.2): Set a non-default MongoDB listen port
 _register(MongoDBHardeningTemplate(
-    check_id="MONGO-L2-020",
+    check_id="MONGO-L1-020",
     description="Configure MongoDB to listen on a non-default port ({MONGO_PORT})",
     commands=[
         "cp -f /etc/mongod.conf /etc/mongod.conf.bak",

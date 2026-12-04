@@ -151,33 +151,29 @@ MONGODB_PARAMETER_REGISTRY: Dict[str, ParameterMetadata] = {
 
 MONGODB_CHECK_PARAMETER_MAP: Dict[str, List[str]] = {
     # Parameterized
-    "MONGO-L1-004": ["KEYFILE_PATH"],                                 # 2.3 cluster auth keyfile
-    "MONGO-L1-007": ["MONGO_BIND_IP"],                                # 3.2 bind interfaces
+    "MONGO-L2-004": ["KEYFILE_PATH"],                                 # 2.3 cluster auth keyfile
     "MONGO-L1-008": ["MONGO_SERVICE_USER"],                           # 3.3 service account
-    "MONGO-L1-012": ["TLS_CERT_FILE", "TLS_CA_FILE", "TLS_MODE"],     # 4.1 TLS in transit
+    "MONGO-L1-012": ["TLS_CERT_FILE", "TLS_CA_FILE", "TLS_MODE"],     # 4.3 TLS in transit
     "MONGO-L1-015": ["AUDIT_LOG_PATH", "AUDIT_FORMAT"],               # 5.1 audit logging
     "MONGO-L2-016": ["AUDIT_FILTER"],                                 # 5.2 audit filter
-    "MONGO-L2-020": ["MONGO_PORT"],                                   # 6.2 non-default port
+    "MONGO-L1-020": ["MONGO_PORT"],                                   # 6.1 non-default port
 
     # Auto-fixable (no required params)
     "MONGO-L1-002": [],   # 2.1 authorization enabled
     "MONGO-L1-003": [],   # 2.2 localhost bypass disabled
-    "MONGO-L1-005": [],   # 2.4 SCRAM-SHA-256
-    "MONGO-L1-017": [],   # 5.3 systemLog.quiet false
-    "MONGO-L1-018": [],   # 5.4 logAppend true
-    "MONGO-L1-019": [],   # 6.1 HTTP status interface off
-    "MONGO-L1-021": [],   # 6.3 OS resource limits
-    "MONGO-L2-022": [],   # 6.4 server-side JS disabled
-    "MONGO-L1-023": [],   # 6.5 HTTP interface off
-    "MONGO-L1-024": [],   # 6.6 JSONP off
-    "MONGO-L1-025": [],   # 6.7 REST API off
+    "MONGO-L2-017": [],   # 5.3 systemLog.quiet false
+    "MONGO-L2-018": [],   # 5.4 logAppend true
+    "MONGO-L2-021": [],   # 6.2 OS resource limits
+    "MONGO-L2-022": [],   # 6.3 server-side JS disabled
+    "MONGO-L2-029": [],   # 4.1 legacy TLS protocols disabled
+    "MONGO-L1-030": [],   # 4.2 weak protocols disabled
     "MONGO-L1-026": [],   # 7.1 keyfile permissions
     "MONGO-L1-027": [],   # 7.2 dbPath permissions
 
     # Not auto-fixable via SSH (manual review / migration / mongosh work):
-    # MONGO-L1-001 (1.1 version upgrade), MONGO-L1-006 (3.1 RBAC users),
-    # MONGO-L2-009 (3.4), MONGO-L2-010 (3.5), MONGO-L2-011 (3.6),
-    # MONGO-L2-013 (4.2 encryption at rest), MONGO-L2-014 (4.3 FIPS)
+    # MONGO-L1-001 (1.1 version upgrade), MONGO-L1-006 (3.2 RBAC users),
+    # MONGO-L1-009 (3.4), MONGO-L2-011 (3.5), MONGO-L1-028 (3.1 least privilege),
+    # MONGO-L2-013 (4.5 encryption at rest), MONGO-L2-014 (4.4 FIPS)
 }
 
 

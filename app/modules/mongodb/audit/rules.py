@@ -1,7 +1,7 @@
 """
 MongoDB CIS Benchmark Rules
 
-All 27 controls of the CIS MongoDB Benchmark v1.0.0, evaluated against the
+All 23 controls of the CIS MongoDB Benchmark v2.0.0, evaluated against the
 structured audit dump collected by MongoDBSSHClient.
 
 Rule IDs follow the pattern: MONGO-L{level}-{seq:03d}
@@ -27,7 +27,7 @@ from typing import Callable, List, Dict, Any
 # Oldest MongoDB release branch still supported upstream (CIS 1.1).
 OLDEST_SUPPORTED = (6, 0)
 
-# Roles that grant broad or administrative privilege (CIS 3.1 / 3.6).
+# Roles that grant broad or administrative privilege (CIS 3.1 / 3.5).
 SUPERUSER_ROLES = {
     "dbOwner",
     "userAdmin",
@@ -209,6 +209,26 @@ def _has_limited_user(dump: str) -> bool:
     return any(r not in SUPERUSER_ROLES for r in roles)
 
 
+def _no_admin_scoped_roles(dump: str) -> bool:
+    """CIS 3.1 — no account holds dbOwner, userAdmin or userAdminAnyDatabase
+    scoped to the admin database (those roles can grant any privilege)."""
+    users = _section(dump, "USERS_LIST")
+    if not _query_ok(users):
+        return False
+    return not re.search(
+        r'"role"\s*:\s*"(dbOwner|userAdmin|userAdminAnyDatabase)"\s*,\s*"db"\s*:\s*"admin"',
+        users, re.I)
+
+
+def _legacy_tls_disabled(dump: str) -> bool:
+    """CIS 4.1 / 4.2 — TLS 1.0 and 1.1 are disabled in the configuration."""
+    m = re.search(r"disabledProtocols\s*:\s*(.+)", _section(dump, "CONFIG_FILE"), re.I)
+    if not m:
+        return False
+    disabled = {part.strip().upper() for part in m.group(1).split(",")}
+    return {"TLS1_0", "TLS1_1"} <= disabled
+
+
 def _no_superuser_roles(dump: str) -> bool:
     """CIS 3.6 — no account holds a broad administrative role."""
     users = _section(dump, "USERS_LIST")
@@ -323,7 +343,7 @@ def _non_default_port(dump: str) -> bool:
 # ============================================================ #
 
 def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
-    """Return all 27 CIS MongoDB Benchmark v1.0.0 controls."""
+    """Return all 23 CIS MongoDB Benchmark v2.0.0 controls."""
 
     rules: List[MongoDBCISRule] = []
 
@@ -403,7 +423,7 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
     ))
 
     rules.append(MongoDBCISRule(
-        id="MONGO-L1-004",
+        id="MONGO-L2-004",
         section="2.3",
         title="Ensure authentication is enabled in the sharded cluster",
         description=(
@@ -412,7 +432,7 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
             "join the cluster. The configured keyFile must exist on disk."
         ),
         severity="high",
-        level="L1",
+        level="L2",
         check_fn=_keyfile_ok,
         evidence_fn=lambda d: (
             f"Config: {_ev_config(d, _RE.keyfile)}\n"
@@ -427,41 +447,34 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
         ),
     ))
 
-    rules.append(MongoDBCISRule(
-        id="MONGO-L1-005",
-        section="2.4",
-        title="Ensure an industry standard authentication mechanism is used",
-        description=(
-            "Authentication should use SCRAM-SHA-256, GSSAPI (Kerberos) or "
-            "x.509 rather than legacy mechanisms such as SCRAM-SHA-1 or "
-            "MONGODB-CR."
-        ),
-        severity="medium",
-        level="L1",
-        check_fn=lambda d: bool(
-            _RE.cluster_x509.search(_section(d, "CONFIG_FILE"))
-            or _RE.strong_mech.search(_section(d, "CONFIG_FILE"))
-            or _RE.sha256.search(_section(d, "AUTH_MECHANISMS"))
-        ),
-        evidence_fn=lambda d: (
-            _ev_section_content(d, "AUTH_MECHANISMS", 300)
-            or _ev_config(d, _RE.strong_mech)
-        ),
-        remediation=(
-            "In /etc/mongod.conf:\n"
-            "setParameter:\n"
-            "  authenticationMechanisms: SCRAM-SHA-256\n"
-            "Existing passwords must be re-set after changing the mechanism."
-        ),
-    ))
 
     # ---------------------------------------------------------------- #
     #  Section 3 – Access Control                                       #
     # ---------------------------------------------------------------- #
 
     rules.append(MongoDBCISRule(
-        id="MONGO-L1-006",
+        id="MONGO-L1-028",
         section="3.1",
+        title="Ensure least privilege for database accounts",
+        description=(
+            "dbOwner, userAdmin and userAdminAnyDatabase scoped to the admin "
+            "database can grant any privilege on any database, so they must "
+            "not be held by application or operator accounts."
+        ),
+        severity="high",
+        level="L1",
+        check_fn=_no_admin_scoped_roles,
+        evidence_fn=lambda d: _ev_section_content(d, "USERS_LIST", 500),
+        remediation=(
+            "Drop dbOwner, userAdmin or userAdminAnyDatabase roles scoped to "
+            "the admin database from accounts that do not administer the "
+            "cluster: db.revokeRolesFromUser(...)."
+        ),
+    ))
+
+    rules.append(MongoDBCISRule(
+        id="MONGO-L1-006",
+        section="3.2",
         title="Ensure that role-based access control is enabled and configured",
         description=(
             "Beyond enabling authorization, at least one application/operator "
@@ -481,29 +494,6 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
         ),
     ))
 
-    rules.append(MongoDBCISRule(
-        id="MONGO-L1-007",
-        section="3.2",
-        title="Ensure that MongoDB only listens for network connections on authorized interfaces",
-        description=(
-            "MongoDB must be bound to explicit, trusted interfaces. Binding "
-            "to 0.0.0.0 (or bindIpAll) exposes the database on every network "
-            "interface."
-        ),
-        severity="high",
-        level="L1",
-        check_fn=_bind_restricted,
-        evidence_fn=lambda d: (
-            f"Config: {_ev_config(d, _RE.bind_specific)}\n"
-            f"Listeners: {_ev_section_content(d, 'LISTENING_PORTS', 200)}"
-        ),
-        remediation=(
-            "In /etc/mongod.conf:\n"
-            "net:\n"
-            "  bindIp: 127.0.0.1,<trusted-ip>\n"
-            "List only the interfaces MongoDB should listen on."
-        ),
-    ))
 
     rules.append(MongoDBCISRule(
         id="MONGO-L1-008",
@@ -528,7 +518,7 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
     ))
 
     rules.append(MongoDBCISRule(
-        id="MONGO-L2-009",
+        id="MONGO-L1-009",
         section="3.4",
         title="Ensure that each role for each MongoDB database is needed and grants only the necessary privileges",
         description=(
@@ -536,7 +526,7 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
             "privileges, which would bypass per-database least privilege."
         ),
         severity="medium",
-        level="L2",
+        level="L1",
         check_fn=lambda d: (
             _query_ok(_section(d, "ROLES_PRIVS"))
             and not _RE.broad_priv.search(_section(d, "ROLES_PRIVS"))
@@ -549,29 +539,10 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
         ),
     ))
 
-    rules.append(MongoDBCISRule(
-        id="MONGO-L2-010",
-        section="3.5",
-        title="Review user-defined roles",
-        description=(
-            "User-defined roles must be enumerable so they can be reviewed "
-            "periodically. This control verifies the role inventory can be "
-            "collected for review."
-        ),
-        severity="low",
-        level="L2",
-        check_fn=lambda d: _query_ok(_section(d, "ROLES_LIST")),
-        evidence_fn=lambda d: _ev_section_content(d, "ROLES_LIST", 500),
-        remediation=(
-            "Ensure administrative credentials are available so "
-            "db.getRoles({showBuiltinRoles: false}) can be executed, then "
-            "review each role against business need."
-        ),
-    ))
 
     rules.append(MongoDBCISRule(
         id="MONGO-L2-011",
-        section="3.6",
+        section="3.5",
         title="Review superuser/admin roles",
         description=(
             "Roles such as root, userAdminAnyDatabase, readWriteAnyDatabase or "
@@ -593,8 +564,46 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
     # ---------------------------------------------------------------- #
 
     rules.append(MongoDBCISRule(
-        id="MONGO-L1-012",
+        id="MONGO-L2-029",
         section="4.1",
+        title="Ensure legacy TLS protocols are disabled",
+        description=(
+            "SSL 3.0, TLS 1.0 and TLS 1.1 are deprecated; only TLS 1.2 and 1.3 "
+            "should be accepted on client and cluster connections."
+        ),
+        severity="medium",
+        level="L2",
+        check_fn=_legacy_tls_disabled,
+        evidence_fn=lambda d: _ev_config(d, re.compile(r"disabledProtocols\s*:\s*\S+", re.I)),
+        remediation=(
+            "In /etc/mongod.conf under net.tls (or net.ssl):\n"
+            "  disabledProtocols: TLS1_0,TLS1_1\n"
+            "Then restart mongod."
+        ),
+    ))
+
+    rules.append(MongoDBCISRule(
+        id="MONGO-L1-030",
+        section="4.2",
+        title="Ensure weak protocols are disabled",
+        description=(
+            "The ssl/tls block must disable TLS 1.0 and TLS 1.1 so clients "
+            "cannot negotiate a deprecated protocol."
+        ),
+        severity="medium",
+        level="L1",
+        check_fn=_legacy_tls_disabled,
+        evidence_fn=lambda d: _ev_config(d, re.compile(r"disabledProtocols\s*:\s*\S+", re.I)),
+        remediation=(
+            "In /etc/mongod.conf under net.ssl (or net.tls):\n"
+            "  disabledProtocols: TLS1_0,TLS1_1\n"
+            "Then restart mongod."
+        ),
+    ))
+
+    rules.append(MongoDBCISRule(
+        id="MONGO-L1-012",
+        section="4.3",
         title="Ensure Encryption of Data in Transit — TLS/SSL is configured",
         description=(
             "All network communication must be TLS-protected: net.tls.mode "
@@ -621,37 +630,8 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
     ))
 
     rules.append(MongoDBCISRule(
-        id="MONGO-L2-013",
-        section="4.2",
-        title="Ensure Encryption of Data at Rest",
-        description=(
-            "Database files should be encrypted at rest, either via the "
-            "WiredTiger encrypted storage engine (security.enableEncryption) "
-            "or an encrypted volume (LUKS/dm-crypt)."
-        ),
-        severity="medium",
-        level="L2",
-        check_fn=lambda d: bool(
-            _RE.enc_at_rest.search(_section(d, "CONFIG_FILE"))
-            or (
-                _section(d, "DISK_ENCRYPTION")
-                and "NO_ENCRYPTED_VOLUME" not in _section(d, "DISK_ENCRYPTION")
-            )
-        ),
-        evidence_fn=lambda d: (
-            f"Config: {_ev_config(d, _RE.enc_at_rest)}\n"
-            f"Volumes: {_ev_section_content(d, 'DISK_ENCRYPTION', 200)}"
-        ),
-        remediation=(
-            "Enable the encrypted storage engine (MongoDB Enterprise: "
-            "security.enableEncryption: true) or move dbPath onto a "
-            "LUKS-encrypted volume. Both require a data migration."
-        ),
-    ))
-
-    rules.append(MongoDBCISRule(
         id="MONGO-L2-014",
-        section="4.3",
+        section="4.4",
         title="Ensure Federal Information Processing Standard (FIPS) is enabled",
         description=(
             "FIPS 140-2 mode constrains cryptography to validated modules. "
@@ -676,6 +656,34 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
             "  tls:\n"
             "    FIPSMode: true\n"
             "then restart and confirm 'FIPS 140-2 mode activated' in the log."
+        ),
+    ))
+    rules.append(MongoDBCISRule(
+        id="MONGO-L2-013",
+        section="4.5",
+        title="Ensure Encryption of Data at Rest",
+        description=(
+            "Database files should be encrypted at rest, either via the "
+            "WiredTiger encrypted storage engine (security.enableEncryption) "
+            "or an encrypted volume (LUKS/dm-crypt)."
+        ),
+        severity="medium",
+        level="L2",
+        check_fn=lambda d: bool(
+            _RE.enc_at_rest.search(_section(d, "CONFIG_FILE"))
+            or (
+                _section(d, "DISK_ENCRYPTION")
+                and "NO_ENCRYPTED_VOLUME" not in _section(d, "DISK_ENCRYPTION")
+            )
+        ),
+        evidence_fn=lambda d: (
+            f"Config: {_ev_config(d, _RE.enc_at_rest)}\n"
+            f"Volumes: {_ev_section_content(d, 'DISK_ENCRYPTION', 200)}"
+        ),
+        remediation=(
+            "Enable the encrypted storage engine (MongoDB Enterprise: "
+            "security.enableEncryption: true) or move dbPath onto a "
+            "LUKS-encrypted volume. Both require a data migration."
         ),
     ))
 
@@ -733,7 +741,7 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
     ))
 
     rules.append(MongoDBCISRule(
-        id="MONGO-L1-017",
+        id="MONGO-L2-017",
         section="5.3",
         title="Ensure that logging captures as much information as possible",
         description=(
@@ -741,7 +749,7 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
             "events, blinding security monitoring. It must not be enabled."
         ),
         severity="low",
-        level="L1",
+        level="L2",
         check_fn=lambda d: not _RE.log_quiet.search(_section(d, "CONFIG_FILE")),
         evidence_fn=lambda d: _ev_config(d, re.compile(r"quiet\s*:\s*\S+", re.I)),
         remediation=(
@@ -753,7 +761,7 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
     ))
 
     rules.append(MongoDBCISRule(
-        id="MONGO-L1-018",
+        id="MONGO-L2-018",
         section="5.4",
         title="Ensure that new entries are appended to the end of the log file",
         description=(
@@ -761,7 +769,7 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
             "restart, destroying historical audit records."
         ),
         severity="low",
-        level="L1",
+        level="L2",
         check_fn=lambda d: bool(_RE.log_append.search(_section(d, "CONFIG_FILE"))),
         evidence_fn=lambda d: _ev_config(d, re.compile(r"logAppend\s*:\s*\S+", re.I)),
         remediation=(
@@ -775,35 +783,17 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
     #  Section 6 – Operating System Hardening                           #
     # ---------------------------------------------------------------- #
 
-    rules.append(MongoDBCISRule(
-        id="MONGO-L1-019",
-        section="6.1",
-        title="Ensure that the HTTP status interface is disabled",
-        description=(
-            "The legacy HTTP status interface exposes server details over an "
-            "unauthenticated web page. It must not be enabled (absent on "
-            "modern releases counts as disabled)."
-        ),
-        severity="medium",
-        level="L1",
-        check_fn=_http_interface_disabled,
-        evidence_fn=lambda d: _ev_config(d, re.compile(r"http\s*:", re.I)),
-        remediation=(
-            "Remove net.http.enabled: true from /etc/mongod.conf (the option "
-            "was removed entirely in MongoDB 3.6+)."
-        ),
-    ))
 
     rules.append(MongoDBCISRule(
-        id="MONGO-L2-020",
-        section="6.2",
+        id="MONGO-L1-020",
+        section="6.1",
         title="Ensure that MongoDB uses a non-default port",
         description=(
             "Using the default port 27017 makes the service trivially "
             "discoverable by automated scanners."
         ),
         severity="low",
-        level="L2",
+        level="L1",
         check_fn=_non_default_port,
         evidence_fn=lambda d: _ev_config(d, _RE.any_port),
         remediation=(
@@ -815,8 +805,8 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
     ))
 
     rules.append(MongoDBCISRule(
-        id="MONGO-L1-021",
-        section="6.3",
+        id="MONGO-L2-021",
+        section="6.2",
         title="Ensure that operating system resource limits are set for MongoDB",
         description=(
             "The mongod process needs raised ulimits (open files and "
@@ -824,7 +814,7 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
             "service under load."
         ),
         severity="low",
-        level="L1",
+        level="L2",
         check_fn=_resource_limits_ok,
         evidence_fn=lambda d: _ev_section_content(d, "PROC_LIMITS", 400),
         remediation=(
@@ -837,7 +827,7 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
 
     rules.append(MongoDBCISRule(
         id="MONGO-L2-022",
-        section="6.4",
+        section="6.3",
         title="Ensure that server-side scripting is disabled if not needed",
         description=(
             "Server-side JavaScript ($where, mapReduce) introduces additional "
@@ -854,61 +844,8 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
         ),
     ))
 
-    rules.append(MongoDBCISRule(
-        id="MONGO-L1-023",
-        section="6.5",
-        title="Ensure that the HTTP interface is disabled",
-        description=(
-            "The embedded HTTP interface (net.http.enabled) must be off; it "
-            "serves unauthenticated diagnostics on port+1000."
-        ),
-        severity="medium",
-        level="L1",
-        check_fn=_http_interface_disabled,
-        evidence_fn=lambda d: _ev_config(d, re.compile(r"http\s*:", re.I)),
-        remediation=(
-            "In /etc/mongod.conf ensure the net.http block is absent or:\n"
-            "net:\n"
-            "  http:\n"
-            "    enabled: false"
-        ),
-    ))
 
-    rules.append(MongoDBCISRule(
-        id="MONGO-L1-024",
-        section="6.6",
-        title="Ensure that JSONP access via an HTTP interface is disabled",
-        description=(
-            "JSONP on the HTTP interface allows cross-site data reads without "
-            "authentication. It must not be enabled."
-        ),
-        severity="medium",
-        level="L1",
-        check_fn=lambda d: not _RE.jsonp_on.search(_section(d, "CONFIG_FILE")),
-        evidence_fn=lambda d: _ev_config(d, re.compile(r"JSONPEnabled\s*:\s*\S+", re.I)),
-        remediation=(
-            "Remove net.http.JSONPEnabled: true from /etc/mongod.conf "
-            "(or set it to false)."
-        ),
-    ))
 
-    rules.append(MongoDBCISRule(
-        id="MONGO-L1-025",
-        section="6.7",
-        title="Ensure that the REST API is disabled",
-        description=(
-            "The legacy REST interface performs no authorization checks and "
-            "exposes database contents over HTTP. It must not be enabled."
-        ),
-        severity="medium",
-        level="L1",
-        check_fn=lambda d: not _RE.rest_on.search(_section(d, "CONFIG_FILE")),
-        evidence_fn=lambda d: _ev_config(d, re.compile(r"RESTInterfaceEnabled\s*:\s*\S+", re.I)),
-        remediation=(
-            "Remove net.http.RESTInterfaceEnabled: true from /etc/mongod.conf "
-            "(or set it to false)."
-        ),
-    ))
 
     # ---------------------------------------------------------------- #
     #  Section 7 – File Permissions                                     #

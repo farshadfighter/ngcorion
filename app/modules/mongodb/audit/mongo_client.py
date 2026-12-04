@@ -335,7 +335,7 @@ class MongoDBSSHClient:
             "printjson(db.adminCommand({rolesInfo:1,showPrivileges:true,showBuiltinRoles:false}))"
         )
 
-        # ---- 5. CIS v1.0.0 supplemental OS-level evidence -------------- #
+        # ---- 5. CIS supplemental OS-level evidence --------------------- #
 
         # keyFile referenced by the config: existence + permissions (CIS 2.3 / 7.1)
         sections["KEYFILE_INFO"] = self._run(
