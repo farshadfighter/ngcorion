@@ -702,9 +702,34 @@ def get_linux_parameter_metadata(param_name: str) -> Optional[ParameterMetadata]
     return LINUX_PARAMETER_REGISTRY.get(param_name)
 
 
+_SECTION_PARAM_CACHE: Dict[str, List[str]] = {}
+
+
+def _section_parameters() -> Dict[str, List[str]]:
+    """Parameter names keyed by CIS section, so every edition inherits them."""
+    if not _SECTION_PARAM_CACHE:
+        import re as _re
+        for check_id, params in LINUX_CHECK_PARAMETER_MAP.items():
+            match = _re.search(r'(\d+(?:\.\d+)+)', check_id)
+            if match:
+                _SECTION_PARAM_CACHE.setdefault(match.group(1), list(params))
+    return _SECTION_PARAM_CACHE
+
+
+def _section_of(check_number: str) -> Optional[str]:
+    import re as _re
+    match = _re.search(r'-L[12]-(\d+(?:\.\d+)+)$|-(\d+(?:\.\d+)+)$', check_number)
+    if not match:
+        return None
+    return match.group(1) or match.group(2)
+
+
 def get_linux_parameters_for_check(check_number: str) -> List[ParameterMetadata]:
     """Get all parameter metadata for a specific check."""
-    param_names = LINUX_CHECK_PARAMETER_MAP.get(check_number, [])
+    param_names = LINUX_CHECK_PARAMETER_MAP.get(check_number)
+    if param_names is None:
+        section = _section_of(check_number)
+        param_names = _section_parameters().get(section, []) if section else []
     return [
         LINUX_PARAMETER_REGISTRY[name]
         for name in param_names
@@ -758,8 +783,6 @@ def is_linux_check_auto_fixable(check_number: str) -> bool:
     (Param-map membership alone is NOT enough: informational/manual checks are
     listed there for UI metadata but have no remediation template.)
     """
-    if check_number not in LINUX_CHECK_PARAMETER_MAP:
-        return False
     if not _has_hardening_template(check_number):
         return False
 

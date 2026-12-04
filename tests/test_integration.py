@@ -44,6 +44,8 @@ class TestCompleteAuditFlow:
         passing = 0
         failing = 0
         for rule in applicable:
+            if rule.manual:
+                continue
             if rule.check(audit_data, distro["id"]):
                 passing += 1
             else:
@@ -87,6 +89,8 @@ class TestCompleteAuditFlow:
         passing = 0
         failing = 0
         for rule in applicable:
+            if rule.manual:
+                continue
             if rule.check(audit_data, distro["id"]):
                 passing += 1
             else:
@@ -145,8 +149,9 @@ class TestDistroComparison:
         # that apply to it (shared "all" rules plus its own family). Scoring a
         # distro against the other family's rules (e.g. SELinux checks on
         # Ubuntu) would understate its compliance and is not meaningful.
-        ubuntu_rules = [r for r in all_cis_rules if "all" in r.distros or "ubuntu" in r.distros]
-        rocky_rules = [r for r in all_cis_rules if "all" in r.distros or "rocky" in r.distros]
+        from app.modules.linux.audit.rules import filter_rules_by_distro
+        ubuntu_rules = [r for r in filter_rules_by_distro(all_cis_rules, "ubuntu_22") if not r.manual]
+        rocky_rules = [r for r in filter_rules_by_distro(all_cis_rules, "rocky_8") if not r.manual]
 
         ubuntu_passing = sum(1 for rule in ubuntu_rules if rule.check(ubuntu_audit_data, "ubuntu"))
         rocky_passing = sum(1 for rule in rocky_rules if rule.check(rocky_audit_data, "rocky"))

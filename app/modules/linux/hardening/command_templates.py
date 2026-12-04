@@ -2067,6 +2067,16 @@ for _ubuntu_template in _build_ubuntu_templates():
     _register(_ubuntu_template)
 
 
+# Per-edition templates generated from the control inventories (see generated.py).
+# Registered last and only where an id is not already covered by a hand-written
+# template, so the curated commands win on any collision.
+from .generated import build_generated_templates as _build_generated_templates
+
+for _generated in _build_generated_templates():
+    if _generated.check_id not in LINUX_HARDENING_TEMPLATES:
+        _register(_generated)
+
+
 def get_linux_hardening_template(check_id: str) -> Optional[LinuxHardeningTemplate]:
     """Get hardening template for a specific check."""
     return LINUX_HARDENING_TEMPLATES.get(check_id)

@@ -184,6 +184,16 @@ _RULES += [
                   r"\blsass\b|\bssps\b"),
     ("integrity", r"virtualization based security|secure launch|boot-start driver"),
     ("logging", r"command line in process creation|security policy processing"),
+    # Linux: scheduled jobs, desktop session components and account-database files
+    # that the benchmark titles by path rather than by purpose.
+    ("services", r"\bcron daemon\b|mail transfer agents?|\bgdm\b|gnome display manager|"
+                 r"\bwayland\b|xwayland"),
+    ("filesystem", r"access to /etc/(crontab|cron\.|at\.|passwd|shadow|gshadow|security/opasswd|"
+                   r"apt/)|access to crontab\b|access to at\b|access to all logfiles|"
+                   r"protected_hardlinks|protected_symlinks|access to files in"),
+    ("availability", r"core file size|systemd-coredump"),
+    ("logging", r"running and on disk configuration is the same|report_url"),
+    ("patching", r"weak dependencies|acquire::check-date"),
 ]
 
 _COMPILED = [(d, re.compile(p)) for d, p in _RULES]

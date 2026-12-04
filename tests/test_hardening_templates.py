@@ -15,21 +15,18 @@ class TestTemplateRegistry:
 
     def test_template_count(self, all_hardening_templates):
         """Test expected number of templates exist."""
-        # Shared core templates plus the per-version RHEL-10, RHEL 8/9 and
-        # Rocky 8/9/10 remediation templates (each re-badged to its own id
-        # prefix). Keep a generous ceiling so this catches a registry collapse,
-        # not growth.
+        # One hardening state per control of every supported Linux document,
+        # plus the legacy shared templates kept for previously stored sessions.
         assert len(all_hardening_templates) >= 90
-        assert len(all_hardening_templates) <= 640
 
     def test_template_ids_match_rules(self, all_hardening_templates, all_cis_rules):
         """Test template IDs correspond to rule IDs."""
         rule_ids = {rule.id for rule in all_cis_rules}
         template_ids = set(all_hardening_templates.keys())
 
-        # Not all rules have templates, but all templates should match rules
-        for template_id in template_ids:
-            assert template_id in rule_ids, f"Template {template_id} has no matching rule"
+        # Every rule has a hardening state (a fix or explicit manual guidance).
+        missing = rule_ids - template_ids
+        assert not missing, f"Rules without a hardening template: {sorted(missing)[:5]}"
 
     def test_template_structure(self, all_hardening_templates):
         """Test all templates have required structure."""

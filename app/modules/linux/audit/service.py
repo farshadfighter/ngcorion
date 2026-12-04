@@ -53,17 +53,7 @@ class LinuxAuditValidationError(LinuxAuditError):
     pass
 
 
-_LINUX_BENCHMARKS = {
-    "ubuntu_20": "CIS Ubuntu Linux 20.04 LTS Benchmark v2.0.1",
-    "ubuntu_22": "CIS Ubuntu Linux 22.04 LTS Benchmark v1.0.0",
-    "ubuntu_24": "CIS Ubuntu Linux 24.04 LTS Benchmark v1.0.0",
-    "rocky_8": "CIS Rocky Linux 8 Benchmark v2.0.0",
-    "rocky_9": "CIS Rocky Linux 9 Benchmark v2.0.0",
-    "rocky_10": "CIS Rocky Linux 10 Benchmark v2.0.0",
-    "rhel_8": "CIS Red Hat Enterprise Linux 8 Benchmark v3.0.0",
-    "rhel_9": "CIS Red Hat Enterprise Linux 9 Benchmark v3.0.0",
-    "rhel_10": "CIS Red Hat Enterprise Linux 10 Benchmark v1.0.1",
-}
+from .engine import BENCHMARK_LABELS as _LINUX_BENCHMARKS
 
 
 def _benchmark_label(profile: str) -> str:
@@ -72,8 +62,14 @@ def _benchmark_label(profile: str) -> str:
     An unknown distribution (Debian, SUSE, Kylin, ...) is scored against the shared
     Linux rules, and the label says so rather than naming a benchmark it was not.
     """
-    if profile in _LINUX_BENCHMARKS:
-        return _LINUX_BENCHMARKS[profile]
+    from .rules import nearest_profile
+
+    resolved = nearest_profile(profile)
+    if resolved in _LINUX_BENCHMARKS:
+        label = _LINUX_BENCHMARKS[resolved]
+        if resolved != profile:
+            return f"{label} (nearest supported release for {profile or 'unknown'})"
+        return label
     # Debian, SUSE, Kylin, UOS and anything else run the shared Linux checks; the label
     # says so rather than naming a benchmark the rules were not written against.
     return f"CIS Linux Benchmark (shared rules; distribution profile {profile or 'unknown'})"
@@ -154,6 +150,9 @@ class LinuxAuditService:
             "pass": CheckStatus.PASS,
             "fail": CheckStatus.FAIL,
             "error": CheckStatus.ERROR,
+            # Manual controls carry no automatic verdict; they are surfaced for
+            # review, exactly like the Windows benchmark's manual checks.
+            "skipped": CheckStatus.NOT_APPLICABLE,
         }
         for idx, finding in enumerate(findings, 1):
             status = _STATUS_MAP.get(
@@ -267,12 +266,15 @@ class LinuxAuditService:
                     "ubuntu_20": "linux-ubuntu-20",
                     "ubuntu_22": "linux-ubuntu-22",
                     "ubuntu_24": "linux-ubuntu-24",
+                    "ubuntu_26": "linux-ubuntu-26",
                     "rhel_8":    "linux-redhat-8",
                     "rhel_9":    "linux-redhat-9",
                     "rhel_10":   "linux-redhat-10",
                     "rocky_8":   "linux-rocky-8",
                     "rocky_9":   "linux-rocky-9",
                     "rocky_10":  "linux-rocky-10",
+                    "oracle_8":  "linux-oracle-8",
+                    "oracle_9":  "linux-oracle-9",
                 }
                 detected_sub = _PROFILE_TO_SUB_DEVICE.get(distro_profile)
                 if detected_sub:
@@ -280,7 +282,7 @@ class LinuxAuditService:
                     db.commit()
 
                 # 5. Get audit commands for this distro
-                audit_commands = get_linux_audit_commands(distro_id)
+                audit_commands = get_linux_audit_commands(distro_id, distro_profile)
 
                 # 6. Collect audit data
                 with LinuxAuditService._timed_operation(f"Collect {len(audit_commands)} commands"):

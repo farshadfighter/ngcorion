@@ -256,6 +256,20 @@ def all_cis_rules():
 
 
 @pytest.fixture(scope="session")
+def ubuntu_rules(all_cis_rules):
+    """The controls Ubuntu 22.04 is scored against."""
+    from app.modules.linux.audit.rules import filter_rules_by_distro
+    return filter_rules_by_distro(all_cis_rules, "ubuntu_22")
+
+
+@pytest.fixture(scope="session")
+def rocky_rules(all_cis_rules):
+    """The controls Rocky Linux 8 is scored against."""
+    from app.modules.linux.audit.rules import filter_rules_by_distro
+    return filter_rules_by_distro(all_cis_rules, "rocky_8")
+
+
+@pytest.fixture(scope="session")
 def ubuntu_audit_commands():
     """Get audit commands for Ubuntu."""
     from app.modules.linux.audit.audit_commands import get_linux_audit_commands

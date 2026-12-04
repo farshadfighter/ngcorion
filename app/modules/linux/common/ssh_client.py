@@ -459,6 +459,8 @@ def parse_os_release(output: str) -> Dict[str, str]:
             distro_info["profile"] = "ubuntu_22"
         elif version.startswith("24"):
             distro_info["profile"] = "ubuntu_24"
+        elif version.startswith("26"):
+            distro_info["profile"] = "ubuntu_26"
         else:
             distro_info["profile"] = "ubuntu_generic"
     elif distro_id in ("rocky", "rockylinux"):
@@ -481,6 +483,13 @@ def parse_os_release(output: str) -> Dict[str, str]:
             distro_info["profile"] = "rhel_10"
         else:
             distro_info["profile"] = f"rhel_{distro_info['version']}"
+    elif distro_id in ("ol", "oraclelinux", "oracle"):
+        # Oracle Linux ships its own CIS benchmark for each major release.
+        distro_info["id"] = "oracle"
+        if version.startswith(("8", "9")):
+            distro_info["profile"] = f"oracle_{version.split('.')[0]}"
+        else:
+            distro_info["profile"] = f"oracle_{version}"
     elif distro_id == "centos":
         distro_info["profile"] = f"centos_{distro_info['version']}"
     elif distro_id == "debian":
