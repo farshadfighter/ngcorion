@@ -4,6 +4,19 @@
 
 ### New
 
+- **Every family added in 2.9 now carries its benchmark's full control set, not a
+  sample.** The fifteen new families went from 15–33 controls each to 31–51:
+  Oracle Database 27 → 51, PostgreSQL 33 → 48, Cisco NX-OS 24 → 47, Juniper Junos 22 → 41,
+  Cisco IOS XR 22 → 42, Redis 24 → 36, MariaDB 23 → 37, PAN-OS 18 → 37, Huawei VRP and
+  H3C Comware 19 → 35, VMware vCenter 17 → 34, Check Point Gaia 16 → 33, MikroTik 17 → 33,
+  F5 BIG-IP 15 → 31, Exchange Server 17 → 31. Each new control has its own collection
+  command, its evidence, its remediation and a hardening state; the ones that need a
+  decision a dump cannot make are explicit manual entries rather than silent gaps.
+- **A registry-wide coverage test holds every module to the same invariants.** Every
+  check has a hardening state (automatic or explicitly manual), every id is unique, every
+  module names its benchmark, every family the target picker offers reaches a module, every
+  module appears in the picker, and every rule reads a section its collector actually
+  produces — a check that could never run now fails the suite instead of the audit.
 - **VMware vCenter Server Appliance is audited.** A new `vcenter` family reads the
   appliance's own configuration over SSH (the root shell, after `shell.set --enabled
   true`): the release, sshd (root login and password authentication), NTP and remote

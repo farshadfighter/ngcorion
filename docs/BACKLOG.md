@@ -55,6 +55,14 @@ incomplete. The gaps below were measured from the code on 2.8.0, not estimated.
 
 Bugs reported from testing on the customer test server go before everything else here.
 
+Follow-up measured after the 2.9 pass: the controls each family carries are now the
+benchmark's own set as far as the collector can prove it, and
+`tests/test_benchmark_coverage.py` refuses a module that arrives with a rule it cannot
+collect, a duplicate id or a check with no hardening state. What remains is depth the
+current collectors cannot reach — per-role checks that need a live database session
+(Oracle `AUDIT` policies, SQL Server surface area), and the platform-specific deltas
+that need the edition's PDF (FortiOS 7.4/7.6, Kubernetes 1.30+).
+
 ## Next
 
 Phase D is done (items 9, 15, 10, 14, 11, 12), with the product overview and training course

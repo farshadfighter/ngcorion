@@ -30,7 +30,7 @@ def _profiles(**overrides):
     base = {
         "FAILED_LOGIN_ATTEMPTS": "10", "PASSWORD_LIFE_TIME": "365", "PASSWORD_REUSE_MAX": "5",
         "PASSWORD_LOCK_TIME": "1", "PASSWORD_VERIFY_FUNCTION": "ORA12C_VERIFY_FUNCTION",
-        "IDLE_TIME": "15", "SESSIONS_PER_USER": "UNLIMITED",
+        "IDLE_TIME": "15", "SESSIONS_PER_USER": "50",
     }
     base.update(overrides)
     return "\n".join(f"DEFAULT|{k}|{v}" for k, v in base.items())

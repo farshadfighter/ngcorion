@@ -287,9 +287,10 @@ def build_rules() -> List[BenchmarkRule]:
           lambda d: f"IDLE_TIME = {_profile_limit(d, 'default', 'IDLE_TIME')}",
           "ALTER PROFILE DEFAULT LIMIT IDLE_TIME 15;", ["ORA_PROFILES"], level="L2")
     _rule(rules, "3.7", "Concurrent sessions per account are limited", "low",
-          lambda d: True, lambda d: f"SESSIONS_PER_USER = {_profile_limit(d, 'default', 'SESSIONS_PER_USER')}",
+          lambda d: _sessions_limited(d),
+          lambda d: f"SESSIONS_PER_USER = {_profile_limit(d, 'default', 'SESSIONS_PER_USER')}",
           "Set SESSIONS_PER_USER for application profiles so one account cannot exhaust the "
-          "connection pool.", ["ORA_PROFILES"], level="L2", manual=True)
+          "connection pool.", ["ORA_PROFILES"], level="L2")
 
     _rule(rules, "4.1", "Auditing is enabled", "high",
           _audit_on, lambda d: f"audit_trail = {_get(d, 'audit_trail')}",
@@ -666,3 +667,17 @@ def _umask_ok(dump: str) -> bool:
 def _listener_protected(dump: str) -> bool:
     net = _net(dump)
     return ("ADMIN_RESTRICTIONS" in net) or ("PASSWORDS_" in net)
+
+
+def _sessions_limited(dump: str) -> bool:
+    """A profile that leaves SESSIONS_PER_USER unlimited lets one account take every
+    connection the instance allows."""
+    value = _profile_limit(dump, "default", "SESSIONS_PER_USER")
+    if value is None:
+        return False
+    if value.upper() == "UNLIMITED":
+        return False
+    try:
+        return int(value) >= 1
+    except ValueError:
+        return False
