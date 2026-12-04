@@ -31,9 +31,13 @@ GOOD = {
     "junos": dict(
         JUNOS_VERSION="Junos: 21.4R3.15",
         JUNOS_SERVICES="set system services ssh\nset system services ssh root-login deny\n"
+                       "set system services ssh protocol-version v2\n"
+                       "set system services ssh no-tcp-forwarding\n"
+                       "set system services ssh max-sessions 5\n"
                        "set system login idle-timeout 10",
         JUNOS_LOGIN="set system login user ops authentication encrypted-password <configured>\n"
                     "set system login password minimum-length 12\n"
+                    "set system login retry-options tries-before-disconnect 3\n"
                     "set system login message Authorized access only",
         JUNOS_AUTH="set system authentication-order tacplus\nset system authentication-order password",
         JUNOS_SNMP="set snmp v3 usm local-engine user monitor authentication-sha authentication-password x",
@@ -45,6 +49,15 @@ GOOD = {
         JUNOS_COMMIT="set system commit archive",
         JUNOS_DISABLED="set interfaces ge-0/0/1 disable",
         JUNOS_SESSIONS="ops pts/0 10.0.0.9",
+        JUNOS_PROTOCOLS="set protocols ospf area 0.0.0.0 interface ge-0/0/0.0 authentication-key x\n"
+                        "set system internet-options tcp-drop-synfin-set",
+        JUNOS_SCREEN="set security screen ids-option untrust-screen icmp ping-death",
+        JUNOS_TRAP="set snmp trap-group mgmt targets 10.0.0.5\n"
+                   "set snmp v3 usm local-engine user monitor authentication-sha authentication-password x",
+        JUNOS_ARCHIVE="set system syslog archive size 10m files 10",
+        JUNOS_CLASS="set system login class ops permissions view",
+        JUNOS_RADIUS="set system tacplus-server 10.0.0.7 secret x",
+        JUNOS_ZONES="set security zones security-zone trust interfaces ge-0/0/0.0",
     ),
     "panos": dict(
         PANOS_VERSION="sw-version: 10.2.4\nmodel: PA-3220",
@@ -143,6 +156,10 @@ GOOD = {
 
 WEAK = {
     "junos": [({"JUNOS_SERVICES": "set system services telnet"}, "JUNOS-2.2"),
+              ({"JUNOS_SERVICES": "set system services ssh"}, "JUNOS-2.5"),
+              ({"JUNOS_SERVICES": "set system services ftp"}, "JUNOS-2.8"),
+              ({"JUNOS_TRAP": "(no output)"}, "JUNOS-5.4"),
+              ({"JUNOS_RADIUS": "(no output)"}, "JUNOS-3.5"),
               ({"JUNOS_SNMP": "set snmp community public authorization read-only"}, "JUNOS-5.1"),
               ({"JUNOS_LOGIN": "set system login user ops authentication encrypted-password x"}, "JUNOS-3.3")],
     "panos": [({"PANOS_SSH": "set deviceconfig system ssh version 1"}, "PANOS-2.1"),

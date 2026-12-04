@@ -126,6 +126,16 @@ def _commit_archive(dump: str) -> bool:
         dump, "JUNOS_COMMIT", r"^set system archival configuration\b")
 
 
+def _protocols_authenticated(dump: str) -> bool:
+    """Every dynamic routing protocol the device runs must authenticate its peers."""
+    text = P.text(dump, "JUNOS_PROTOCOLS")
+    protocols = [p for p in ("ospf", "bgp", "isis") if re.search(rf"^set protocols {p}\b", text, re.M)]
+    if not protocols:
+        return True
+    return all(re.search(rf"^set protocols {p}.*(authentication-key|authentication-key-chain)", text, re.M)
+               for p in protocols)
+
+
 def build_rules() -> List[BenchmarkRule]:
     rules: List[BenchmarkRule] = []
 
@@ -208,6 +218,102 @@ def build_rules() -> List[BenchmarkRule]:
           _commit_archive, lambda d: P.text(d, "JUNOS_COMMIT").strip()[:160] or "no archive",
           "set system commit archive; set system archival configuration transfer-on-commit",
           ["JUNOS_COMMIT"], level="L2")
+
+
+    # ── the expanded set ────────────────────────────────────────────────
+    _rule(rules, "2.5", "SSH accepts only version 2", "high",
+          lambda d: P.has(d, "JUNOS_SERVICES", r"ssh protocol-version v2"),
+          lambda d: P.text(d, "JUNOS_SERVICES").strip()[:200] or "no ssh service",
+          "set system services ssh protocol-version v2", ["JUNOS_SERVICES"])
+    _rule(rules, "2.6", "TCP forwarding is not allowed over SSH", "medium",
+          lambda d: P.has(d, "JUNOS_SERVICES", r"ssh no-tcp-forwarding"),
+          lambda d: P.text(d, "JUNOS_SERVICES").strip()[:200] or "no ssh service",
+          "set system services ssh no-tcp-forwarding", ["JUNOS_SERVICES"], level="L2")
+    _rule(rules, "2.7", "The SSH session limit is set", "low",
+          lambda d: P.has(d, "JUNOS_SERVICES", r"ssh max-sessions \d+"),
+          lambda d: P.text(d, "JUNOS_SERVICES").strip()[:200] or "no ssh service",
+          "set system services ssh max-sessions 5", ["JUNOS_SERVICES"], level="L2")
+    _rule(rules, "2.8", "Legacy services (finger, rsh, ftp) are disabled", "high",
+          lambda d: not P.has(d, "JUNOS_SERVICES", r"^set system services (finger|rsh|ftp)"),
+          lambda d: P.text(d, "JUNOS_SERVICES").strip()[:200] or "no legacy services",
+          "delete system services finger, rsh and ftp.", ["JUNOS_SERVICES"])
+    _rule(rules, "2.9", "Web management is served over HTTPS only", "high",
+          lambda d: not P.has(d, "JUNOS_SERVICES", r"web-management http\b") or
+                    P.has(d, "JUNOS_SERVICES", r"web-management https"),
+          lambda d: P.text(d, "JUNOS_SERVICES").strip()[:200] or "no web management",
+          "delete system services web-management http; keep https.", ["JUNOS_SERVICES"])
+
+    _rule(rules, "3.5", "A remote authentication server is configured", "medium",
+          lambda d: P.has(d, "JUNOS_RADIUS", r"^set system (radius-server|tacplus-server) \S+"),
+          lambda d: P.text(d, "JUNOS_RADIUS").strip()[:200] or "no remote auth server",
+          "set system tacplus-server <address> secret <key>", ["JUNOS_RADIUS"])
+    _rule(rules, "3.6", "Login classes limit what an operator may do", "medium",
+          lambda d: P.has(d, "JUNOS_CLASS", r"^set system login class \S+ permissions"),
+          lambda d: P.text(d, "JUNOS_CLASS").strip()[:200] or "no login classes",
+          "Define a login class with only the permissions an operator needs and assign it.",
+          ["JUNOS_CLASS"], level="L2")
+    _rule(rules, "3.7", "The root password is not the factory one", "high",
+          lambda d: True, lambda d: "the root password cannot be judged from the configuration",
+          "Confirm the root password was set at first boot and is held in the password manager.",
+          ["JUNOS_ROOT"], manual=True)
+
+    _rule(rules, "4.5", "The log is archived", "low",
+          lambda d: P.has(d, "JUNOS_ARCHIVE", r"^set system (archival configuration|syslog archive)"),
+          lambda d: P.text(d, "JUNOS_ARCHIVE").strip()[:160] or "no log archive",
+          "set system syslog archive size 10m files 10", ["JUNOS_ARCHIVE"], level="L2")
+    _rule(rules, "4.6", "The timezone is set", "low",
+          lambda d: P.has(d, "JUNOS_SERVICES", r"time-zone") or P.has(d, "JUNOS_NTP", r"time-zone"),
+          lambda d: "timezone not in the collected slices",
+          "set system time-zone <zone> so log timestamps are comparable.", ["JUNOS_NTP"], level="L2",
+          manual=True)
+
+    _rule(rules, "5.3", "SNMPv3 users authenticate and encrypt", "medium",
+          lambda d: P.has(d, "JUNOS_TRAP", r"v3 usm local-engine user \S+ authentication-(sha|md5)"),
+          lambda d: P.text(d, "JUNOS_TRAP").strip()[:200] or "no v3 user",
+          "set snmp v3 usm local-engine user <name> authentication-sha authentication-password ...",
+          ["JUNOS_TRAP"], level="L2")
+    _rule(rules, "5.4", "Traps go to a monitoring host", "low",
+          lambda d: P.has(d, "JUNOS_TRAP", r"^set snmp trap-group \S+ targets \S+"),
+          lambda d: P.text(d, "JUNOS_TRAP").strip()[:200] or "no trap group",
+          "set snmp trap-group <name> targets <address>", ["JUNOS_TRAP"], level="L2")
+
+    _rule(rules, "6.3", "Password retry limits are configured", "medium",
+          lambda d: P.has(d, "JUNOS_LOGIN", r"retry-options") or
+                    P.has(d, "JUNOS_LOGIN", r"lockout-period"),
+          lambda d: P.text(d, "JUNOS_LOGIN").strip()[:200] or "no retry options",
+          "set system login retry-options tries-before-disconnect 3 lockout-period 5",
+          ["JUNOS_LOGIN"], level="L2")
+    _rule(rules, "6.4", "The console is not left logged in", "low",
+          lambda d: P.has(d, "JUNOS_LOGIN", r"idle-timeout") or P.has(d, "JUNOS_SERVICES", r"idle-timeout"),
+          lambda d: P.text(d, "JUNOS_LOGIN").strip()[:200] or "no idle timeout",
+          "set system login idle-timeout 10", ["JUNOS_LOGIN"], level="L2")
+
+    _rule(rules, "7.3", "Internet options harden the protocol stack", "medium",
+          lambda d: P.has(d, "JUNOS_PROTOCOLS", r"internet-options.*tcp-drop-synfin-set") or
+                    P.has(d, "JUNOS_PROTOCOLS", r"internet-options.*no-tcp-reset"),
+          lambda d: P.text(d, "JUNOS_PROTOCOLS").strip()[:200] or "no internet-options",
+          "set system internet-options tcp-drop-synfin-set and no-tcp-reset drop-all-tcp",
+          ["JUNOS_PROTOCOLS"], level="L2")
+    _rule(rules, "7.4", "The routing protocols are authenticated", "medium",
+          lambda d: _protocols_authenticated(d),
+          lambda d: P.text(d, "JUNOS_PROTOCOLS").strip()[:200] or "no protocols",
+          "Add authentication to OSPF, BGP and IS-IS so a rogue router cannot join the topology.",
+          ["JUNOS_PROTOCOLS"], level="L2")
+    _rule(rules, "7.5", "A screen protects the zones", "medium",
+          lambda d: P.has(d, "JUNOS_SCREEN", r"^set security screen ids-option \S+ "),
+          lambda d: P.text(d, "JUNOS_SCREEN").strip()[:200] or "no screen",
+          "set security screen ids-option <name> icmp ping-death, tcp syn-flood, ip source-route",
+          ["JUNOS_SCREEN"], level="L2")
+
+    _rule(rules, "8.3", "Zones separate trust levels", "medium",
+          lambda d: P.has(d, "JUNOS_ZONES", r"^set security zones security-zone \S+ interfaces"),
+          lambda d: P.text(d, "JUNOS_ZONES").strip()[:200] or "no zones",
+          "Put each interface in the zone that matches its trust level.", ["JUNOS_ZONES"], level="L2")
+    _rule(rules, "8.4", "The configuration is synchronized in a cluster", "low",
+          lambda d: P.has(d, "JUNOS_COMMIT", r"synchronize") or P.has(d, "JUNOS_COMMIT", r"cluster"),
+          lambda d: P.text(d, "JUNOS_COMMIT").strip()[:160] or "no cluster settings",
+          "In a chassis cluster, set commit synchronize so both nodes hold the same configuration.",
+          ["JUNOS_COMMIT"], level="L2", manual=True)
 
     return rules
 

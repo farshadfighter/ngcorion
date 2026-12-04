@@ -42,6 +42,13 @@ COMMANDS: Dict[str, str] = {
     "JUNOS_COMMIT": 'show configuration | display set | match "^set system commit"',
     "JUNOS_DISABLED": 'show configuration | display set | match "disable$"',
     "JUNOS_SESSIONS": "show system users",
+    "JUNOS_PROTOCOLS": 'show configuration | display set | match "^set system internet-options|^set protocols"',
+    "JUNOS_SCREEN": 'show configuration | display set | match "^set security screen"',
+    "JUNOS_TRAP": 'show configuration | display set | match "^set snmp trap-group|^set snmp v3"',
+    "JUNOS_ARCHIVE": 'show configuration | display set | match "^set system archival|^set system syslog archive"',
+    "JUNOS_CLASS": 'show configuration | display set | match "^set system login class"',
+    "JUNOS_RADIUS": 'show configuration | display set | match "^set system radius-server|^set system tacplus-server"',
+    "JUNOS_ZONES": 'show configuration | display set | match "^set security zones"',
 }
 
 # "set system login user ops uid 2001" - the uid and any authentication value are
