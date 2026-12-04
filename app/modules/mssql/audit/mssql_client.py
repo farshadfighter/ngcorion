@@ -360,6 +360,18 @@ class MSSQLClient:
             FROM sys.server_audits
         """)
 
+        # ---- 9b. CONTROL SERVER grantees (CIS 3.14) -------------------- #
+        sections["CONTROL_SERVER_PERMS"] = self._query("""
+            SELECT
+                sp.name                 AS grantee,
+                p.state_desc,
+                p.permission_name
+            FROM sys.server_permissions p
+            JOIN sys.server_principals sp ON p.grantee_principal_id = sp.principal_id
+            WHERE p.permission_name = 'CONTROL SERVER'
+              AND p.state IN ('G', 'W')
+        """)
+
         sections["AUDIT_SPECIFICATIONS"] = self._query("""
             SELECT
                 sa.name             AS spec_name,

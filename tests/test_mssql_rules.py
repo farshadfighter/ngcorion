@@ -18,8 +18,10 @@ from app.modules.mssql.audit.rules import (
     _section,
     build_all_mssql_cis_rules,
     build_mssql_2016_cis_rules,
+    build_mssql_2017_cis_rules,
     build_mssql_2019_cis_rules,
     build_mssql_2022_cis_rules,
+    build_mssql_2025_cis_rules,
     build_mssql_cis_rules_for_distro,
     evaluate_compliance,
     filter_rules_by_profile,
@@ -135,6 +137,8 @@ AppDB | 2026-09-01 | NULL
 ===SECTION:TDE_DATABASES===
 AppDB | True
 ReportDB | False
+===SECTION:CONTROL_SERVER_PERMS===
+(no rows returned)
 """.strip()
 
 # Every scored control compliant.
@@ -173,6 +177,8 @@ LoginAuditSpec | SecurityAudit | True | SUCCESSFUL_LOGIN_GROUP | SUCCESS
 ===SECTION:CONTAINED_DBS===
 (no rows returned)
 ===SECTION:CONTAINED_DB_USERS===
+(no rows returned)
+===SECTION:CONTROL_SERVER_PERMS===
 (no rows returned)
 ===SECTION:LOGIN_AUDIT_LEVEL===
 3
@@ -237,6 +243,7 @@ EXPECTED_2019 = {
     "MSSQL-BACKUPENC": False,
     "MSSQL-NETENC": False,
     "MSSQL-TDE": False,           # ReportDB not encrypted
+    "MSSQL-CONTROLSERVER": True,  # no CONTROL SERVER grant in the mock
 }
 
 MANUAL_2022 = {
@@ -267,10 +274,25 @@ def scored_rules(all_rules):
 
 class TestRuleSets:
     def test_2022_rule_count(self):
-        assert len(build_mssql_2022_cis_rules()) == 47
+        assert len(build_mssql_2022_cis_rules()) == 48
 
-    def test_2019_is_identical_to_2022(self):
-        assert [r.id for r in build_mssql_2019_cis_rules()] == [r.id for r in build_mssql_2022_cis_rules()]
+    def test_2019_is_the_2022_set_without_control_server(self):
+        assert {r.id for r in build_mssql_2022_cis_rules()} - {
+            r.id for r in build_mssql_2019_cis_rules()} == {"MSSQL-CONTROLSERVER"}
+
+    def test_2017_renumbers_the_tail_of_section_2(self):
+        rules = {r.id: r for r in build_mssql_2017_cis_rules()}
+        assert len(rules) == 46
+        assert rules["MSSQL-XPCMDSHELL"].section == "2.15"
+        assert rules["MSSQL-AUTOCLOSE"].section == "2.16"
+        assert rules["MSSQL-NOSA"].section == "2.17"
+        assert rules["MSSQL-CLRSTRICT"].section == "2.18"
+        assert not {"MSSQL-SYSADMIN", "MSSQL-MSDBADMIN", "MSSQL-CONTROLSERVER"} & set(rules)
+
+    def test_2025_adds_the_rest_endpoint_control(self):
+        rules = {r.id: r for r in build_mssql_2025_cis_rules()}
+        assert len(rules) == 49
+        assert rules["MSSQL-RESTENDPOINT"].section == "3.15"
 
     def test_default_entry_point_is_newest_superset(self, all_rules):
         assert [r.id for r in all_rules] == [r.id for r in build_mssql_2022_cis_rules()]
@@ -278,7 +300,8 @@ class TestRuleSets:
     def test_2016_drops_adds_and_renumbers(self):
         rules = {r.id: r for r in build_mssql_2016_cis_rules()}
         assert len(rules) == 45
-        assert not {"MSSQL-CLRSTRICT", "MSSQL-SYSADMIN", "MSSQL-MSDBADMIN"} & set(rules)
+        assert not {"MSSQL-CLRSTRICT", "MSSQL-SYSADMIN", "MSSQL-MSDBADMIN",
+                    "MSSQL-CONTROLSERVER"} & set(rules)
         assert rules["MSSQL-XPCMDSHELL"].section == "2.15"
         assert rules["MSSQL-AUTOCLOSE"].section == "2.16"
         assert rules["MSSQL-NOSA"].section == "2.17"
@@ -318,9 +341,10 @@ class TestRuleSets:
 class TestVersionDetection:
     @pytest.mark.parametrize("text, major, distro", [
         ("Microsoft SQL Server 2016 (SP3)", 13, "mssql_2016"),
-        ("Microsoft SQL Server 2017 (RTM-CU31)", 14, "mssql_2019"),
+        ("Microsoft SQL Server 2017 (RTM-CU31)", 14, "mssql_2017"),
         ("Microsoft SQL Server 2019 (RTM-CU18)", 15, "mssql_2019"),
         ("Microsoft SQL Server 2022 (RTM-CU10)", 16, "mssql_2022"),
+        ("Microsoft SQL Server 2025 (RTM)", 17, "mssql_2025"),
         ("SQL build 15.0.4261.1", 15, "mssql_2019"),
         ("something unrecognised", 0, "mssql_2022"),
     ])
@@ -331,8 +355,11 @@ class TestVersionDetection:
 
     def test_dispatch_by_distro(self):
         assert len(build_mssql_cis_rules_for_distro("mssql_2016")) == 45
+        assert len(build_mssql_cis_rules_for_distro("mssql_2017")) == 46
         assert len(build_mssql_cis_rules_for_distro("mssql_2019")) == 47
-        assert len(build_mssql_cis_rules_for_distro("unknown")) == 47
+        assert len(build_mssql_cis_rules_for_distro("mssql_2022")) == 48
+        assert len(build_mssql_cis_rules_for_distro("mssql_2025")) == 49
+        assert len(build_mssql_cis_rules_for_distro("unknown")) == 48
 
 
 class TestHelpers:
@@ -420,7 +447,7 @@ class TestFailClosed:
 class TestComplianceSummary:
     def test_mixed_dump_counts(self, all_rules):
         s = evaluate_compliance(MOCK_MSSQL_2019_DUMP, all_rules)["summary"]
-        assert s["total_rules_scored"] == 37
+        assert s["total_rules_scored"] == 38
         assert s["manual_checks"] == 10
         assert s["passed_scored"] == sum(EXPECTED_2019.values())
         assert s["passed_scored"] + s["failed_scored"] == s["total_rules_scored"]
@@ -454,9 +481,12 @@ class TestComplianceSummary:
 
 class TestHardeningTemplates:
     def test_every_rule_of_every_version_has_a_template(self):
-        ids = {r.id for r in build_mssql_2022_cis_rules()} | {r.id for r in build_mssql_2016_cis_rules()}
+        builders = (build_mssql_2016_cis_rules, build_mssql_2017_cis_rules,
+                    build_mssql_2019_cis_rules, build_mssql_2022_cis_rules,
+                    build_mssql_2025_cis_rules)
+        ids = set().union(*({r.id for r in b()} for b in builders))
         assert ids == set(get_all_supported_checks())
-        assert len(MSSQL_HARDENING_TEMPLATES) == 48
+        assert len(MSSQL_HARDENING_TEMPLATES) == 50
 
     def test_manual_rules_have_manual_templates(self, all_rules):
         for r in all_rules:

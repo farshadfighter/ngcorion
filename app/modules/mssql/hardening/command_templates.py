@@ -270,6 +270,8 @@ _MANUAL: Dict[str, str] = {
     "MSSQL-LOCALGROUP": "Remove local Windows group logins (DROP LOGIN) after review (manual)",
     "MSSQL-SYSADMIN": "Remove non-administrative logins from the sysadmin role (manual review)",
     "MSSQL-MSDBADMIN": "Remove unnecessary members from msdb admin roles (manual review)",
+    "MSSQL-CONTROLSERVER": "REVOKE CONTROL SERVER from accounts that do not need it (manual review)",
+    "MSSQL-RESTENDPOINT": "Limit EXECUTE on sp_invoke_external_rest_endpoint to trusted accounts (manual)",
     "MSSQL-MUSTCHANGE": "Set MUST_CHANGE at SQL login password reset time (manual)",
     "MSSQL-SRVAUDIT": "Create a Server Audit + login specification (CREATE SERVER AUDIT; manual)",
     "MSSQL-SANITIZE": "Sanitize application/database user input at the application tier (manual)",

@@ -1,5 +1,5 @@
 """
-SQL Server CIS Benchmark Rules — version-aware (2016 / 2019 / 2022)
+SQL Server CIS Benchmark Rules — version-aware (2016 / 2017 / 2019 / 2022 / 2025)
 
 The rule set is built the same way the MongoDB / RHEL modules build theirs:
 a single base builder for the newest benchmark (SQL Server 2022, v1.2.1) and
@@ -10,8 +10,10 @@ Distro gate keys (the equivalent of the Linux ``rhel_10`` profile) select the
 rule set:
 
     mssql_2016  -> build_mssql_2016_cis_rules()
-    mssql_2019  -> build_mssql_2019_cis_rules()   (identical to 2022)
+    mssql_2017  -> build_mssql_2017_cis_rules()
+    mssql_2019  -> build_mssql_2019_cis_rules()   (2022 minus 3.14)
     mssql_2022  -> build_mssql_2022_cis_rules()
+    mssql_2025  -> build_mssql_2025_cis_rules()   (2022 plus 3.15)
 
 The gate key is resolved from the collected ``@@VERSION`` (``_detect_distro``)
 so callers never have to know the SQL Server build number.
@@ -130,12 +132,12 @@ def _manual_evidence(text: str):
 def _detect_version(dump: str) -> int:
     """
     Return the SQL Server major version from the VERSION section.
-    Known mappings: 2016=13, 2017=14, 2019=15, 2022=16. 0 if unknown.
+    Known mappings: 2016=13, 2017=14, 2019=15, 2022=16, 2025=17. 0 if unknown.
     """
     version_text = _section(dump, "VERSION")
     m = re.search(r"Microsoft SQL Server (\d{4})", version_text, re.I)
     if m:
-        year_to_major = {2016: 13, 2017: 14, 2019: 15, 2022: 16}
+        year_to_major = {2016: 13, 2017: 14, 2019: 15, 2022: 16, 2025: 17}
         return year_to_major.get(int(m.group(1)), 0)
     m = re.search(r"\b(\d{2})\.\d+\.\d+", version_text)
     if m:
@@ -151,9 +153,15 @@ def _detect_distro(dump: str) -> str:
     major = _detect_version(dump)
     if major == 13:
         return "mssql_2016"
-    if major in (14, 15):          # 2017 & 2019 share the clr-strict-security era
+    if major == 14:
+        return "mssql_2017"
+    if major == 15:
         return "mssql_2019"
-    return "mssql_2022"            # 16 and anything newer/unknown
+    if major == 16:
+        return "mssql_2022"
+    if major >= 17:
+        return "mssql_2025"
+    return "mssql_2022"            # unknown build: newest full set
 
 
 # ============================================================ #
@@ -469,7 +477,7 @@ def build_mssql_2022_cis_rules() -> List[MSSQLCISRule]:
     add_config_zero("MSSQL-REMACC", "2.6", "Ensure 'Remote Access' is set to 0",
                     "remote access", advanced=False)
     add_config_zero("MSSQL-REMADMIN", "2.7", "Ensure 'Remote Admin Connections' is set to 0",
-                    "remote admin connections", level="L2", advanced=False)
+                    "remote admin connections", level="L1", advanced=False)
     add("MSSQL-STARTPROC", "2.8", "Ensure 'Scan For Startup Procs' is set to 0",
         "medium", "L1",
         check_fn=lambda d: _config_is_zero(d, "scan for startup procs"),
@@ -494,13 +502,13 @@ def build_mssql_2022_cis_rules() -> List[MSSQLCISRule]:
 
     add("MSSQL-PORT", "2.11",
         "Ensure SQL Server is configured to use a non-standard port",
-        "low", "L2",
+        "low", "L1",
         check_fn=_port_ok,
         evidence_fn=lambda d: _ev_section(d, "TCP_PORT"),
         remediation="Set a non-1433 TCP port in Configuration Manager (TCP/IP -> IP All); restart the service.")
 
     add("MSSQL-HIDEINST", "2.12", "Ensure 'Hide Instance' is set to 'Yes'",
-        "medium", "L2",
+        "medium", "L1",
         check_fn=_hide_instance,
         evidence_fn=lambda d: _ev_section(d, "HIDE_INSTANCE"),
         remediation=(
@@ -515,7 +523,7 @@ def build_mssql_2022_cis_rules() -> List[MSSQLCISRule]:
         remediation="ALTER LOGIN [sa] DISABLE;")
 
     add("MSSQL-SARENAME", "2.14", "Ensure the 'sa' Login Account has been renamed",
-        "medium", "L2",
+        "medium", "L1",
         check_fn=_sa_renamed,
         evidence_fn=lambda d: _ev_section(d, "SA_SID"),
         remediation="ALTER LOGIN [sa] WITH NAME = [<new_name>];")
@@ -528,7 +536,7 @@ def build_mssql_2022_cis_rules() -> List[MSSQLCISRule]:
         remediation="ALTER DATABASE [<contained_db>] SET AUTO_CLOSE OFF;")
 
     add("MSSQL-NOSA", "2.16", "Ensure no login exists with the name 'sa'",
-        "medium", "L2",
+        "medium", "L1",
         check_fn=lambda d: _section_clean(d, "SA_NAME_CHECK"),
         evidence_fn=lambda d: _ev_section(d, "SA_NAME_CHECK"),
         remediation="ALTER LOGIN [sa] WITH NAME = [<new_name>]; (never DROP automatically)")
@@ -565,7 +573,7 @@ def build_mssql_2022_cis_rules() -> List[MSSQLCISRule]:
 
     add("MSSQL-CONTAINEDAUTH", "3.4",
         "Ensure SQL Authentication is not used in contained databases",
-        "medium", "L2",
+        "medium", "L1",
         check_fn=lambda d: _section_clean(d, "CONTAINED_DB_USERS"),
         evidence_fn=lambda d: _ev_section(d, "CONTAINED_DB_USERS"),
         remediation="Migrate contained SQL users to Windows authentication (FROM EXTERNAL PROVIDER).")
@@ -626,6 +634,17 @@ def build_mssql_2022_cis_rules() -> List[MSSQLCISRule]:
         evidence_fn=lambda d: _ev_section(d, "MSDB_ADMIN_ROLES"),
         remediation="Remove unnecessary members from db_owner and the SSIS/policy admin roles in msdb.")
 
+    # The document calls 3.14 Manual; the permission grantees are collected with
+    # sys.server_permissions, so this module can decide it automatically.
+    add("MSSQL-CONTROLSERVER", "3.14",
+        "Ensure the 'Control Server' permission is not granted",
+        "high", "L1",
+        check_fn=lambda d: _section_clean(d, "CONTROL_SERVER_PERMS"),
+        evidence_fn=lambda d: _ev_section(d, "CONTROL_SERVER_PERMS"),
+        remediation=(
+            "USE master;\nREVOKE CONTROL SERVER FROM [<login>];\n"
+            "Grant only the permissions the account needs."))
+
     # ---- Section 4 — Password Policies ----
     add("MSSQL-MUSTCHANGE", "4.1",
         "Ensure 'MUST_CHANGE' Option is set to 'ON' for All SQL Authenticated Logins",
@@ -682,7 +701,7 @@ def build_mssql_2022_cis_rules() -> List[MSSQLCISRule]:
 
     add("MSSQL-SRVAUDIT", "5.4",
         "Ensure 'SQL Server Audit' captures both 'failed' and 'successful logins'",
-        "medium", "L2",
+        "medium", "L1",
         check_fn=_server_audit_ok,
         evidence_fn=lambda d: _ev_section(d, "AUDIT_SPECIFICATIONS", 600),
         remediation="Create a Server Audit + specification adding FAILED_LOGIN_GROUP and SUCCESSFUL_LOGIN_GROUP.")
@@ -706,14 +725,14 @@ def build_mssql_2022_cis_rules() -> List[MSSQLCISRule]:
     # ---- Section 7 — Encryption ----
     add("MSSQL-SYMKEY", "7.1",
         "Ensure 'Symmetric Key encryption algorithm' is set to 'AES_128' or higher in non-system databases",
-        "medium", "L2",
+        "medium", "L1",
         check_fn=_symmetric_keys_strong,
         evidence_fn=lambda d: _ev_section(d, "SYMMETRIC_KEYS"),
         remediation="Re-create symmetric keys WITH ALGORITHM = AES_256 (or AES_128/AES_192).")
 
     add("MSSQL-ASYMKEY", "7.2",
         "Ensure Asymmetric Key Size is set to 'greater than or equal to 2048' in non-system databases",
-        "medium", "L2",
+        "medium", "L1",
         check_fn=_asymmetric_keys_strong,
         evidence_fn=lambda d: _ev_section(d, "ASYMMETRIC_KEYS"),
         remediation="Re-create asymmetric keys WITH ALGORITHM = RSA_2048 (or larger).")
@@ -752,13 +771,27 @@ def build_mssql_2022_cis_rules() -> List[MSSQLCISRule]:
 #  Derived builders — 2019 and 2016                           #
 # ============================================================ #
 
-def build_mssql_2019_cis_rules() -> List[MSSQLCISRule]:
-    """SQL Server 2019 (CIS v1.4) — identical control set to 2022."""
-    return build_mssql_2022_cis_rules()
+def _xp_cmdshell_rule(section: str) -> MSSQLCISRule:
+    """The xp_cmdshell control the pre-2022 documents carry."""
+    return MSSQLCISRule(
+        id="MSSQL-XPCMDSHELL",
+        section=section,
+        title="Ensure 'xp_cmdshell' is set to 0",
+        description="xp_cmdshell allows OS command execution from T-SQL and must be disabled.",
+        severity="high",
+        level="L1",
+        check_fn=_xp_cmdshell_off,
+        evidence_fn=lambda d: _ev_config_row(d, "xp_cmdshell"),
+        remediation=(
+            "EXECUTE sp_configure 'show advanced options', 1; RECONFIGURE;\n"
+            "EXECUTE sp_configure 'xp_cmdshell', 0;\nRECONFIGURE;\n"
+            "EXECUTE sp_configure 'show advanced options', 0; RECONFIGURE;"),
+    )
 
 
 # Controls that do not ship in SQL Server 2016.
-_MSSQL_2016_DROP = {"MSSQL-CLRSTRICT", "MSSQL-SYSADMIN", "MSSQL-MSDBADMIN"}
+_MSSQL_2016_DROP = {"MSSQL-CLRSTRICT", "MSSQL-SYSADMIN", "MSSQL-MSDBADMIN",
+                     "MSSQL-CONTROLSERVER"}
 
 # 2016 re-numbers the tail of Section 2 (xp_cmdshell takes 2.15, pushing
 # AUTO_CLOSE to 2.16 and 'no sa login' to 2.17).
@@ -779,21 +812,56 @@ def build_mssql_2016_cis_rules() -> List[MSSQLCISRule]:
             r = replace(r, section=_MSSQL_2016_SECTION[r.id])
         kept.append(r)
 
-    kept.append(MSSQLCISRule(
-        id="MSSQL-XPCMDSHELL",
-        section="2.15",
-        title="Ensure 'xp_cmdshell' is set to 0",
-        description="xp_cmdshell allows OS command execution from T-SQL and must be disabled.",
-        severity="high",
-        level="L1",
-        check_fn=_xp_cmdshell_off,
-        evidence_fn=lambda d: _ev_config_row(d, "xp_cmdshell"),
-        remediation=(
-            "EXECUTE sp_configure 'show advanced options', 1; RECONFIGURE;\n"
-            "EXECUTE sp_configure 'xp_cmdshell', 0;\nRECONFIGURE;\n"
-            "EXECUTE sp_configure 'show advanced options', 0; RECONFIGURE;"),
-    ))
+    kept.append(_xp_cmdshell_rule("2.15"))
     return kept
+
+
+# 2019 and 2016 do not carry the 2022-only 'Control Server' control.
+_MSSQL_PRE_2022_DROP = {"MSSQL-CONTROLSERVER"}
+
+
+def build_mssql_2019_cis_rules() -> List[MSSQLCISRule]:
+    """SQL Server 2019 (CIS v1.6.1) — the 2022 control set minus 3.14."""
+    return [r for r in build_mssql_2022_cis_rules() if r.id not in _MSSQL_PRE_2022_DROP]
+
+
+def build_mssql_2017_cis_rules() -> List[MSSQLCISRule]:
+    """SQL Server 2017 (CIS v1.3.0). The document numbers xp_cmdshell 2.15,
+    pushes AUTO_CLOSE, 'no sa' and CLR strict security down one place, and has
+    no 3.12-3.14."""
+    out: List[MSSQLCISRule] = []
+    for r in build_mssql_2022_cis_rules():
+        if r.section in ("3.12", "3.13", "3.14"):
+            continue
+        section = {"2.15": "2.16", "2.16": "2.17", "2.17": "2.18"}.get(r.section, r.section)
+        out.append(replace(r, section=section))
+    out.append(_xp_cmdshell_rule("2.15"))
+    out.sort(key=lambda r: [int(p) for p in r.section.split(".")])
+    return out
+
+
+def build_mssql_2025_cis_rules() -> List[MSSQLCISRule]:
+    """SQL Server 2025 (CIS v1.0.1) — the 2022 control set plus 3.15."""
+    out = list(build_mssql_2022_cis_rules())
+    out.append(MSSQLCISRule(
+        id="MSSQL-RESTENDPOINT",
+        section="3.15",
+        title="Ensure access to 'sp_invoke_external_rest_endpoint' is limited to trusted accounts only",
+        description=(
+            "The stored procedure can call external HTTP endpoints from T-SQL; only "
+            "trusted accounts should hold EXECUTE on it."
+        ),
+        severity="medium",
+        level="L1",
+        check_fn=lambda d: False,
+        evidence_fn=_manual_evidence(
+            "Manual check: list the logins/roles with EXECUTE on sp_invoke_external_rest_endpoint."),
+        remediation=(
+            "REVOKE EXECUTE ON sp_invoke_external_rest_endpoint FROM PUBLIC;\n"
+            "GRANT EXECUTE ON sp_invoke_external_rest_endpoint TO [<trusted_account>];"),
+        manual=True,
+    ))
+    return out
 
 
 # ============================================================ #
@@ -802,8 +870,10 @@ def build_mssql_2016_cis_rules() -> List[MSSQLCISRule]:
 
 _VERSION_BUILDERS = {
     "mssql_2016": build_mssql_2016_cis_rules,
+    "mssql_2017": build_mssql_2017_cis_rules,
     "mssql_2019": build_mssql_2019_cis_rules,
     "mssql_2022": build_mssql_2022_cis_rules,
+    "mssql_2025": build_mssql_2025_cis_rules,
 }
 
 
