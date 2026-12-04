@@ -1,23 +1,25 @@
 """
 Read-only collection for an F5 BIG-IP audit.
 
-Every object is read with `tmsh list`, which prints the object and its
-properties as text. Nothing secret is collected: an account's
-`encrypted-password` is replaced with "<configured>", and an SNMP community is
-never read (its presence is what the check rejects).
+Every object is read with `tmsh list`, which prints the object and its properties
+as text. Nothing secret is collected: an account's `encrypted-password` is
+replaced with "<configured>", and an SNMP community string is never stored.
 
 Sections
-  BIGIP_VERSION  tmsh show sys version
-  BIGIP_SSHD     sys sshd
-  BIGIP_HTTPD    sys httpd (HTTPS redirect and GUI session timeout)
-  BIGIP_USERS    auth user
-  BIGIP_POLICY   auth password-policy
-  BIGIP_SYSLOG   sys syslog
-  BIGIP_NTP      sys ntp
-  BIGIP_SNMP     sys snmp
-  BIGIP_MGMT     sys management-ip
-  BIGIP_INTERFACES net interface
-  BIGIP_ROOT     sys db systemauth.disablerootlogin
+  BIGIP_VERSION      tmsh show sys version
+  BIGIP_HTTPD        sys httpd (GUI idle timeout, TLS protocol, allowed clients)
+  BIGIP_REMOTE_USER  auth remote-user (external users' role, partition, terminal)
+  BIGIP_AUTH_SOURCE  auth source (RADIUS / TACACS / LDAP)
+  BIGIP_USERS        auth user
+  BIGIP_POLICY       auth password-policy
+  BIGIP_SSHD         sys sshd
+  BIGIP_SYSLOG       sys syslog
+  BIGIP_NTP          sys ntp
+  BIGIP_SNMP         sys snmp
+  BIGIP_GLOBAL       sys global-settings (pre-login banner)
+  BIGIP_ROOT         sys db systemauth.disablerootlogin
+  BIGIP_SELF         net self (port lockdown)
+  BIGIP_PROVISION    sys provision (unused modules)
 """
 
 import re
@@ -27,30 +29,29 @@ from app.modules.benchmark.rules import assemble
 
 COMMANDS: Dict[str, str] = {
     "BIGIP_VERSION": "tmsh show sys version",
-    "BIGIP_SSHD": "tmsh list sys sshd",
     "BIGIP_HTTPD": "tmsh list sys httpd",
+    "BIGIP_REMOTE_USER": "tmsh list auth remote-user",
+    "BIGIP_AUTH_SOURCE": "tmsh list auth source",
     "BIGIP_USERS": "tmsh list auth user",
     "BIGIP_POLICY": "tmsh list auth password-policy",
+    "BIGIP_SSHD": "tmsh list sys sshd",
     "BIGIP_SYSLOG": "tmsh list sys syslog",
     "BIGIP_NTP": "tmsh list sys ntp",
     "BIGIP_SNMP": "tmsh list sys snmp",
-    "BIGIP_MGMT": "tmsh list sys management-ip",
-    "BIGIP_INTERFACES": "tmsh list net interface",
+    "BIGIP_GLOBAL": "tmsh list sys global-settings",
     "BIGIP_ROOT": "tmsh list sys db systemauth.disablerootlogin",
-    "BIGIP_BANNER": "tmsh list sys global-settings",
-    "BIGIP_AUTH": "tmsh list auth remote-user auth source",
-    "BIGIP_DB": "tmsh list sys db | grep -E 'sshd|httpd|remote-role|systemauth|tmui' ",
-    "BIGIP_NTP2": "tmsh list sys ntp",
-    "BIGIP_DNS": "tmsh list sys dns",
+    "BIGIP_SELF": "tmsh list net self",
     "BIGIP_PROVISION": "tmsh list sys provision",
-    "BIGIP_SNMP2": "tmsh list sys snmp",
 }
 
 _PASSWORD = re.compile(r"^(\s*encrypted-password)\s+\S+", re.M)
+_SECRET = re.compile(r"^(\s*(?:secret|community|community-name|authentication-password|"
+                     r"privacy-password|shared-secret))\s+\S+", re.M | re.I)
 
 
 def redact(dump: str) -> str:
-    return _PASSWORD.sub(lambda m: f"{m.group(1)} <configured>", dump)
+    out = _PASSWORD.sub(lambda m: f"{m.group(1)} <configured>", dump)
+    return _SECRET.sub(lambda m: f"{m.group(1)} <configured>", out)
 
 
 def collect(conn) -> str:

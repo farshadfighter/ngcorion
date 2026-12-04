@@ -1,58 +1,43 @@
 """
-F5 BIG-IP remediation.
+F5 BIG-IP remediation, one entry per control of the CIS F5 Networks BIG-IP
+Benchmark v1.0.0.
 
-Every fix is written out as the exact `tmsh` command. None runs automatically:
-this product has no guard that can roll a BIG-IP change back yet, and a wrong
-management or packet-filter change cuts off the administrator.
+Every fix is written out as the exact tmsh or GUI step. None runs
+automatically: a BIG-IP change takes effect at once, and this product has no
+guard that can roll a configuration back yet.
 """
 
 from app.modules.benchmark.templates import TemplateSet
 
 TEMPLATES = TemplateSet()
 
-TEMPLATES.manual("BIGIP-1.1", "Upgrade to a supported BIG-IP release (16.x or newer).")
-TEMPLATES.manual("BIGIP-2.1", "tmsh modify sys sshd include")
-TEMPLATES.manual("BIGIP-2.2", "tmsh modify sys httpd redirect-http-to-https enabled")
-TEMPLATES.manual("BIGIP-2.3", "Restrict the management interface with a packet filter or a "
-                              "management network.")
-TEMPLATES.manual("BIGIP-3.1", "Give every account a password.")
-TEMPLATES.manual("BIGIP-3.2", "tmsh modify auth password-policy minimum-length 12 "
-                              "policy-enforcement enabled")
-TEMPLATES.manual("BIGIP-3.3", "Use a role other than Administrator for accounts that only read or "
-                              "operate.")
-TEMPLATES.manual("BIGIP-4.1", "tmsh modify sys syslog remote-servers add { <name> { host <address> } }")
-TEMPLATES.manual("BIGIP-4.2", "tmsh modify sys ntp servers add { <address> }")
-TEMPLATES.manual("BIGIP-5.1", "Remove the SNMP community; use SNMPv3 users instead.")
-TEMPLATES.manual("BIGIP-5.2", "tmsh create sys snmp users <name> auth-protocol sha ... "
-                              "priv-protocol aes ...")
-TEMPLATES.manual("BIGIP-6.1", "tmsh modify sys httpd inactivity-timeout 600")
-TEMPLATES.manual("BIGIP-7.1", "tmsh modify net interface <name> disabled on every port that is not "
-                              "in use.")
-TEMPLATES.manual("BIGIP-7.2", "Keep the management interface on a dedicated VLAN with no route to "
-                              "untrusted networks.")
-TEMPLATES.manual("BIGIP-8.1", "tmsh modify sys db systemauth.disablerootlogin value true")
-
-# ── the expanded set ────────────────────────────────────────────────────
-
-TEMPLATES.manual("BIGIP-2.4", "Keep the management interface on its own VLAN and firewall the GUI "
-                              "and SSH ports.")
-TEMPLATES.manual("BIGIP-2.5", "Set sshd.maxcon and restrict SSH to the management network with a "
-                              "packet filter.")
-TEMPLATES.manual("BIGIP-3.4", "Give each administrator their own account; remove generic ones.")
-TEMPLATES.manual("BIGIP-3.5", "tmsh modify auth source type ldap (or radius, tacacs)")
-TEMPLATES.manual("BIGIP-3.6", "Set max-login-failures and password expiry in auth password-policy.")
-TEMPLATES.manual("BIGIP-3.7", "Require MFA for every administrator through the authentication "
-                              "source.")
-TEMPLATES.manual("BIGIP-4.3", "tmsh modify sys dns name-servers add { <address> }")
-TEMPLATES.manual("BIGIP-4.4", "Configure NTP authentication so a rogue time source cannot shift the "
-                              "logs.")
-TEMPLATES.manual("BIGIP-5.3", "tmsh create sys snmp users <name> auth-protocol sha priv-protocol aes")
-TEMPLATES.manual("BIGIP-6.2", "tmsh modify sys global-settings gui-setup with the organisation's "
-                              "banner text.")
-TEMPLATES.manual("BIGIP-6.3", "tmsh modify sys httpd redirect-http-to-https enabled")
-TEMPLATES.manual("BIGIP-7.3", "Provision only the modules the deployment uses.")
-TEMPLATES.manual("BIGIP-7.4", "Put management and data self IPs on separate VLANs with strict packet "
-                              "filters.")
-TEMPLATES.manual("BIGIP-8.2", "tmsh modify sys db systemauth.disablerootlogin value true")
-TEMPLATES.manual("BIGIP-8.3", "Schedule a UCS backup to the management server nightly.")
-TEMPLATES.manual("BIGIP-8.4", "Track F5's release advisories and keep the version supported.")
+TEMPLATES.manual('BIGIP-0.1', 'Upgrade to a supported BIG-IP release; older ones no longer receive security fixes.')
+TEMPLATES.manual('BIGIP-1.1.1', 'Set a unique root password from System > Platform > User Administration, and keep systemauth.disablerootlogin true.')
+TEMPLATES.manual('BIGIP-1.1.2', 'Set a unique admin password from System > Platform > User Administration.')
+TEMPLATES.manual('BIGIP-1.1.3', 'tmsh modify auth password-policy minimum-length 12 password-memory 24 max-login-failures 3')
+TEMPLATES.manual('BIGIP-2.1', 'System > Users > Authentication: select Remote - RADIUS and enable it for authentication only.')
+TEMPLATES.manual('BIGIP-2.2', 'Configure at least two RADIUS servers in the authentication source.')
+TEMPLATES.manual('BIGIP-2.3', 'Clear Fallback to Local in the remote authentication settings.')
+TEMPLATES.manual('BIGIP-2.4', 'tmsh modify auth remote-user default-role no-access')
+TEMPLATES.manual('BIGIP-2.5', 'tmsh modify auth remote-user default-partition-access { <partition> }')
+TEMPLATES.manual('BIGIP-2.6', 'tmsh modify auth remote-user terminal-access disabled')
+TEMPLATES.manual('BIGIP-3.1', 'tmsh modify sys httpd inactivity-timeout 600')
+TEMPLATES.manual('BIGIP-3.2', 'tmsh modify sys httpd ssl-protocol "TLSv1.2 TLSv1.3"')
+TEMPLATES.manual('BIGIP-3.3', 'tmsh modify sys httpd allow replace-all-with { <management prefix> }')
+TEMPLATES.manual('BIGIP-4.1', 'System > Configuration > Device > General: set the GUI setup banner text.')
+TEMPLATES.manual('BIGIP-4.2', 'tmsh modify sys sshd inactivity-timeout 600')
+TEMPLATES.manual('BIGIP-4.3', 'System > Preferences: set Idle Time Before Automatic Logout to 600 seconds.')
+TEMPLATES.manual('BIGIP-4.4', 'Set the serial console idle timeout to 600 seconds.')
+TEMPLATES.manual('BIGIP-4.5', 'Set the SSH ciphers to the modern set that includes aes128-cbc as the minimum.')
+TEMPLATES.manual('BIGIP-4.6', 'Set the SSH MAC list to hmac-sha2-256 and stronger.')
+TEMPLATES.manual('BIGIP-4.7', 'Set the SSH key exchange to the modern set (ecdh-sha2-nistp256 and stronger).')
+TEMPLATES.manual('BIGIP-4.8', 'Restrict SSH to the management networks through the management interface firewall.')
+TEMPLATES.manual('BIGIP-5.1', 'Configure at least two NTP servers.')
+TEMPLATES.manual('BIGIP-5.2', 'Set the HTTP profile to exclude inode information from the ETag header.')
+TEMPLATES.manual('BIGIP-5.3', 'tmsh modify net self <self> allow-service default (or the explicit service list).')
+TEMPLATES.manual('BIGIP-5.4', 'tmsh modify sys provision <module> level none for every module the device does not use.')
+TEMPLATES.manual('BIGIP-6.1', 'Set sys snmp allowed-addresses to the monitoring hosts.')
+TEMPLATES.manual('BIGIP-6.2', 'Configure SNMPv3 users and remove every v1/v2c community.')
+TEMPLATES.manual('BIGIP-6.3', 'Restrict the audit log to the Administrator, Resource Administrator and Auditor roles.')
+TEMPLATES.manual('BIGIP-6.4', 'System > Logs > Configuration: enable MCP, tmsh and GUI audit logging.')
+TEMPLATES.manual('BIGIP-6.5', "tmsh modify sys syslog include 'destination remote { <host>; };'")

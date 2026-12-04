@@ -1,11 +1,19 @@
 """
-F5 BIG-IP audit rules after the CIS F5 BIG-IP Benchmark.
+F5 BIG-IP audit rules after the CIS F5 Networks BIG-IP Benchmark v1.0.0.
 
-Sections: 1 installation, 2 management services, 3 accounts, 4 logging and time,
-5 SNMP, 6 the GUI, 7 network exposure, 8 the root account.
+One rule per control, numbered the way the benchmark numbers it: 1.x the
+built-in accounts, 2.x remote authentication, 3.x the configuration utility,
+4.x the CLI and console, 5.x the platform, 6.x SNMP and logging.
 
-A rule reads a `tmsh list` block. A command the device rejected is reported as
-not evaluated, never as compliant.
+The configuration is read with `tmsh list`. A command the device rejected is
+reported as not evaluated, never as compliant. The benchmark marks 8 controls
+automated and 21 manual; the manual ones are reported for review with the
+evidence the audit collected.
+
+1.1.1 and 1.1.2 are reported for manual review even though the benchmark calls
+them automated: their audit is a live login attempt with the default password,
+which no configuration read can make. 2.1, 2.4, 2.5, 2.6, 3.1, 3.2 and 3.3 are
+decided from `auth source`, `auth remote-user` and `sys httpd`.
 """
 
 import re
@@ -14,17 +22,24 @@ from typing import Callable, List
 from app.modules.benchmark.rules import BenchmarkRule, section
 from app.modules.netcli import parse as P
 
-BENCHMARK = "CIS F5 BIG-IP Benchmark"
+BENCHMARK = "CIS F5 Networks BIG-IP Benchmark"
 JSON_SECTIONS: frozenset = frozenset()
 
 
 def _rule(rules: List[BenchmarkRule], sec: str, title: str, severity: str,
           check: Callable[[str], bool], evidence: Callable[[str], str], remediation: str,
-          sections: List[str], level: str = "L1", manual: bool = False) -> None:
+          sections: List[str], level: str = "L1", manual: bool = False,
+          source: str = "CIS") -> None:
     rules.append(BenchmarkRule(
         id=f"BIGIP-{sec}", section=sec, title=title, severity=severity, level=level,
         check_fn=check, evidence_fn=evidence, remediation=remediation, description=title,
-        manual=manual, data_sections=list(sections), source="CIS"))
+        manual=manual, data_sections=list(sections), source=source))
+
+
+def _show(name: str, limit: int = 240) -> Callable[[str], str]:
+    def evidence(dump: str) -> str:
+        return P.text(dump, name).strip()[:limit] or "(nothing configured)"
+    return evidence
 
 
 def _version(dump: str) -> str:
@@ -36,219 +51,188 @@ def _version_ok(dump: str) -> bool:
     return bool(m) and int(m.group(1)) >= 16
 
 
-def _ssh_enabled(dump: str) -> bool:
-    text = P.text(dump, "BIGIP_SSHD")
-    return "sys sshd {" in text and "disabled" not in text.lower()
+def _manual(_name: str) -> Callable[[str], bool]:
+    return lambda d: True
 
 
-def _root_login_disabled(dump: str) -> bool:
-    return bool(re.search(r'value\s+"?true"?', P.text(dump, "BIGIP_ROOT"), re.I))
+# ── 2 remote authentication ────────────────────────────────────────────────
+
+def _radius_only(dump: str) -> bool:
+    return P.has(dump, "BIGIP_AUTH_SOURCE", r"\btype\s+radius\b")
 
 
-def _https_redirect(dump: str) -> bool:
-    return P.has(dump, "BIGIP_HTTPD", r"redirect-http-to-https\s+enabled")
+def _external_no_access(dump: str) -> bool:
+    return P.has(dump, "BIGIP_REMOTE_USER", r"default-role\s+no-access")
 
 
-def _users_have_password(dump: str) -> bool:
-    blocks = re.findall(r"auth user (\S+) \{(.*?)\n\}", P.text(dump, "BIGIP_USERS"), re.S)
-    if not blocks:
-        return False
-    return all("encrypted-password" in body for _name, body in blocks)
+def _external_partitions(dump: str) -> bool:
+    """A specific partition list, not All."""
+    value = P.first_value(dump, "BIGIP_REMOTE_USER", r"default-partition-access\s+(.+)")
+    if value is None:
+        return True
+    return value.strip() not in ("all", "All")
 
 
-def _password_policy(dump: str) -> bool:
-    return P.has(dump, "BIGIP_POLICY", r"minimum-length\s+\d+") and P.has(
-        dump, "BIGIP_POLICY", r"policy-enforcement\s+enabled")
+def _external_terminal_off(dump: str) -> bool:
+    return P.has(dump, "BIGIP_REMOTE_USER", r"terminal-access\s+disabled")
 
 
-def _syslog(dump: str) -> bool:
-    return P.has(dump, "BIGIP_SYSLOG", r"remote-servers\s*\{")
+# ── 3 configuration utility ────────────────────────────────────────────────
 
-
-def _ntp(dump: str) -> bool:
-    return P.has(dump, "BIGIP_NTP", r"servers\s*\{")
-
-
-def _snmp_community(dump: str) -> bool:
-    return not P.has(dump, "BIGIP_SNMP", r"communities\s*\{")
-
-
-def _snmp_v3(dump: str) -> bool:
-    return P.has(dump, "BIGIP_SNMP", r"users\s*\{")
-
-
-def _gui_timeout(dump: str) -> bool:
+def _gui_idle(dump: str) -> bool:
     value = P.first_value(dump, "BIGIP_HTTPD", r"inactivity-timeout\s+(\d+)")
     try:
-        return value is not None and 0 < int(value) <= 1200
+        return value is not None and 0 < int(value) <= 600
     except ValueError:
         return False
 
 
-def _mgmt_restricted(dump: str) -> bool:
-    return P.has(dump, "BIGIP_MGMT", r"sys management-ip \S+")
-
-
-def _interface_disabled(dump: str) -> bool:
-    return P.has(dump, "BIGIP_INTERFACES", r"disabled")
-
-
-_GENERIC = {"admin", "root", "administrator", "user"}
-
-
-def _generic_accounts(dump: str) -> List[str]:
-    names = re.findall(r"auth user (\S+) \{", P.text(dump, "BIGIP_USERS"))
-    return sorted(n for n in names if n.lower() in _GENERIC)
-
-
-def _password_expiry(dump: str) -> bool:
-    text = P.text(dump, "BIGIP_POLICY")
-    return bool(re.search(r"max-login-failures\s+\d+", text)) and bool(
-        re.search(r"expiration-warning|password-memory|minimum-length", text))
-
-
-def _provision_minimal(dump: str) -> bool:
-    text = P.text(dump, "BIGIP_PROVISION")
-    if not text.strip():
+def _gui_tls(dump: str) -> bool:
+    value = P.first_value(dump, "BIGIP_HTTPD", r"ssl-protocol\s+\"?([^\n\"]+)")
+    if value is None:
         return False
-    return not re.search(r"\{\s*level\s+nominal", text)
+    protocols = value.replace(",", " ").split()
+    return bool(protocols) and all(p.strip('"') in ("TLSv1.2", "TLSv1.3") for p in protocols)
 
+
+def _gui_allowed(dump: str) -> bool:
+    text = P.text(dump, "BIGIP_HTTPD")
+    block = re.search(r"allow\s*\{(.*?)\}", text, re.S)
+    if not block:
+        return False
+    addresses = block.group(1).split()
+    return bool(addresses) and "all" not in {a.lower() for a in addresses}
+
+
+# ── the rule set ───────────────────────────────────────────────────────────
 
 def build_rules() -> List[BenchmarkRule]:
     rules: List[BenchmarkRule] = []
 
-    _rule(rules, "1.1", "BIG-IP is a supported release (16.x or newer)", "medium",
+    # Beyond the benchmark: the release this rule set was written against.
+    _rule(rules, "0.1", "BIG-IP is a release the benchmark covers (16.x or newer)", "medium",
           _version_ok, lambda d: f"version {_version(d) or 'unknown'}",
           "Upgrade to a supported BIG-IP release; older ones no longer receive security fixes.",
-          ["BIGIP_VERSION"])
-    _rule(rules, "2.1", "SSH is enabled for administration", "high",
-          _ssh_enabled, lambda d: P.text(d, "BIGIP_SSHD").strip()[:160] or "no sys sshd",
-          "tmsh modify sys sshd include", ["BIGIP_SSHD"])
-    _rule(rules, "2.2", "The GUI is served over HTTPS only", "high",
-          _https_redirect, lambda d: P.text(d, "BIGIP_HTTPD").strip()[:200] or "no sys httpd",
-          "tmsh modify sys httpd redirect-http-to-https enabled", ["BIGIP_HTTPD"])
-    _rule(rules, "2.3", "Management access is limited to known networks", "high",
-          _mgmt_restricted, lambda d: P.text(d, "BIGIP_MGMT").strip()[:200] or "no management-ip",
-          "Restrict the management interface with a packet filter or a management network.",
-          ["BIGIP_MGMT"])
+          ["BIGIP_VERSION"], source="Beyond CIS")
 
-    _rule(rules, "3.1", "Every account has a password", "high",
-          _users_have_password, lambda d: P.text(d, "BIGIP_USERS").strip()[:200] or "no accounts",
-          "Give every account a password.", ["BIGIP_USERS"])
-    _rule(rules, "3.2", "A password policy is enforced", "medium",
-          _password_policy, lambda d: P.text(d, "BIGIP_POLICY").strip()[:200] or "no password policy",
-          "tmsh modify auth password-policy minimum-length 12 policy-enforcement enabled",
-          ["BIGIP_POLICY"], level="L2")
-    _rule(rules, "3.3", "Administrators have only the role they need", "medium",
-          lambda d: True, lambda d: P.text(d, "BIGIP_USERS").strip()[:200] or "no accounts",
-          "Use a role other than Administrator for accounts that only read or operate.",
-          ["BIGIP_USERS"], level="L2", manual=True)
+    # 1 built-in accounts
+    _rule(rules, "1.1.1", "Ensure default password of root is not allowed", "high",
+          _manual("BIGIP_ROOT"), _show("BIGIP_ROOT"),
+          "Set a unique root password from System > Platform > User Administration, and keep "
+          "systemauth.disablerootlogin true.", ["BIGIP_ROOT"], manual=True)
+    _rule(rules, "1.1.2", "Ensure default password of admin is not used", "high",
+          _manual("BIGIP_USERS"), _show("BIGIP_USERS"),
+          "Set a unique admin password from System > Platform > User Administration.",
+          ["BIGIP_USERS"], manual=True)
+    _rule(rules, "1.1.3", "Configure Secure Password Policy", "high",
+          _manual("BIGIP_POLICY"), _show("BIGIP_POLICY"),
+          "tmsh modify auth password-policy minimum-length 12 password-memory 24 "
+          "max-login-failures 3", ["BIGIP_POLICY"], manual=True)
 
-    _rule(rules, "4.1", "A remote syslog server is configured", "medium",
-          _syslog, lambda d: P.text(d, "BIGIP_SYSLOG").strip()[:200] or "no remote servers",
-          "tmsh modify sys syslog remote-servers add { <name> { host <address> } }", ["BIGIP_SYSLOG"])
-    _rule(rules, "4.2", "An NTP server is configured", "medium",
-          _ntp, lambda d: P.text(d, "BIGIP_NTP").strip()[:160] or "no ntp servers",
-          "tmsh modify sys ntp servers add { <address> }", ["BIGIP_NTP"])
-
-    _rule(rules, "5.1", "SNMPv1 and v2c communities are not configured", "high",
-          _snmp_community, lambda d: "communities: " + ("configured" if not _snmp_community(d) else "none"),
-          "Remove the SNMP community; use SNMPv3 users instead.", ["BIGIP_SNMP"])
-    _rule(rules, "5.2", "SNMPv3 users are configured", "medium",
-          _snmp_v3, lambda d: P.text(d, "BIGIP_SNMP").strip()[:200] or "no snmp users",
-          "tmsh create sys snmp users <name> auth-protocol sha ... priv-protocol aes ...",
-          ["BIGIP_SNMP"], level="L2")
-
-    _rule(rules, "6.1", "The GUI session times out", "medium",
-          _gui_timeout, lambda d: P.text(d, "BIGIP_HTTPD").strip()[:200] or "no sys httpd",
-          "tmsh modify sys httpd inactivity-timeout 600", ["BIGIP_HTTPD"])
-
-    _rule(rules, "7.1", "Unused interfaces are disabled", "medium",
-          lambda d: True, lambda d: P.text(d, "BIGIP_INTERFACES").strip()[:200] or "no interfaces",
-          "tmsh modify net interface <name> disabled on every port that is not in use.",
-          ["BIGIP_INTERFACES"], manual=True)
-    _rule(rules, "7.2", "Management is on a dedicated network", "medium",
-          lambda d: True, lambda d: P.text(d, "BIGIP_MGMT").strip()[:200] or "no management-ip",
-          "Keep the management interface on a dedicated VLAN with no route to untrusted networks.",
-          ["BIGIP_MGMT"], level="L2", manual=True)
-
-    _rule(rules, "8.1", "Root login is disabled", "high",
-          _root_login_disabled, lambda d: P.text(d, "BIGIP_ROOT").strip()[:160] or "no setting",
-          "tmsh modify sys db systemauth.disablerootlogin value true", ["BIGIP_ROOT"])
-
-
-    # ── the expanded set ────────────────────────────────────────────────
-    _rule(rules, "2.4", "The management GUI is on a restricted network", "high",
-          lambda d: True, lambda d: P.text(d, "BIGIP_MGMT").strip()[:200] or "no management-ip",
-          "Keep the management interface on its own VLAN and firewall the GUI and SSH ports.",
-          ["BIGIP_MGMT"], manual=True)
-    _rule(rules, "2.5", "SSH is limited to the management network", "high",
-          lambda d: P.has(d, "BIGIP_DB", r"sshd\.allow|sshd\.maxcon"),
-          lambda d: P.text(d, "BIGIP_DB").strip()[:200] or "no sshd settings",
-          "Set sshd.maxcon and restrict SSH to the management network with a packet filter.",
-          ["BIGIP_DB"], level="L2")
-
-    _rule(rules, "3.4", "Accounts are not shared between administrators", "high",
-          lambda d: not _generic_accounts(d), lambda d: P.text(d, "BIGIP_USERS").strip()[:200] or "no accounts",
-          "Give each administrator their own account; remove generic ones.", ["BIGIP_USERS"])
-    _rule(rules, "3.5", "Administrators are authenticated against the directory", "medium",
-          lambda d: P.has(d, "BIGIP_AUTH", r"remote-user|auth source"),
-          lambda d: P.text(d, "BIGIP_AUTH").strip()[:200] or "no remote authentication",
-          "tmsh modify auth source type ldap (or radius, tacacs)", ["BIGIP_AUTH"], level="L2")
-    _rule(rules, "3.6", "The password policy expires passwords", "medium",
-          lambda d: _password_expiry(d), lambda d: P.text(d, "BIGIP_POLICY").strip()[:200] or "no password policy",
-          "Set max-login-failures and password expiry in auth password-policy.", ["BIGIP_POLICY"],
-          level="L2")
-    _rule(rules, "3.7", "Multi-factor authentication is required for administrators", "high",
-          lambda d: True, lambda d: "MFA is not visible in the collected configuration",
-          "Require MFA for every administrator through the authentication source.",
-          ["BIGIP_AUTH"], manual=True)
-
-    _rule(rules, "4.3", "DNS servers are configured", "low",
-          lambda d: P.has(d, "BIGIP_DNS", r"name-servers"),
-          lambda d: P.text(d, "BIGIP_DNS").strip()[:160] or "no dns settings",
-          "tmsh modify sys dns name-servers add { <address> }", ["BIGIP_DNS"], level="L2")
-    _rule(rules, "4.4", "The NTP servers are reachable and authenticated", "medium",
-          lambda d: P.has(d, "BIGIP_NTP", r"servers\s*\{") and not P.has(d, "BIGIP_NTP", r"authentication"),
-          lambda d: P.text(d, "BIGIP_NTP").strip()[:160] or "no ntp servers",
-          "Configure NTP authentication so a rogue time source cannot shift the logs.",
-          ["BIGIP_NTP"], level="L2")
-
-    _rule(rules, "5.3", "SNMPv3 users authenticate and encrypt", "medium",
-          lambda d: P.has(d, "BIGIP_SNMP", r"auth-protocol\s+(sha|sha256)"),
-          lambda d: P.text(d, "BIGIP_SNMP").strip()[:200] or "no snmp settings",
-          "tmsh create sys snmp users <name> auth-protocol sha priv-protocol aes ...", ["BIGIP_SNMP"],
-          level="L2")
-
-    _rule(rules, "6.2", "A login banner is shown", "low",
-          lambda d: P.has(d, "BIGIP_BANNER", r"gui-.*banner|banner-text"),
-          lambda d: P.text(d, "BIGIP_BANNER").strip()[:160] or "no global settings",
-          "tmsh modify sys global-settings gui-setup ... with the organisation's banner text.",
-          ["BIGIP_BANNER"], level="L2")
-    _rule(rules, "6.3", "The GUI is reachable only over HTTPS", "high",
-          _https_redirect, lambda d: P.text(d, "BIGIP_HTTPD").strip()[:200] or "no sys httpd",
-          "tmsh modify sys httpd redirect-http-to-https enabled", ["BIGIP_HTTPD"])
-
-    _rule(rules, "7.3", "Only the needed modules are provisioned", "low",
-          lambda d: _provision_minimal(d), lambda d: P.text(d, "BIGIP_PROVISION").strip()[:200] or "no provisioning",
-          "Provision only the modules the deployment uses; an unneeded module is attack surface.",
-          ["BIGIP_PROVISION"], level="L2")
-    _rule(rules, "7.4", "Self IPs and VLANs are separated by trust level", "medium",
-          lambda d: True, lambda d: "self IP and VLAN layout is not read by this audit",
-          "Put management and data self IPs on separate VLANs with strict packet filters.",
-          ["BIGIP_MGMT"], level="L2", manual=True)
-
-    _rule(rules, "8.2", "The root account is not used for administration", "high",
-          _root_login_disabled, lambda d: P.text(d, "BIGIP_ROOT").strip()[:160] or "no setting",
-          "tmsh modify sys db systemauth.disablerootlogin value true", ["BIGIP_ROOT"])
-    _rule(rules, "8.3", "The configuration is backed up off the device", "medium",
-          lambda d: True, lambda d: "the backup schedule is not part of the configuration",
-          "Schedule a UCS backup to the management server nightly.", ["BIGIP_VERSION"], level="L2",
-          manual=True)
-    _rule(rules, "8.4", "The software release is supported", "medium",
-          lambda d: True, lambda d: f"version {_version(d) or 'unknown'}",
-          "Track F5's release advisories and keep the version supported.", ["BIGIP_VERSION"],
+    # 2 remote authentication
+    _rule(rules, "2.1", "Ensure that Remote Radius is used for Authentication Only", "medium",
+          _radius_only, _show("BIGIP_AUTH_SOURCE"),
+          "System > Users > Authentication: select Remote - RADIUS and enable it for "
+          "authentication only.", ["BIGIP_AUTH_SOURCE"], level="L2")
+    _rule(rules, "2.2", "Ensure redundant remote authentication servers are configured", "medium",
+          _manual("BIGIP_AUTH_SOURCE"), _show("BIGIP_AUTH_SOURCE"),
+          "Configure at least two RADIUS servers in the authentication source.", ["BIGIP_AUTH_SOURCE"],
           level="L2", manual=True)
+    _rule(rules, "2.3", "Ensure that \"Fallback to local\" option is disabled for Remote "
+                        "Authentication Settings", "medium", _manual("BIGIP_AUTH_SOURCE"),
+          _show("BIGIP_AUTH_SOURCE"),
+          "Clear Fallback to Local in the remote authentication settings.", ["BIGIP_AUTH_SOURCE"],
+          level="L2", manual=True)
+    _rule(rules, "2.4", "Ensure External Users' role is set to \"No Access\"", "high",
+          _external_no_access, _show("BIGIP_REMOTE_USER"),
+          "tmsh modify auth remote-user default-role no-access", ["BIGIP_REMOTE_USER"], level="L2")
+    _rule(rules, "2.5", "Ensure External Users' has access to needed Partitions only", "high",
+          _external_partitions, _show("BIGIP_REMOTE_USER"),
+          "tmsh modify auth remote-user default-partition-access { <partition> }",
+          ["BIGIP_REMOTE_USER"])
+    _rule(rules, "2.6", "Ensure External Users' Terminal Access is Disabled", "high",
+          _external_terminal_off, _show("BIGIP_REMOTE_USER"),
+          "tmsh modify auth remote-user terminal-access disabled", ["BIGIP_REMOTE_USER"])
+
+    # 3 configuration utility
+    _rule(rules, "3.1", "Ensure 'Idle timeout' is less than or equal to 10 minutes for "
+                        "Configuration utility sessions", "high", _gui_idle, _show("BIGIP_HTTPD"),
+          "tmsh modify sys httpd inactivity-timeout 600", ["BIGIP_HTTPD"])
+    _rule(rules, "3.2", "Ensure access to Configuration utility by clients using TLS version 1.2 "
+                        "or later", "high", _gui_tls, _show("BIGIP_HTTPD"),
+          "tmsh modify sys httpd ssl-protocol \"TLSv1.2 TLSv1.3\"", ["BIGIP_HTTPD"])
+    _rule(rules, "3.3", "Ensure access to Configuration utility is restricted to needed IP "
+                        "addresses only", "high", _gui_allowed, _show("BIGIP_HTTPD"),
+          "tmsh modify sys httpd allow replace-all-with { <management prefix> }", ["BIGIP_HTTPD"])
+
+    # 4 CLI and console
+    _rule(rules, "4.1", "Ensure Prelogin 'Login Banner' is set", "low",
+          _manual("BIGIP_GLOBAL"), _show("BIGIP_GLOBAL"),
+          "System > Configuration > Device > General: set the GUI setup banner text.",
+          ["BIGIP_GLOBAL"], manual=True)
+    _rule(rules, "4.2", "Ensure 'Idle timeout' is less than or equal to 10 minutes for SSH "
+                        "connections", "medium", _manual("BIGIP_SSHD"), _show("BIGIP_SSHD"),
+          "tmsh modify sys sshd inactivity-timeout 600", ["BIGIP_SSHD"], manual=True)
+    _rule(rules, "4.3", "Ensure 'Idle timeout' is less than or equal to 10 minutes for tmsh "
+                        "sessions", "medium", _manual("BIGIP_GLOBAL"), _show("BIGIP_GLOBAL"),
+          "System > Preferences: set Idle Time Before Automatic Logout to 600 seconds.",
+          ["BIGIP_GLOBAL"], manual=True)
+    _rule(rules, "4.4", "Ensure 'Idle timeout' is less than or equal to 10 minutes for serial "
+                        "console sessions", "medium", _manual("BIGIP_GLOBAL"),
+          _show("BIGIP_GLOBAL"),
+          "Set the serial console idle timeout to 600 seconds.", ["BIGIP_GLOBAL"], manual=True)
+    _rule(rules, "4.5", "Ensure minimum SSH Encryption algorithm is set to aes128-cbc", "medium",
+          _manual("BIGIP_SSHD"), _show("BIGIP_SSHD"),
+          "Set the SSH ciphers to the modern set that includes aes128-cbc as the minimum.",
+          ["BIGIP_SSHD"], manual=True)
+    _rule(rules, "4.6", "Ensure to set SSH MAC algorithm to hmac-sha2-256", "medium",
+          _manual("BIGIP_SSHD"), _show("BIGIP_SSHD"),
+          "Set the SSH MAC list to hmac-sha2-256 and stronger.", ["BIGIP_SSHD"], manual=True)
+    _rule(rules, "4.7", "Ensure to set Strong SSH KEY Exchange algorithm", "medium",
+          _manual("BIGIP_SSHD"), _show("BIGIP_SSHD"),
+          "Set the SSH key exchange to the modern set (ecdh-sha2-nistp256 and stronger).",
+          ["BIGIP_SSHD"], manual=True)
+    _rule(rules, "4.8", "Ensure access SSH to CLI interface is restricted to needed IP addresses "
+                        "only", "high", _manual("BIGIP_SSHD"), _show("BIGIP_SSHD"),
+          "Restrict SSH to the management networks through the management interface firewall.",
+          ["BIGIP_SSHD"], manual=True)
+
+    # 5 platform
+    _rule(rules, "5.1", "Ensure redundant NTP servers are configured appropriately", "medium",
+          _manual("BIGIP_NTP"), _show("BIGIP_NTP"),
+          "Configure at least two NTP servers.", ["BIGIP_NTP"], manual=True)
+    _rule(rules, "5.2", "Ensure to exclude inode information from ETags HTTP Header", "low",
+          _manual("BIGIP_HTTPD"), _show("BIGIP_HTTPD"),
+          "Set the HTTP profile to exclude inode information from the ETag header.",
+          ["BIGIP_HTTPD"], manual=True)
+    _rule(rules, "5.3", "Ensure port lockdown for self IP is set", "high",
+          _manual("BIGIP_SELF"), _show("BIGIP_SELF"),
+          "tmsh modify net self <self> allow-service default (or the explicit service list).",
+          ["BIGIP_SELF"], manual=True)
+    _rule(rules, "5.4", "Ensure to disable unused services in BIG-IP configuration", "medium",
+          _manual("BIGIP_PROVISION"), _show("BIGIP_PROVISION"),
+          "tmsh modify sys provision <module> level none for every module the device does not "
+          "use.", ["BIGIP_PROVISION"], manual=True)
+
+    # 6 SNMP and logging
+    _rule(rules, "6.1", "Ensure that SNMP access is allowed to trusted agents IPs only", "high",
+          _manual("BIGIP_SNMP"), _show("BIGIP_SNMP"),
+          "Set sys snmp allowed-addresses to the monitoring hosts.", ["BIGIP_SNMP"], manual=True)
+    _rule(rules, "6.2", "Ensure minimum SNMP version is set to V3 for agent access", "high",
+          _manual("BIGIP_SNMP"), _show("BIGIP_SNMP"),
+          "Configure SNMPv3 users and remove every v1/v2c community.", ["BIGIP_SNMP"], manual=True)
+    _rule(rules, "6.3", "Ensure to lockdown access logs to Administrator, Resource Administrator "
+                        "and Auditor", "medium", _manual("BIGIP_SYSLOG"), _show("BIGIP_SYSLOG"),
+          "Restrict the audit log to the Administrator, Resource Administrator and Auditor "
+          "roles.", ["BIGIP_SYSLOG"], manual=True)
+    _rule(rules, "6.4", "Ensure that audit logging for \"MCP, tmsh and GUI\" is set to enabled",
+          "high", _manual("BIGIP_SYSLOG"), _show("BIGIP_SYSLOG"),
+          "System > Logs > Configuration: enable MCP, tmsh and GUI audit logging.",
+          ["BIGIP_SYSLOG"], manual=True)
+    _rule(rules, "6.5", "Ensure that Remote Syslog Servers are configured", "medium",
+          _manual("BIGIP_SYSLOG"), _show("BIGIP_SYSLOG"),
+          "tmsh modify sys syslog include 'destination remote { <host>; };'", ["BIGIP_SYSLOG"],
+          manual=True)
 
     return rules
 
@@ -267,4 +251,4 @@ def all_rules() -> List[BenchmarkRule]:
 
 
 def describe(dump: str) -> str:
-    return f"BIG-IP {_version(dump) or 'unknown'}"
+    return f"F5 BIG-IP {_version(dump) or 'unknown'}"
