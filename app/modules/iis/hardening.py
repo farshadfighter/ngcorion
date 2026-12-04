@@ -95,15 +95,17 @@ _site_wide("3.4", "Show detailed IIS errors only locally", "system.webServer/htt
 _web_value("3.5", "Turn ASP.NET tracing off", "system.web/trace", "enabled", "$false", "[string]$v -eq 'True'")
 _value("3.6", "Keep session IDs in cookies", W, "system.web/sessionState", "cookieless", "UseCookies", "[string]$v -eq 'UseCookies'")
 _value("3.7", "Set HttpOnly on ASP.NET cookies", W, "system.web/httpCookies", "httpOnlyCookies", "$true", "[string]$v -eq 'True'")
-_value("3.8", "Validate machine keys with HMACSHA256", W, "system.web/machineKey", "validation", "HMACSHA256",
+_value("3.8", "Validate .NET 3.5 machine keys", W, "system.web/machineKey", "validation", "SHA1",
+       "[string]$v -in @('SHA1','HMACSHA256','HMACSHA384','HMACSHA512')")
+_value("3.9", "Validate machine keys with HMACSHA256", W, "system.web/machineKey", "validation", "HMACSHA256",
        "[string]$v -match '^HMACSHA(256|384|512)$'",
        warning="Existing authentication tickets and view state become invalid; users sign in again. "
                "Web farms must change every node together.", confirm=True)
-_add("3.10", "Remove the X-Powered-By header",
+_add("3.11", "Remove the X-Powered-By header",
      [f"Remove-WebConfigurationProperty -PSPath '{A}' -Filter system.webServer/httpProtocol/customHeaders -Name . "
       "-AtElement @{name='X-Powered-By'} -ErrorAction SilentlyContinue"],
      f"-not (Get-WebConfiguration -PSPath '{A}' -Filter \"system.webServer/httpProtocol/customHeaders/add[@name='X-Powered-By']\")")
-_value("3.11", "Remove the Server header", A, "system.webServer/security/requestFiltering", "removeServerHeader", "$true",
+_value("3.12", "Remove the Server header", A, "system.webServer/security/requestFiltering", "removeServerHeader", "$true",
        "[string]$v -eq 'True'")
 
 # 4 Request filtering
@@ -188,14 +190,16 @@ for _sec, _p, _confirm in (("7.2", "SSL 2.0", False), ("7.3", "SSL 3.0", False),
               confirm=_confirm)
 _schannel("7.6", "Enable TLS 1.2 for the server", "Protocols\\TLS 1.2\\Server", {"Enabled": 1, "DisabledByDefault": 0},
           "$k.GetValue('Enabled') -ne 0 -and $k.GetValue('DisabledByDefault') -eq 0", warning="Takes effect after a restart.")
-for _sec, _c in (("7.7", "NULL"), ("7.8", "DES 56/56"), ("7.9", "RC4 40/128"), ("7.10", "RC4 56/128"),
-                 ("7.11", "RC4 64/128"), ("7.12", "RC4 128/128"), ("7.15", "Triple DES 168")):
+for _sec, _c in (("7.7", "NULL"), ("7.8", "DES 56/56")):
     _schannel(_sec, f"Disable the {_c} cipher", f"Ciphers\\{_c}", {"Enabled": 0}, "$k.GetValue('Enabled') -eq 0",
               warning="Takes effect after a restart.")
-_schannel("7.13", "Disable the AES 128/128 cipher", "Ciphers\\AES 128/128", {"Enabled": 0}, "$k.GetValue('Enabled') -eq 0",
+for _c in ("RC4 40/128", "RC4 56/128", "RC4 64/128", "RC4 128/128"):
+    _schannel("7.9", f"Disable the {_c} cipher", f"Ciphers\\{_c}", {"Enabled": 0}, "$k.GetValue('Enabled') -eq 0",
+              warning="Takes effect after a restart.")
+_schannel("7.10", "Disable the AES 128/128 cipher", "Ciphers\\AES 128/128", {"Enabled": 0}, "$k.GetValue('Enabled') -eq 0",
           warning="Removes the AES-128 suites many clients prefer; clients without AES-256 suites fail. Takes effect after a restart.",
           confirm=True)
-_schannel("7.14", "Enable the AES 256/256 cipher", "Ciphers\\AES 256/256", {"Enabled": -1}, "$k.GetValue('Enabled') -ne 0",
+_schannel("7.11", "Enable the AES 256/256 cipher", "Ciphers\\AES 256/256", {"Enabled": -1}, "$k.GetValue('Enabled') -ne 0",
           warning="Takes effect after a restart.")
 
 for _sec, _desc in {
@@ -206,10 +210,10 @@ for _sec, _desc in {
     "2.2": "Require authentication on sensitive application paths.",
     "2.7": "Hash or remove credentials stored in web.config.",
     "2.8": "Move users out of <credentials> into a membership store.",
-    "3.9": "Lower the .NET trust level where applications allow it.",
+    "3.10": "Lower the .NET trust level where applications allow it.",
     "4.7": "List the extensions each application serves, then deny unlisted ones.",
     "5.1": "Move the default log directory to a non-system volume (siteDefaults/logFile directory).",
     "5.2": "Add the log fields incident response needs.",
-    "7.16": "Configure the SSL Cipher Suite Order policy.",
+    "7.12": "Configure the SSL Cipher Suite Order policy.",
 }.items():
     TEMPLATES.manual(f"IIS-{_sec}", _desc)

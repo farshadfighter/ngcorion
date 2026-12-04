@@ -40,7 +40,7 @@ def evidence(dump, rid):
 class TestRules:
     def test_rule_set(self):
         rules = R.all_rules()
-        assert len({r.id for r in rules}) == len(rules) == 58
+        assert len({r.id for r in rules}) == len(rules) == 55
         assert sum(r.manual for r in rules) == 3
         assert all(r.source == "CIS" for r in rules)
         sections = [tuple(int(p) for p in r.section.split(".")) for r in rules]
@@ -58,11 +58,12 @@ class TestRules:
         ("IIS-1.1", "fail"), ("IIS-1.2", "fail"), ("IIS-1.3", "fail"), ("IIS-1.4", "fail"), ("IIS-1.5", "fail"),
         ("IIS-1.6", "fail"), ("IIS-1.7", "pass"), ("IIS-2.1", "fail"), ("IIS-2.2", "skipped"), ("IIS-2.4", "fail"),
         ("IIS-2.5", "pass"), ("IIS-2.6", "pass"), ("IIS-2.7", "pass"), ("IIS-2.8", "pass"), ("IIS-3.1", "fail"),
-        ("IIS-3.2", "fail"), ("IIS-3.3", "pass"), ("IIS-3.4", "pass"), ("IIS-3.8", "pass"), ("IIS-3.10", "fail"),
-        ("IIS-3.11", "fail"), ("IIS-4.1", "pass"), ("IIS-4.4", "fail"), ("IIS-4.6", "fail"), ("IIS-4.8", "pass"),
+        ("IIS-3.2", "fail"), ("IIS-3.3", "pass"), ("IIS-3.4", "pass"), ("IIS-3.8", "pass"),
+        ("IIS-3.9", "pass"), ("IIS-3.10", "fail"), ("IIS-3.11", "fail"), ("IIS-3.12", "fail"), ("IIS-4.1", "pass"), ("IIS-4.4", "fail"), ("IIS-4.6", "fail"), ("IIS-4.8", "pass"),
         ("IIS-4.11", "fail"), ("IIS-5.1", "fail"), ("IIS-5.3", "fail"), ("IIS-6.1", "pass"), ("IIS-6.2", "pass"),
         ("IIS-7.1", "fail"), ("IIS-7.2", "pass"), ("IIS-7.4", "fail"), ("IIS-7.5", "pass"), ("IIS-7.6", "pass"),
-        ("IIS-7.8", "fail"), ("IIS-7.12", "pass"), ("IIS-7.13", "fail"), ("IIS-7.14", "pass"), ("IIS-7.15", "fail"),
+        ("IIS-7.8", "fail"), ("IIS-7.9", "pass"), ("IIS-7.10", "fail"), ("IIS-7.11", "pass"),
+        ("IIS-7.12", "skipped"),
     ])
     def test_sample_verdicts(self, rid, expected):
         assert run(S.dump())[1][rid] == expected
@@ -101,7 +102,7 @@ class TestRules:
 
     def test_missing_section_is_error(self):
         _, st = run(S.dump(IIS_SERVER=S.with_("IIS_SERVER", RemoveServerHeader="N/A")))
-        assert st["IIS-3.11"] == "error"
+        assert st["IIS-3.12"] == "error"
 
     def test_tls_protocol_needs_both_values(self):
         sch = S.with_("SCHANNEL", **{"Protocols\\TLS 1.0\\Server": {"Enabled": 0}})
@@ -112,7 +113,7 @@ class TestRules:
     def test_failed_section_is_error(self):
         d = assemble(dict(S.sections(), SCHANNEL="PS_ERROR: Access is denied"))
         _, st = run(d)
-        assert st["IIS-7.2"] == st["IIS-7.14"] == "error" and st["IIS-1.7"] == "pass"
+        assert st["IIS-7.2"] == st["IIS-7.11"] == "error" and st["IIS-1.7"] == "pass"
 
     def test_host_without_iis_is_refused(self):
         d = assemble(dict(S.sections(), IIS_SERVER="PS_ERROR: The specified module 'WebAdministration' was not loaded"))
@@ -127,9 +128,9 @@ class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
         automated = [c for c, t in TEMPLATES.templates.items() if t.statements]
-        assert len(automated) == 46
+        assert len(automated) == 43
 
-    @pytest.mark.parametrize("rid", ["IIS-1.4", "IIS-1.7", "IIS-3.8", "IIS-4.4", "IIS-7.1", "IIS-7.4", "IIS-7.5", "IIS-7.13"])
+    @pytest.mark.parametrize("rid", ["IIS-1.4", "IIS-1.7", "IIS-3.9", "IIS-4.4", "IIS-7.1", "IIS-7.4", "IIS-7.5", "IIS-7.10"])
     def test_breaking_changes_need_confirmation(self, rid):
         assert TEMPLATES.missing(rid, {}) == ["CONFIRM"]
 
@@ -137,7 +138,7 @@ class TestTemplates:
         assert TEMPLATES.missing("IIS-3.11", {}) == [] and TEMPLATES.missing("IIS-7.8", {}) == []
 
     def test_schannel_fixes_need_a_restart(self):
-        assert all(TEMPLATES.templates[f"IIS-7.{n}"].requires_restart for n in range(2, 16))
+        assert all(TEMPLATES.templates[f"IIS-7.{n}"].requires_restart for n in range(2, 12))
 
     def test_verifications_are_valid_powershell_shapes(self):
         for cid, t in TEMPLATES.templates.items():

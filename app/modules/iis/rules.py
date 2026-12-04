@@ -18,6 +18,11 @@ from app.modules.windows.audit import rules as W
 
 JSON_SECTIONS = frozenset({"OS_VERSION", "IIS_SERVER", "IIS_SITES", "IIS_HOST", "SCHANNEL"})
 STRONG_MACHINE_KEY = ("HMACSHA256", "HMACSHA384", "HMACSHA512")
+# The .NET 3.5 document accepts SHA1 (its default) or a stronger method; only an
+# unset/"Auto" value is a finding there.
+MACHINE_KEY_35 = ("SHA1",) + STRONG_MACHINE_KEY
+# Every RC4 suite the benchmark's single 7.9 control covers.
+RC4_CIPHERS = ("RC4 40/128", "RC4 56/128", "RC4 64/128", "RC4 128/128")
 LOW_TRUST = ("Medium", "Low", "Minimal")
 
 
@@ -194,7 +199,7 @@ def build_rules() -> List[BenchmarkRule]:
     _server_value(r, "2.3", "Ensure 'forms authentication' requires SSL", "medium", "FormsRequireSsl", true,
                   "Set system.web/authentication/forms requireSSL = true.")
     _server_value(r, "2.4", "Ensure 'forms authentication' is set to use cookies", "medium", "FormsCookieless",
-                  lambda v: v == "UseCookies", "Set system.web/authentication/forms cookieless = UseCookies.")
+                  lambda v: v == "UseCookies", "Set system.web/authentication/forms cookieless = UseCookies.", level="L2")
     _server_value(r, "2.5", "Ensure 'cookie protection mode' is configured for forms authentication", "medium",
                   "FormsProtection", lambda v: v == "All", "Set system.web/authentication/forms protection = All.")
     _rule(r, "2.6", "Ensure transport layer security for 'basic authentication' is configured", "high",
@@ -206,31 +211,34 @@ def build_rules() -> List[BenchmarkRule]:
     _rule(r, "2.8", "Ensure 'credentials' are not stored in configuration files", "high",
           lambda d: server(d).get("FormsCredentialUsers") is False,
           lambda d: f"Users stored in <credentials> = {server(d).get('FormsCredentialUsers')}",
-          "Move users out of system.web/authentication/forms/credentials into a membership store.", S)
+          "Move users out of system.web/authentication/forms/credentials into a membership store.", S, level="L2")
 
     # 3 ASP.NET ───────────────────────────────────────────────────────────
     _server_value(r, "3.1", "Ensure 'deployment method retail' is set", "medium", "Retail", true,
                   "Set <deployment retail=\"true\" /> in machine.config.")
     _server_and_sites(r, "3.2", "Ensure 'debug' is turned off", "medium", "Debug", true,
-                      "Set system.web/compilation debug = false at the server and in every site.")
+                      "Set system.web/compilation debug = false at the server and in every site.", level="L2")
     _server_and_sites(r, "3.3", "Ensure custom error messages are not off", "medium", "CustomErrors",
-                      lambda v: v == "Off", "Set system.web/customErrors mode to RemoteOnly or On.")
+                      lambda v: v == "Off", "Set system.web/customErrors mode to RemoteOnly or On.", level="L2")
     _server_and_sites(r, "3.4", "Ensure IIS HTTP detailed errors are hidden from displaying remotely", "medium",
                       "ErrorMode", lambda v: v == "Detailed", "Set system.webServer/httpErrors errorMode to DetailedLocalOnly or Custom.")
     _server_and_sites(r, "3.5", "Ensure ASP.NET stack tracing is not enabled", "medium", "Trace", true,
-                      "Set system.web/trace enabled = false.")
+                      "Set system.web/trace enabled = false.", level="L2")
     _server_value(r, "3.6", "Ensure 'httpcookie' mode is configured for session state", "medium", "SessionCookieless",
-                  lambda v: v == "UseCookies", "Set system.web/sessionState cookieless = UseCookies.")
+                  lambda v: v == "UseCookies", "Set system.web/sessionState cookieless = UseCookies.", level="L2")
     _server_value(r, "3.7", "Ensure 'cookies' are set with HttpOnly attribute", "medium", "HttpOnlyCookies", true,
                   "Set system.web/httpCookies httpOnlyCookies = true.")
-    _server_value(r, "3.8", "Ensure 'MachineKey validation method - .Net 4.5' is configured", "medium",
+    _server_value(r, "3.8", "Ensure 'MachineKey validation method - .Net 3.5' is configured", "medium",
+                  "MachineKeyValidation", lambda v: v in MACHINE_KEY_35,
+                  "Set system.web/machineKey validation = SHA1 (or a stronger method) for .NET 3.5 applications.", level="L2")
+    _server_value(r, "3.9", "Ensure 'MachineKey validation method - .Net 4.5' is configured", "medium",
                   "MachineKeyValidation", lambda v: v in STRONG_MACHINE_KEY, "Set system.web/machineKey validation = HMACSHA256.")
-    _server_value(r, "3.9", "Ensure global .NET trust level is configured", "medium", "TrustLevel",
-                  lambda v: v in LOW_TRUST, "Set system.web/trust level to Medium (or lower) where applications allow it.", level="L2")
-    _server_value(r, "3.10", "Ensure X-Powered-By Header is removed", "low", "XPoweredByHeader",
-                  lambda v: v is False, "Remove the X-Powered-By custom header.")
-    _server_value(r, "3.11", "Ensure Server Header is removed", "low", "RemoveServerHeader", true,
-                  "Set system.webServer/security/requestFiltering removeServerHeader = true.")
+    _server_value(r, "3.10", "Ensure global .NET trust level is configured", "medium", "TrustLevel",
+                  lambda v: v in LOW_TRUST, "Set system.web/trust level to Medium (or lower) where applications allow it.")
+    _server_value(r, "3.11", "Ensure X-Powered-By Header is removed", "low", "XPoweredByHeader",
+                  lambda v: v is False, "Remove the X-Powered-By custom header.", level="L2")
+    _server_value(r, "3.12", "Ensure Server Header is removed", "low", "RemoveServerHeader", true,
+                  "Set system.webServer/security/requestFiltering removeServerHeader = true.", level="L2")
 
     # 4 Request filtering ─────────────────────────────────────────────────
     _server_value(r, "4.1", "Ensure 'maxAllowedContentLength' is configured", "medium", "MaxContentLength",
@@ -248,7 +256,7 @@ def build_rules() -> List[BenchmarkRule]:
           lambda d: f"TRACE verb rule: allowed = {server(d).get('TraceVerbAllowed')!r} (N/A = no rule)",
           "Add a request-filtering verb rule TRACE allowed=false.", S)
     _server_value(r, "4.7", "Ensure Unlisted File Extensions are not allowed", "medium", "AllowUnlistedExt", false,
-                  "Set fileExtensions allowUnlisted = false and list the extensions each application serves.", level="L2")
+                  "Set fileExtensions allowUnlisted = false and list the extensions each application serves.")
     _rule(r, "4.8", "Ensure Handler is not granted Write and Script/Execute", "high",
           lambda d: not ("Write" in str(server(d).get("HandlersAccessPolicy") or "") and re.search(
               r"Script|Execute", str(server(d).get("HandlersAccessPolicy") or ""))),
@@ -262,7 +270,7 @@ def build_rules() -> List[BenchmarkRule]:
           lambda d: true(server(d).get("DynIpConcurrent")) or true(server(d).get("DynIpRate")),
           lambda d: (f"IP and Domain Restrictions installed = {feature(d, 'Web-IP-Security')}; denyByConcurrentRequests = "
                      f"{server(d).get('DynIpConcurrent')}, denyByRequestRate = {server(d).get('DynIpRate')}"),
-          "Install Web-IP-Security and enable denyByConcurrentRequests / denyByRequestRate.", S + H, level="L2")
+          "Install Web-IP-Security and enable denyByConcurrentRequests / denyByRequestRate.", S + H)
 
     # 5 Logging ───────────────────────────────────────────────────────────
     _rule(r, "5.1", "Ensure Default IIS web log location is moved", "low",
@@ -299,18 +307,21 @@ def build_rules() -> List[BenchmarkRule]:
     _rule(r, "7.6", "Ensure TLS 1.2 is enabled", "high", lambda d: protocol_enabled(d, "TLS 1.2"),
           _sch_ev("Protocols\\TLS 1.2\\Server"),
           "Set SCHANNEL\\Protocols\\TLS 1.2\\Server Enabled=1 and DisabledByDefault=0.", ["SCHANNEL"])
-    for sec, ciph, sev, lvl in (("7.7", "NULL", "high", "L1"), ("7.8", "DES 56/56", "high", "L1"),
-                                ("7.9", "RC4 40/128", "high", "L1"), ("7.10", "RC4 56/128", "high", "L1"),
-                                ("7.11", "RC4 64/128", "high", "L1"), ("7.12", "RC4 128/128", "high", "L1"),
-                                ("7.13", "AES 128/128", "low", "L2"), ("7.15", "Triple DES 168", "medium", "L1")):
-        _rule(r, sec, f"Ensure {ciph} Cipher Suites is disabled", sev,
+    for sec, ciph in (("7.7", "NULL"), ("7.8", "DES 56/56")):
+        _rule(r, sec, f"Ensure {ciph} Cipher Suites is disabled", "high",
               (lambda d, c=ciph: cipher_disabled(d, c)), _sch_ev(f"Ciphers\\{ciph}"),
-              f"Set SCHANNEL\\Ciphers\\{ciph} Enabled=0.", ["SCHANNEL"], level=lvl)
-    _rule(r, "7.14", "Ensure AES 256/256 Cipher Suite is enabled", "medium",
+              f"Set SCHANNEL\\Ciphers\\{ciph} Enabled=0.", ["SCHANNEL"])
+    _rule(r, "7.9", "Ensure RC4 Cipher Suites is disabled", "high",
+          lambda d: all(cipher_disabled(d, c) for c in RC4_CIPHERS),
+          _sch_ev("Ciphers\\RC4"), "Set Enabled=0 for every SCHANNEL\\Ciphers\\RC4* entry.", ["SCHANNEL"])
+    _rule(r, "7.10", "Ensure AES 128/128 Cipher Suite is disabled", "low",
+          lambda d: cipher_disabled(d, "AES 128/128"), _sch_ev("Ciphers\\AES 128/128"),
+          "Set SCHANNEL\\Ciphers\\AES 128/128 Enabled=0.", ["SCHANNEL"])
+    _rule(r, "7.11", "Ensure AES 256/256 Cipher Suite is enabled", "medium",
           lambda d: cipher_enabled(d, "AES 256/256"), _sch_ev("Ciphers\\AES 256/256"),
           "Set SCHANNEL\\Ciphers\\AES 256/256 Enabled=0xffffffff.", ["SCHANNEL"])
-    _manual(r, "7.16", "Ensure TLS Cipher Suite ordering is configured", "medium",
-            "Order suites with ECDHE and AES-GCM first (Group Policy: SSL Cipher Suite Order).")
+    _manual(r, "7.12", "Ensure TLS Cipher Suite ordering is configured", "medium",
+            "Order suites with ECDHE and AES-GCM first (Group Policy: SSL Cipher Suite Order).", level="L2")
     r.sort(key=lambda x: tuple(int(p) for p in x.section.split(".")))
     return r
 
