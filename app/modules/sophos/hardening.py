@@ -108,3 +108,15 @@ _GUIDANCE = {
 for _r in R.all_rules():
     if _r.id not in TEMPLATES.templates:
         TEMPLATES.manual(_r.id, _GUIDANCE.get(_r.section, _r.remediation))
+
+# The v21 document numbers the same controls differently. A v21 host stores its
+# results under the v21 numbering, so each of those ids gets the fix of the v22
+# control that carries the same requirement.
+for _v21, (_v22, _level, _manual) in R.SOPHOS_21_MAP.items():
+    _source = TEMPLATES.templates.get(f"SOPHOS-{_v22}")
+    if _source is not None and f"SOPHOS-{_v21}" not in TEMPLATES.templates:
+        TEMPLATES.add(HardeningTemplate(
+            check_id=f"SOPHOS-{_v21}", description=_source.description,
+            statements=list(_source.statements), verify_statements=list(_source.verify_statements),
+            parameters=list(_source.parameters), warning=_source.warning,
+            manual_only=_source.manual_only or _manual))

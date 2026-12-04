@@ -18,6 +18,8 @@ from functools import lru_cache
 from typing import Dict, List, Optional
 from xml.etree import ElementTree as ET
 
+from dataclasses import replace
+
 from app.modules.benchmark.rules import BenchmarkRule, section
 from app.modules.benchmark.versions import Edition
 
@@ -501,17 +503,60 @@ def build_rules() -> List[BenchmarkRule]:
 BENCHMARK = "CIS Sophos Firewall v22 Benchmark"
 
 
-def _v21_delta() -> tuple:
-    """The six controls v22 added. The v21 document also repeats 2.1 and 2.2 as
-    3.1 and 3.2; this module keeps one copy of each."""
-    return ("1.1.8", "1.1.9", "1.1.10", "4.7", "5.11", "5.12")
+# The v21 document numbers the same requirements differently: it repeats the two
+# directory-integration controls as 3.1/3.2, moves high availability and updates
+# to 4.x, the threat feeds to 5.x and the network protections to 6.x. Each entry
+# is (v21 section) -> (the v22 section that carries the same requirement, the
+# v21 profile level, whether v21 marks it Manual). Built control by control
+# against both documents, not by matching numbers.
+SOPHOS_21_MAP = {
+    "1.1.1": ("1.1.1", "L1", False), "1.1.2": ("1.1.2", "L1", False),
+    "1.1.3": ("1.1.3", "L1", False), "1.1.4": ("1.1.4", "L2", True),
+    "1.1.5": ("1.1.5", "L1", False), "1.1.6": ("1.1.6", "L1", False),
+    "1.1.7": ("1.1.7", "L2", False), "1.2.1": ("1.2.1", "L1", True),
+    "1.2.2": ("1.2.2", "L1", True),
+    "2.1": ("2.1", "L2", True), "2.2": ("2.2", "L1", True),
+    "3.1": ("2.1", "L2", True), "3.2": ("2.2", "L1", True),
+    "4.1": ("3.1", "L2", True), "4.2": ("3.2", "L1", True),
+    "4.3": ("3.3", "L1", True), "4.4": ("3.4", "L1", True),
+    "4.5": ("3.5", "L1", True), "4.6": ("3.6", "L2", True),
+    "4.7": ("3.7", "L2", True),
+    "5.1": ("4.1", "L2", True), "5.2": ("4.2", "L2", True),
+    "5.3": ("4.3", "L2", True), "5.4": ("4.4", "L2", True),
+    "5.5": ("4.5", "L2", True), "5.6": ("4.6", "L2", True),
+    "6.1": ("5.1", "L2", True), "6.2": ("5.2", "L2", True),
+    "6.3": ("5.3", "L2", True), "6.4": ("5.4", "L2", True),
+    "6.5": ("5.5", "L2", True), "6.6": ("5.6", "L2", True),
+    "6.7": ("5.7", "L1", True), "6.8": ("5.8", "L1", True),
+    "6.9": ("5.9", "L1", True), "6.10": ("5.10", "L1", True),
+}
 
 
+def _v21_rules() -> tuple:
+    """The v21 edition: every control renumbered to the v21 document, with that
+    document's own profile level and designation."""
+    base = build_rules()
+    by_section = {rule.section: rule for rule in base}
+    out = []
+    for v21_section, (v22_section, level, manual) in SOPHOS_21_MAP.items():
+        rule = by_section.get(v22_section)
+        if rule is None:
+            continue
+        out.append((v21_section, [replace(rule, id=f"SOPHOS-{v21_section}",
+                                          section=v21_section, level=level, manual=manual)]))
+    out.sort(key=lambda item: [int(p) for p in item[0].split(".")])
+    return tuple(out)
+
+
+def _v22_sections() -> frozenset:
+    return frozenset(rule.section for rule in build_rules())
+
+
+# The v21 edition replaces the whole v22 set with its own numbering; the two
+# documents do not share a section number for most controls.
 EDITIONS = (
     Edition("21", "CIS Sophos Firewall v21 Benchmark v1.0.0", major=21, minor=0,
-            drop=frozenset(_v21_delta()),
-            changes=(("4.2", {"level": "L1"}), ("4.3", {"level": "L1"}),
-                     ("4.4", {"level": "L1"}), ("4.5", {"level": "L1"}))),
+            drop=_v22_sections(), add=_v21_rules()),
     Edition("22", "CIS Sophos Firewall v22 Benchmark v1.0.0", major=22, minor=0),
 )
 

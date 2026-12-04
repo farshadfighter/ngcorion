@@ -233,12 +233,62 @@ class TestFixes:
         assert conn.run("SFOS:set Nothing - a=1") == "API_ERROR: Get Nothing: 541 Operation not supported."
 
 
+class TestBenchmarkEditions:
+    """The two documents number the same controls differently.
+
+    v21 repeats the admin-settings controls as 3.1/3.2 and moves high
+    availability to 4.x, threat feeds to 5.x and network protections to 6.x;
+    v22 numbers them 2.1/2.2, 3.x, 4.x and 5.x. A host must be scored by the
+    numbering of the document for its own release.
+    """
+
+    def test_the_v21_edition_carries_the_documents_numbering(self):
+        from app.modules.benchmark.versions import apply_edition
+
+        edition = next(e for e in R.EDITIONS if e.key == "21")
+        sections = {r.section for r in apply_edition(edition, R.build_rules())}
+        assert sections == set(R.SOPHOS_21_MAP)
+        assert len(sections) == 36
+
+    def test_the_v22_edition_carries_the_documents_numbering(self):
+        from app.modules.benchmark.versions import apply_edition
+
+        edition = next(e for e in R.EDITIONS if e.key == "22")
+        sections = {r.section for r in apply_edition(edition, R.build_rules())}
+        assert len(sections) == 40
+        assert "6.10" not in sections and "3.1" in sections
+
+    def test_a_v21_control_reads_the_v22_requirement_it_renumbers(self):
+        from app.modules.benchmark.versions import apply_edition
+
+        edition = next(e for e in R.EDITIONS if e.key == "21")
+        v21 = {r.section: r for r in apply_edition(edition, R.build_rules())}
+        v22 = {r.section: r for r in R.build_rules()}
+        for v21_section, (v22_section, level, manual) in R.SOPHOS_21_MAP.items():
+            assert v21[v21_section].title == v22[v22_section].title, v21_section
+            assert v21[v21_section].level == level, v21_section
+            assert v21[v21_section].manual is manual, v21_section
+
+    def test_every_edition_control_can_be_fixed_under_its_own_number(self):
+        from app.modules.benchmark.versions import apply_edition
+
+        for edition in R.EDITIONS:
+            for rule in apply_edition(edition, R.build_rules()):
+                assert rule.id in TEMPLATES.templates, (edition.key, rule.id)
+
+
 class TestTemplates:
     def test_every_rule_has_a_template(self):
-        assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        auto = [cid for cid, t in TEMPLATES.templates.items() if not t.manual_only]
-        assert len(auto) == 8
-        assert all(TEMPLATES.templates[c].verify_statements == [f"SFOS:check {c}"] for c in auto)
+        from app.modules.benchmark.versions import apply_edition
+
+        expected = set()
+        for edition in R.EDITIONS:
+            expected |= {r.id for r in apply_edition(edition, R.build_rules())}
+        assert set(TEMPLATES.templates) == expected
+        v22 = [cid for cid, t in TEMPLATES.templates.items()
+               if not t.manual_only and cid in {r.id for r in R.build_rules()}]
+        assert len(v22) == 8
+        assert all(TEMPLATES.templates[c].verify_statements == [f"SFOS:check {c}"] for c in v22)
         for rid in ("SOPHOS-1.1.8", "SOPHOS-1.2.1", "SOPHOS-5.4", "SOPHOS-1.1.10"):
             assert TEMPLATES.templates[rid].manual_only
 
