@@ -116,18 +116,27 @@ def _xr_good(**overrides):
         IOSXR_TELNET="telnet vrf default ipv4 server disable",
         IOSXR_AAA="aaa authentication login default group tacacs+ local",
         IOSXR_USERS="username admin\n group root-lr\n secret 10 $6$abc\n!",
-        IOSXR_SNMP="snmp-server user monitor netmon v3 auth sha *** priv aes 128 ***",
+        IOSXR_SNMP="snmp-server user monitor netmon v3 auth sha *** priv aes 128 ***\n"
+                   "snmp-server host 10.0.0.8 traps version 3 auth monitor",
         IOSXR_LOGGING="logging 10.0.0.5\nlogging trap informational",
         IOSXR_NTP="ntp server 10.0.0.5\nntp authentication-key 1 md5 ***",
         IOSXR_HTTP="http server disable",
         IOSXR_BANNER="banner motd ^ Authorized access only ^",
         IOSXR_LINES="line console\n exec-timeout 10 0\nline default\n exec-timeout 10 0",
         IOSXR_CDP="no cdp",
-        IOSXR_ACL="ipv4 access-group mgmt ingress",
+        IOSXR_ACL="ipv4 access-group mgmt ingress\naccess-class mgmt ingress",
         IOSXR_CONTROL="control-plane\nmanagement-plane",
         IOSXR_VTY="vty-pool default 0 99 line-template default",
         IOSXR_SESSIONS="admin vty0 10.0.0.9",
         IOSXR_INTERFACES="Gi0/0/0/0 up up",
+        IOSXR_TACACS="tacacs-server host 10.0.0.7 key 7 ***",
+        IOSXR_RADIUS="radius-server host 10.0.0.8 key 7 ***",
+        IOSXR_PRIV="aaa authorization commands default group tacacs+ local",
+        IOSXR_MGMT="management-plane\n allow 10.0.0.0/8 ssh\n allow 10.0.0.0/8 snmp",
+        IOSXR_CLOCK="clock timezone UTC",
+        IOSXR_PWDENC="secret 10 $6$abc",
+        IOSXR_BANNER2="banner motd ^ Authorized access only ^",
+        IOSXR_LOGGING2="logging 10.0.0.5\nlogging trap informational\nlogging console informational",
     )
     sections.update(overrides)
     return assemble(sections)
@@ -157,6 +166,23 @@ def test_iosxr_a_weak_setting_fails_its_check(section, value, rule):
 def test_iosxr_a_type_7_secret_is_flagged():
     dump = _xr_good(IOSXR_USERS="username admin\n secret 7 0822455D0A16\n!")
     assert _findings(dump, XR)["IOSXR-3.3"]["compliant"] is False
+
+
+@pytest.mark.parametrize("section,value,rule", [
+    ("IOSXR_TACACS", "(no output)", "IOSXR-3.4"),
+    ("IOSXR_MGMT", "management-plane\n allow 10.0.0.0/8 telnet", "IOSXR-7.4"),
+    ("IOSXR_PWDENC", "password clear secret123", "IOSXR-6.3"),
+])
+def test_iosxr_an_expanded_weak_setting_fails_its_check(section, value, rule):
+    findings = _findings(_xr_good(**{section: value}), XR)
+    assert findings[rule]["compliant"] is False
+
+
+def test_iosxr_without_a_time_source_is_flagged():
+    """Neither a timezone nor an NTP server: the log timestamps are the router's own
+    idea of time."""
+    dump = _xr_good(IOSXR_CLOCK="(no output)", IOSXR_NTP="(no output)")
+    assert _findings(dump, XR)["IOSXR-4.6"]["compliant"] is False
 
 
 def test_iosxr_an_unsupported_release_is_flagged():

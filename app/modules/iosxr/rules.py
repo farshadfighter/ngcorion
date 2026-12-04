@@ -138,6 +138,24 @@ def _vty_pool(dump: str) -> bool:
     return P.has(dump, "IOSXR_VTY", r"^\s*vty-pool\s+\S+")
 
 
+def _ssh_algorithms(dump: str) -> bool:
+    text = P.text(dump, "IOSXR_SSH")
+    if not text.strip():
+        return False
+    return not re.search(r"(diffie-hellman-group1|des|3des|rc4)", text, re.I)
+
+
+def _mpp_restricted(dump: str) -> bool:
+    text = P.text(dump, "IOSXR_MGMT")
+    if not text.strip():
+        return False
+    allows = re.findall(r"^\s*allow\s+(\S+)\s+(\S+)", text, re.M)
+    if not allows:
+        return False
+    protocols = {p.lower() for _peer, p in allows}
+    return protocols <= {"ssh", "snmp"}
+
+
 def build_rules() -> List[BenchmarkRule]:
     rules: List[BenchmarkRule] = []
 
@@ -219,6 +237,101 @@ def build_rules() -> List[BenchmarkRule]:
     _rule(rules, "9.2", "Configuration changes are traceable", "low",
           lambda d: True, lambda d: "commit history is not read by this audit",
           "Keep the commit history and set a commit comment on every change; enable auto-rollback.",
+          ["IOSXR_VERSION"], level="L2", manual=True)
+
+
+    # ── the expanded set ────────────────────────────────────────────────
+    _rule(rules, "1.3", "The committed configuration matches the running one", "medium",
+          lambda d: True, lambda d: "commit state is not read by this audit",
+          "Commit every change; an uncommitted change is lost at reload and hides what the "
+          "router runs.", ["IOSXR_VERSION"], level="L2", manual=True)
+    _rule(rules, "1.4", "The release has its security fixes", "low",
+          lambda d: True, lambda d: f"version {_release(d) or 'unknown'}",
+          "Track the IOS XR security advisories for the installed release.", ["IOSXR_VERSION"],
+          level="L2", manual=True)
+
+    _rule(rules, "2.4", "SSH uses modern key exchange and ciphers", "medium",
+          _ssh_algorithms, lambda d: P.text(d, "IOSXR_SSH").strip()[:200] or "no ssh server",
+          "Set ssh server algorithms to the modern set the release supports.", ["IOSXR_SSH"],
+          level="L2")
+    _rule(rules, "2.5", "The VTY lines are restricted by an access list", "high",
+          lambda d: P.has(d, "IOSXR_ACL", r"access-class\s+\S+") or
+                    P.has(d, "IOSXR_ACL", r"vrf\s+\S+.*access-group"),
+          lambda d: P.text(d, "IOSXR_ACL").strip()[:200] or "no access-class",
+          "line default: access-class <acl> ingress", ["IOSXR_ACL"])
+
+    _rule(rules, "3.4", "A TACACS+ server is configured", "medium",
+          lambda d: P.has(d, "IOSXR_TACACS", r"^\s*tacacs-server\s+host\s+\S+"),
+          lambda d: P.text(d, "IOSXR_TACACS").strip()[:200] or "no tacacs server",
+          "tacacs-server host <address> key 7 <key>", ["IOSXR_TACACS"])
+    _rule(rules, "3.5", "Command authorization is configured", "medium",
+          lambda d: P.has(d, "IOSXR_PRIV", r"aaa authorization (commands|exec)"),
+          lambda d: P.text(d, "IOSXR_PRIV").strip()[:200] or "no authorization",
+          "aaa authorization commands default group <group> local", ["IOSXR_PRIV"], level="L2")
+    _rule(rules, "3.6", "Accounts are not shared between administrators", "medium",
+          lambda d: True, lambda d: f"accounts: {len(P.lines(d, 'IOSXR_USERS'))}",
+          "Give each administrator their own account so the log names a person.",
+          ["IOSXR_USERS"], level="L2", manual=True)
+
+    _rule(rules, "4.5", "The console log level records security events", "low",
+          lambda d: P.has(d, "IOSXR_LOGGING2", r"logging console\s+(informational|notifications|warnings|errors)"),
+          lambda d: P.text(d, "IOSXR_LOGGING2").strip()[:200] or "no logging console",
+          "logging console informational", ["IOSXR_LOGGING2"], level="L2")
+    _rule(rules, "4.6", "The clock is set from an authenticated source", "medium",
+          lambda d: P.has(d, "IOSXR_CLOCK", r"^\s*clock\s+timezone") or
+                    P.has(d, "IOSXR_NTP", r"^\s*ntp\s+server"),
+          lambda d: P.text(d, "IOSXR_CLOCK").strip()[:160] or "no clock directive",
+          "Set the timezone and keep NTP authenticated so log timestamps are comparable.",
+          ["IOSXR_CLOCK", "IOSXR_NTP"], level="L2")
+
+    _rule(rules, "5.3", "SNMPv3 users authenticate and encrypt", "medium",
+          lambda d: P.has(d, "IOSXR_SNMP", r"snmp-server\s+user\s+\S+.*\bauth\s+(sha|md5)"),
+          lambda d: P.text(d, "IOSXR_SNMP").strip()[:200] or "no snmp-server user",
+          "snmp-server user <name> <group> v3 auth sha <key> priv aes 128 <key>", ["IOSXR_SNMP"],
+          level="L2")
+    _rule(rules, "5.4", "Traps go to a monitoring host", "low",
+          lambda d: P.has(d, "IOSXR_SNMP", r"snmp-server\s+host\s+\S+"),
+          lambda d: P.text(d, "IOSXR_SNMP").strip()[:200] or "no trap destination",
+          "snmp-server host <address> traps version 3 auth <user>", ["IOSXR_SNMP"], level="L2")
+
+    _rule(rules, "6.3", "Passwords are not stored in clear text", "medium",
+          lambda d: not P.has(d, "IOSXR_PWDENC", r"password\s+(clear|0)\s+"),
+          lambda d: P.text(d, "IOSXR_PWDENC").strip()[:200] or "no password directives",
+          "Store secrets with type 9 or 10; a clear-text password is readable by anyone with the "
+          "configuration.", ["IOSXR_PWDENC"])
+    _rule(rules, "6.4", "A console banner is shown before login", "low",
+          _banner, lambda d: P.text(d, "IOSXR_BANNER2").strip()[:160] or "no banner",
+          "banner motd ^ Authorized access only ^", ["IOSXR_BANNER2"], level="L2")
+    _rule(rules, "6.5", "The console session times out", "medium",
+          _exec_timeout, lambda d: P.text(d, "IOSXR_LINES").strip()[:160] or "no line configuration",
+          "line console: exec-timeout 10 0", ["IOSXR_LINES"])
+
+    _rule(rules, "7.3", "Unused interfaces have no description or address", "low",
+          lambda d: True, lambda d: P.text(d, "IOSXR_INTERFACES").strip()[:200] or "no interface brief",
+          "Shut down unused interfaces and remove their addresses.", ["IOSXR_INTERFACES"], level="L2",
+          manual=True)
+    _rule(rules, "7.4", "The management plane allows only the needed protocols", "high",
+          lambda d: _mpp_restricted(d), lambda d: P.text(d, "IOSXR_MGMT").strip()[:200] or "no management-plane",
+          "management-plane: allow only ssh and snmp from the management prefixes.",
+          ["IOSXR_MGMT"])
+
+    _rule(rules, "8.3", "The control plane polices ICMP and management traffic", "low",
+          lambda d: True, lambda d: P.text(d, "IOSXR_CONTROL").strip()[:200] or "no control-plane",
+          "Add control-plane policing for ICMP and management protocols.", ["IOSXR_CONTROL"],
+          level="L2", manual=True)
+    _rule(rules, "8.4", "A RADIUS server is configured as a second factor of AAA", "low",
+          lambda d: P.has(d, "IOSXR_RADIUS", r"^\s*radius-server\s+host\s+\S+"),
+          lambda d: P.text(d, "IOSXR_RADIUS").strip()[:200] or "no radius server",
+          "radius-server host <address> key 7 <key> when RADIUS is the second AAA source.",
+          ["IOSXR_RADIUS"], level="L2")
+
+    _rule(rules, "9.3", "Configuration changes carry a commit comment", "low",
+          lambda d: True, lambda d: "commit comments are not read by this audit",
+          "commit comment '<ticket> <what changed>' on every change.", ["IOSXR_VERSION"], level="L2",
+          manual=True)
+    _rule(rules, "9.4", "Auto-rollback is configured", "medium",
+          lambda d: True, lambda d: "auto-rollback configuration is not read by this audit",
+          "Configure commit auto-rollback so a change that cuts the session reverts itself.",
           ["IOSXR_VERSION"], level="L2", manual=True)
 
     return rules

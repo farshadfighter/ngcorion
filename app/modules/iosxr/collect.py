@@ -49,6 +49,14 @@ COMMANDS: Dict[str, str] = {
     "IOSXR_VTY": "show running-config vty-pool",
     "IOSXR_SESSIONS": "show users",
     "IOSXR_INTERFACES": "show interfaces brief",
+    "IOSXR_TACACS": "show running-config tacacs-server",
+    "IOSXR_RADIUS": "show running-config radius-server",
+    "IOSXR_PRIV": "show running-config aaa authorization",
+    "IOSXR_MGMT": "show running-config management-plane",
+    "IOSXR_CLOCK": "show running-config clock",
+    "IOSXR_PWDENC": 'show running-config | include "password-encryption|secret"',
+    "IOSXR_BANNER2": "show running-config banner",
+    "IOSXR_LOGGING2": "show running-config logging",
 }
 
 _USERNAME = re.compile(r"^(\s*(?:username\s+\S+\s+)?secret)\s+(\d+)\s+\S+", re.M)

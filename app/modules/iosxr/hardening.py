@@ -36,3 +36,28 @@ TEMPLATES.manual("IOSXR-8.2", "vty-pool default 0 99 line-template default")
 TEMPLATES.manual("IOSXR-9.1", "Apply an access-list to the management interfaces and the VTY lines.")
 TEMPLATES.manual("IOSXR-9.2", "Keep the commit history and set a commit comment on every change; "
                               "enable auto-rollback.")
+
+# ── the expanded set ────────────────────────────────────────────────────
+
+TEMPLATES.manual("IOSXR-1.3", "Commit every change; an uncommitted change is lost at reload.")
+TEMPLATES.manual("IOSXR-1.4", "Track the IOS XR security advisories for the installed release.")
+TEMPLATES.manual("IOSXR-2.4", "ssh server algorithms <modern set>")
+TEMPLATES.manual("IOSXR-2.5", "line default: access-class <acl> ingress")
+TEMPLATES.manual("IOSXR-3.4", "tacacs-server host <address> key 7 <key>")
+TEMPLATES.manual("IOSXR-3.5", "aaa authorization commands default group <group> local")
+TEMPLATES.manual("IOSXR-3.6", "Give each administrator their own account.")
+TEMPLATES.manual("IOSXR-4.5", "logging console informational")
+TEMPLATES.manual("IOSXR-4.6", "clock timezone <zone> and keep NTP authenticated.")
+TEMPLATES.manual("IOSXR-5.3", "snmp-server user <name> <group> v3 auth sha <key> priv aes 128 <key>")
+TEMPLATES.manual("IOSXR-5.4", "snmp-server host <address> traps version 3 auth <user>")
+TEMPLATES.manual("IOSXR-6.3", "Store secrets with type 9 or 10 instead of clear text.")
+TEMPLATES.manual("IOSXR-6.4", "banner motd ^ Authorized access only ^")
+TEMPLATES.manual("IOSXR-6.5", "line console: exec-timeout 10 0")
+TEMPLATES.manual("IOSXR-7.3", "Shut down unused interfaces and remove their addresses.")
+TEMPLATES.manual("IOSXR-7.4", "management-plane: allow only ssh and snmp from the management "
+                             "prefixes.")
+TEMPLATES.manual("IOSXR-8.3", "Add control-plane policing for ICMP and management protocols.")
+TEMPLATES.manual("IOSXR-8.4", "radius-server host <address> key 7 <key> when RADIUS is the second "
+                             "AAA source.")
+TEMPLATES.manual("IOSXR-9.3", "commit comment '<ticket> <what changed>' on every change.")
+TEMPLATES.manual("IOSXR-9.4", "Configure commit auto-rollback.")
