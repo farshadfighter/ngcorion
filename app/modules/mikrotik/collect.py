@@ -37,6 +37,13 @@ COMMANDS: Dict[str, str] = {
     "MIKROTIK_FIREWALL": "/ip firewall filter print",
     "MIKROTIK_IFACES": "/interface print",
     "MIKROTIK_NEIGHBOR": "/ip neighbor discovery-settings print",
+    "MIKROTIK_DISCOVERY": "/ip neighbor discovery-settings print",
+    "MIKROTIK_BANDWIDTH": "/queue simple print",
+    "MIKROTIK_DHCP": "/ip dhcp-server print",
+    "MIKROTIK_IPV6": "/ipv6 nd print",
+    "MIKROTIK_SCHEDULER": "/system scheduler print",
+    "MIKROTIK_SCRIPTS": "/system script print",
+    "MIKROTIK_PACKAGES": "/system package print",
 }
 
 

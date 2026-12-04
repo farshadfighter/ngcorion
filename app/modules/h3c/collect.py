@@ -43,6 +43,11 @@ COMMANDS: Dict[str, str] = {
     "H3C_HEADER": INC.format("header"),
     "H3C_LLDP": INC.format("lldp"),
     "H3C_IFACES": INC.format("interface|shutdown"),
+    "H3C_RADIUS": INC.format("radius scheme|hwtacacs scheme"),
+    "H3C_STP": INC.format("stp|bpdu"),
+    "H3C_NET": INC.format("ftp|tftp"),
+    "H3C_CLOCK": INC.format("clock timezone"),
+    "H3C_VTY2": INC.format("protocol inbound"),
 }
 
 _PASSWORD = re.compile(r"^(local-user\s+\S+\s+password\s+\S+)\s+\S+", re.M)

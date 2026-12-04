@@ -46,6 +46,12 @@ COMMANDS: Dict[str, str] = {
     "HUAWEI_ACL": INC.format("acl|traffic-filter"),
     "HUAWEI_LLDP": INC.format("lldp|ndp"),
     "HUAWEI_IFACES": INC.format("interface|shutdown"),
+    "HUAWEI_RADIUS": INC.format("radius-server|hwtacacs-server|aaa"),
+    "HUAWEI_BANNER": INC.format("header"),
+    "HUAWEI_STP": INC.format("stp|bpdu"),
+    "HUAWEI_NET": INC.format("http|ftp|tftp"),
+    "HUAWEI_VTY2": INC.format("user-interface|protocol inbound"),
+    "HUAWEI_CLOCK": INC.format("clock timezone"),
 }
 
 _PASSWORD = re.compile(r"^(local-user\s+\S+\s+password\s+\S+)\s+\S+", re.M)
