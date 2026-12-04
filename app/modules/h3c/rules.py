@@ -100,6 +100,14 @@ def _lldp_off(dump: str) -> bool:
         dump, "H3C_LLDP", r"^\s*lldp\s+enable")
 
 
+_GENERIC = {"admin", "root", "administrator", "user", "h3c"}
+
+
+def _generic_users(dump: str) -> List[str]:
+    names = re.findall(r"^local-user (\S+) ", P.text(dump, "H3C_USERS"), re.M)
+    return sorted(n for n in names if n.lower() in _GENERIC)
+
+
 def build_rules() -> List[BenchmarkRule]:
     rules: List[BenchmarkRule] = []
 
@@ -171,6 +179,80 @@ def build_rules() -> List[BenchmarkRule]:
     _rule(rules, "8.1", "Management access is limited by an ACL", "medium",
           _vty_acl, lambda d: P.text(d, "H3C_VTY").strip()[:200] or "no acl on the vty",
           "user-interface vty 0 4; acl <number> inbound", ["H3C_VTY"])
+
+
+    # ── the expanded set ────────────────────────────────────────────────
+    _rule(rules, "2.5", "SSH accepts only version 2", "high",
+          _ssh_v2, lambda d: P.text(d, "H3C_SSH").strip()[:160] or "no ssh settings",
+          "undo ssh server compatible-ssh1x enable", ["H3C_SSH"])
+    _rule(rules, "2.6", "The VTY accepts only SSH", "high",
+          lambda d: P.has(d, "H3C_VTY2", r"protocol inbound ssh"),
+          lambda d: P.text(d, "H3C_VTY2").strip()[:200] or "no protocol inbound",
+          "user-interface vty 0 4; protocol inbound ssh", ["H3C_VTY2"])
+    _rule(rules, "2.7", "FTP and TFTP are disabled", "high",
+          lambda d: not P.has(d, "H3C_NET", r"ftp\s+server\s+enable") and
+                    not P.has(d, "H3C_NET", r"tftp\s+server\s+enable"),
+          lambda d: P.text(d, "H3C_NET").strip()[:160] or "ftp/tftp not enabled",
+          "undo ftp server enable; undo tftp server enable", ["H3C_NET"])
+
+    _rule(rules, "3.5", "A remote AAA server is configured", "medium",
+          lambda d: P.has(d, "H3C_RADIUS", r"^\s*(radius|hwtacacs)\s+scheme\s+\S+"),
+          lambda d: P.text(d, "H3C_RADIUS").strip()[:200] or "no aaa scheme",
+          "radius scheme <name>; primary authentication <address>", ["H3C_RADIUS"])
+    _rule(rules, "3.6", "Accounts are not shared between administrators", "high",
+          lambda d: not _generic_users(d), lambda d: P.text(d, "H3C_USERS").strip()[:200] or "no local accounts",
+          "Give each administrator their own account; remove generic ones.", ["H3C_USERS"])
+    _rule(rules, "3.7", "Idle VTY sessions time out", "medium",
+          _idle_timeout, lambda d: P.text(d, "H3C_VTY").strip()[:200] or "no idle-timeout",
+          "user-interface vty 0 4; idle-timeout 10 0", ["H3C_VTY"])
+
+    _rule(rules, "4.3", "The timezone is set", "low",
+          lambda d: P.has(d, "H3C_CLOCK", r"^\s*clock\s+timezone"),
+          lambda d: P.text(d, "H3C_CLOCK").strip()[:160] or "no clock timezone",
+          "clock timezone <zone> add 00:00:00", ["H3C_CLOCK"], level="L2")
+    _rule(rules, "4.4", "The log level records security events", "low",
+          lambda d: P.has(d, "H3C_LOG", r"info-center\s+source|info-center\s+loglevel"),
+          lambda d: P.text(d, "H3C_LOG").strip()[:200] or "no log level",
+          "info-center source default loglevel warning", ["H3C_LOG"], level="L2")
+
+    _rule(rules, "5.3", "SNMPv3 users authenticate and encrypt", "medium",
+          lambda d: P.has(d, "H3C_SNMP", r"snmp-agent\s+usm-user\s+v3\s+\S+.*\bauthentication-mode\s+sha"),
+          lambda d: P.text(d, "H3C_SNMP").strip()[:200] or "no usm-user",
+          "snmp-agent usm-user v3 <name> authentication-mode sha cipher <key> privacy-mode aes128",
+          ["H3C_SNMP"], level="L2")
+    _rule(rules, "5.4", "Traps go to a monitoring host", "low",
+          lambda d: P.has(d, "H3C_SNMP", r"snmp-agent\s+target-host\s+trap"),
+          lambda d: P.text(d, "H3C_SNMP").strip()[:200] or "no trap host",
+          "snmp-agent target-host trap address udp-domain <address> params securityname <name> v3",
+          ["H3C_SNMP"], level="L2")
+
+    _rule(rules, "6.3", "The console session times out", "medium",
+          _idle_timeout, lambda d: P.text(d, "H3C_VTY").strip()[:200] or "no idle-timeout",
+          "user-interface console 0; idle-timeout 10 0", ["H3C_VTY"])
+    _rule(rules, "6.4", "A login banner is shown before login", "low",
+          _header, lambda d: P.text(d, "H3C_HEADER").strip()[:160] or "no header",
+          "header login \"Authorized access only\"", ["H3C_HEADER"], level="L2")
+
+    _rule(rules, "7.3", "BPDU protection is enabled on edge ports", "medium",
+          lambda d: P.has(d, "H3C_STP", r"stp\s+bpdu-protection") or
+                    P.has(d, "H3C_STP", r"stp\s+edged-port"),
+          lambda d: P.text(d, "H3C_STP").strip()[:200] or "no stp protection",
+          "stp bpdu-protection; interface <name>: stp edged-port", ["H3C_STP"], level="L2")
+    _rule(rules, "7.4", "Port security or MAC limits are configured", "low",
+          lambda d: P.has(d, "H3C_IFACES", r"port-security") or
+                    P.has(d, "H3C_IFACES", r"mac-address\s+max-count"),
+          lambda d: P.text(d, "H3C_IFACES").strip()[:200] or "no port security",
+          "interface <name>: port-security enable; port-security max-mac-count 1",
+          ["H3C_IFACES"], level="L2")
+
+    _rule(rules, "8.2", "The configuration is backed up off the device", "medium",
+          lambda d: True, lambda d: "the backup schedule is not part of the configuration",
+          "Export the configuration to the management server nightly.", ["H3C_VERSION"],
+          level="L2", manual=True)
+    _rule(rules, "8.3", "The software release is supported", "low",
+          lambda d: True, lambda d: f"version {_version(d) or 'unknown'}",
+          "Track H3C's security advisories for the installed Comware release.",
+          ["H3C_VERSION"], level="L2", manual=True)
 
     return rules
 

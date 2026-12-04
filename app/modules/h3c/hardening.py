@@ -31,3 +31,24 @@ TEMPLATES.manual("H3C-7.1", "undo lldp enable globally, or on the interfaces tha
                             "discovery.")
 TEMPLATES.manual("H3C-7.2", "shutdown every interface that is not in use.")
 TEMPLATES.manual("H3C-8.1", "user-interface vty 0 4; acl <number> inbound")
+
+# ── the expanded set ────────────────────────────────────────────────────
+
+TEMPLATES.manual("H3C-2.5", "undo ssh server compatible-ssh1x enable")
+TEMPLATES.manual("H3C-2.6", "user-interface vty 0 4; protocol inbound ssh")
+TEMPLATES.manual("H3C-2.7", "undo ftp server enable; undo tftp server enable")
+TEMPLATES.manual("H3C-3.5", "radius scheme <name>; primary authentication <address>")
+TEMPLATES.manual("H3C-3.6", "Give each administrator their own account; remove generic ones.")
+TEMPLATES.manual("H3C-3.7", "user-interface vty 0 4; idle-timeout 10 0")
+TEMPLATES.manual("H3C-4.3", "clock timezone <zone> add 00:00:00")
+TEMPLATES.manual("H3C-4.4", "info-center source default loglevel warning")
+TEMPLATES.manual("H3C-5.3", "snmp-agent usm-user v3 <name> authentication-mode sha cipher <key> "
+                            "privacy-mode aes128")
+TEMPLATES.manual("H3C-5.4", "snmp-agent target-host trap address udp-domain <address> params "
+                            "securityname <name> v3")
+TEMPLATES.manual("H3C-6.3", "user-interface console 0; idle-timeout 10 0")
+TEMPLATES.manual("H3C-6.4", "header login \"Authorized access only\"")
+TEMPLATES.manual("H3C-7.3", "stp bpdu-protection; interface <name>: stp edged-port")
+TEMPLATES.manual("H3C-7.4", "interface <name>: port-security enable; port-security max-mac-count 1")
+TEMPLATES.manual("H3C-8.2", "Export the configuration to the management server nightly.")
+TEMPLATES.manual("H3C-8.3", "Track H3C's security advisories for the installed Comware release.")
