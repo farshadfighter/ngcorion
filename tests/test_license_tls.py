@@ -63,20 +63,22 @@ def test_nothing_in_the_settings_turns_it_on_or_off(machine):
 
 
 def test_the_warning_is_silenced_for_the_license_server_only():
+    # pytest restores the warning filters it saw before collection, which drops a
+    # filter the module installed at import time; reloading it inside the block
+    # installs the module's own filter again, and the filter list is read before
+    # the block exits (catch_warnings would restore it otherwise).
+    import importlib
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter("default")
-        # the module's filter, put back in front (catch_warnings copied the list; simplefilter
-        # inserted "default" before it)
-        warnings.filterwarnings(
-            "ignore", category=InsecureRequestWarning,
-            message=r"Unverified HTTPS request is being made to host 'lic\.ngcorion\.com'")
+        importlib.reload(lc)
         warnings.warn("Unverified HTTPS request is being made to host 'lic.ngcorion.com'. Adding "
                       "certificate verification is strongly advised.", InsecureRequestWarning)
         warnings.warn("Unverified HTTPS request is being made to host 'elsewhere.example'. Adding "
                       "certificate verification is strongly advised.", InsecureRequestWarning)
+        installed = list(warnings.filters)
     assert [str(w.message).split("'")[1] for w in seen] == ["elsewhere.example"]
     assert any(f[2] is InsecureRequestWarning and f[1] is not None and f[1].search(
-        "Unverified HTTPS request is being made to host 'lic.ngcorion.com'") for f in warnings.filters)
+        "Unverified HTTPS request is being made to host 'lic.ngcorion.com'") for f in installed)
 
 
 class _Answer:
