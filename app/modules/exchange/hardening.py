@@ -1,5 +1,6 @@
 """
-Microsoft Exchange Server remediation.
+Microsoft Exchange Server remediation, one entry per control of the CIS
+Microsoft Exchange Server 2019 Benchmark v1.0.1.
 
 Every fix is written out as the exact Exchange management shell command or
 registry change. None runs automatically: this product has no guard that can roll
@@ -11,53 +12,75 @@ from app.modules.benchmark.templates import TemplateSet
 
 TEMPLATES = TemplateSet()
 
-TEMPLATES.manual("EXCH-1.1", "Upgrade to a supported Exchange Server release (2016 or newer).")
-TEMPLATES.manual("EXCH-1.2", "Disable TLS 1.0 on the server and client "
-                              "(SCHANNEL\\Protocols\\TLS 1.0\\Server|Client, Enabled=0) and restart.")
-TEMPLATES.manual("EXCH-1.3", "Disable TLS 1.1 on the server and client "
-                              "(SCHANNEL\\Protocols\\TLS 1.1\\Server|Client, Enabled=0) and restart.")
-TEMPLATES.manual("EXCH-1.4", "Enable TLS 1.2 on the server and client "
-                              "(SCHANNEL\\Protocols\\TLS 1.2\\Server|Client, Enabled=1) and restart.")
-TEMPLATES.manual("EXCH-2.1", "Set-ReceiveConnector <name> -RequireTLS $true")
-TEMPLATES.manual("EXCH-2.2", "Remove the Anonymous permission group from connectors that do not "
-                              "need relay, and restrict relay connectors by remote address.")
-TEMPLATES.manual("EXCH-2.3", "Set-SendConnector <name> -RequireTLS $true (or a TlsAuthLevel).")
-TEMPLATES.manual("EXCH-3.1", "Remove Anonymous from the OWA virtual directory's authentication "
-                              "methods.")
-TEMPLATES.manual("EXCH-3.2", "Remove Anonymous from the ECP virtual directory's authentication "
-                              "methods.")
-TEMPLATES.manual("EXCH-3.3", "Remove Anonymous from the ActiveSync virtual directory's "
-                              "authentication methods.")
-TEMPLATES.manual("EXCH-3.4", "Set the internal and external URLs of OWA, ECP and ActiveSync to "
-                              "https://.")
-TEMPLATES.manual("EXCH-4.1", "Enable-TransportAgent 'Malware Agent'")
+# 1 Anti-spam ─────────────────────────────────────────────────────────────
+TEMPLATES.manual("EXCH-1.1", "Set-SenderIdConfig -Enabled $true -SpoofedDomainAction Reject")
+TEMPLATES.manual("EXCH-1.2", "Set-SenderFilterConfig -Enabled $true")
+TEMPLATES.manual("EXCH-1.3", "Set-SenderReputationConfig -SenderBlockingEnabled $true "
+                              "-OpenProxyDetectionEnabled $true -SrlBlockThreshold 6")
+TEMPLATES.manual("EXCH-1.4", "Set-SenderFilterConfig -Action Reject -BlankSenderBlockingEnabled $true")
+TEMPLATES.manual("EXCH-1.5", "Set-ContentFilterConfig -QuarantineMailbox <SmtpAddress> and create the "
+                              "mailbox.")
+TEMPLATES.manual("EXCH-1.6", "Set-ContentFilterConfig -SCLQuarantineEnabled $true "
+                              "-SCLQuarantineThreshold 6")
+TEMPLATES.manual("EXCH-1.7", "Set-RecipientFilterConfig -RecipientValidationEnabled $true")
+TEMPLATES.manual("EXCH-1.8", "Enable-TransportAgent 'Attachment Filtering Agent' and add the blocked "
+                              "extensions with Add-AttachmentFilterEntry.")
+TEMPLATES.manual("EXCH-1.9", "Set-ReceiveConnector <name> -MaxMessageSize 25MB")
+TEMPLATES.manual("EXCH-1.10", "Set-TransportService <server> -PickupDirectoryPath $null")
+TEMPLATES.manual("EXCH-1.11", "Set-RecipientFilterConfig -Enabled $true")
+TEMPLATES.manual("EXCH-1.12", "Set-ReceiveConnector <name> -AuthMechanism Tls,BasicAuth,"
+                               "BasicAuthRequireTLS")
+
+# 2 Mailbox, transport and services ───────────────────────────────────────
+TEMPLATES.manual("EXCH-2.1.1", "Set-MailboxDatabase <name> -IssueWarningQuota <value>")
+TEMPLATES.manual("EXCH-2.1.2", "Set-MailboxDatabase <name> -DeletedItemRetention 14.00:00:00")
+TEMPLATES.manual("EXCH-2.1.3", "Set-MailboxDatabase <name> -ProhibitSendReceiveQuota <value>")
+TEMPLATES.manual("EXCH-2.1.4", "Set-MailboxDatabase <name> -ProhibitSendQuota <value>")
+TEMPLATES.manual("EXCH-2.1.5", "Set-MailboxDatabase <name> -MailboxRetention 30.00:00:00")
+TEMPLATES.manual("EXCH-2.1.6", "Set-MailboxDatabase <name> -RetainDeletedItemsUntilBackup $true")
+TEMPLATES.manual("EXCH-2.2.1", "Set-TransportService <server> -PickupDirectoryPath $null")
+TEMPLATES.manual("EXCH-2.2.2", "Set-TransportConfig -MaxSendSize 25MB")
+TEMPLATES.manual("EXCH-2.2.3", "Set-TransportConfig -MaxReceiveSize 25MB")
+TEMPLATES.manual("EXCH-2.2.4", "Set-SendConnector <name> -MaxMessageSize 25MB")
+TEMPLATES.manual("EXCH-2.2.5", "Set-ReceiveConnector <name> -MaxMessageSize 25MB")
+TEMPLATES.manual("EXCH-2.2.6", "Set-SendConnector <name> -ConnectionInactivityTimeOut 00:10:00")
+TEMPLATES.manual("EXCH-2.2.7", "Set-ReceiveConnector <name> -ConnectionTimeout 00:05:00")
+TEMPLATES.manual("EXCH-2.2.8", "Set-SendConnector <name> -DNSRoutingEnabled $true")
+TEMPLATES.manual("EXCH-2.2.9", "Set-SendConnector <name> -IgnoreStartTLS $false")
+TEMPLATES.manual("EXCH-2.2.10", "Set-SendConnector <name> -DomainSecureEnabled $true")
+TEMPLATES.manual("EXCH-2.3.1", "Set-RemoteDomain <name> -NDREnabled $false")
+TEMPLATES.manual("EXCH-2.3.2", "Set-RemoteDomain <name> -AllowedOOFType None")
+TEMPLATES.manual("EXCH-2.3.3", "Set-RemoteDomain <name> -AutoReplyEnabled $false")
+TEMPLATES.manual("EXCH-2.3.4", "Set-RemoteDomain <name> -AutoForwardEnabled $false")
+TEMPLATES.manual("EXCH-2.3.5", "Set-OwaVirtualDirectory <name> -SMimeEnabled $true")
+TEMPLATES.manual("EXCH-2.3.6", "Set-RpcClientAccess -Server <server> -EncryptionRequired $true")
+TEMPLATES.manual("EXCH-2.4.1", "Set-Service MSExchangePOP3 -StartupType Disabled; Set-Service "
+                               "MSExchangePOP3BE -StartupType Disabled")
+TEMPLATES.manual("EXCH-2.4.2", "Set-Service MSExchangeImap4 -StartupType Disabled; Set-Service "
+                               "MSExchangeIMAP4BE -StartupType Disabled")
+TEMPLATES.manual("EXCH-2.4.3", "Set-ReceiveConnector <name> -RequireTLS $true -TlsCertificateName "
+                               "'<cert>'")
+TEMPLATES.manual("EXCH-2.4.4", "Set-OrganizationConfig -CustomerFeedbackEnabled $false")
+TEMPLATES.manual("EXCH-2.4.5", "Set-ReceiveConnector <name> -Banner '220 SMTP Server Ready'")
+
+# 3 ActiveSync device policies ────────────────────────────────────────────
+TEMPLATES.manual("EXCH-3.1", "Set-MobileDeviceMailboxPolicy <name> -AllowSimplePassword $false")
+TEMPLATES.manual("EXCH-3.2", "Set-MobileDeviceMailboxPolicy <name> -AllowNonProvisionableDevices "
+                              "$false")
+TEMPLATES.manual("EXCH-3.3", "Set-MobileDeviceMailboxPolicy <name> -PasswordHistory 4")
+TEMPLATES.manual("EXCH-3.4", "Set-MobileDeviceMailboxPolicy <name> -MinPasswordLength 4")
+TEMPLATES.manual("EXCH-3.5", "Set-MobileDeviceMailboxPolicy <name> -MaxPasswordFailedAttempts 10")
+TEMPLATES.manual("EXCH-3.6", "Set-MobileDeviceMailboxPolicy <name> -PasswordExpiration 365.00:00:00")
+TEMPLATES.manual("EXCH-3.7", "Set-MobileDeviceMailboxPolicy <name> -DevicePolicyRefreshInterval "
+                              "1.00:00:00")
+TEMPLATES.manual("EXCH-3.8", "Set-MobileDeviceMailboxPolicy <name> -AlphanumericPasswordRequired $true")
+TEMPLATES.manual("EXCH-3.9", "Set-MobileDeviceMailboxPolicy <name> -RequireDeviceEncryption $true")
+TEMPLATES.manual("EXCH-3.10", "Set-MobileDeviceMailboxPolicy <name> -PasswordEnabled $true")
+TEMPLATES.manual("EXCH-3.11", "Set-MobileDeviceMailboxPolicy <name> -MaxInactivityTimeLock 00:15:00")
+
+# 4 Logging ───────────────────────────────────────────────────────────────
+TEMPLATES.manual("EXCH-4.1", "Set-ReceiveConnector <name> -ProtocolLoggingLevel Verbose")
 TEMPLATES.manual("EXCH-4.2", "Set-AdminAuditLogConfig -AdminAuditLogEnabled $true")
-TEMPLATES.manual("EXCH-4.3", "Set-OrganizationConfig -AuditDisabled $false and enable mailbox audit "
-                              "on every mailbox.")
-TEMPLATES.manual("EXCH-5.1", "Keep Organization Management to the administrators who need it; use "
-                              "narrower role groups for everything else.")
-TEMPLATES.manual("EXCH-5.2", "No shared or generic administrator accounts; each administrator has "
-                              "their own.")
-TEMPLATES.manual("EXCH-6.1", "Set-SmbServerConfiguration -RequireSecuritySignature $true "
-                              "-EnableSecuritySignature $true")
-
-# ── the expanded set ────────────────────────────────────────────────────
-
-TEMPLATES.manual("EXCH-3.5", "Set-OwaMailboxPolicy <name> -DirectFileAccessOnPublicComputersEnabled "
-                             "$false")
-TEMPLATES.manual("EXCH-3.6", "Set-MobileDeviceMailboxPolicy <name> -PasswordEnabled $true "
-                             "-MinPasswordLength 8")
-TEMPLATES.manual("EXCH-3.7", "Set-MobileDeviceMailboxPolicy <name> -RequireDeviceEncryption $true")
-TEMPLATES.manual("EXCH-3.8", "Set-MobileDeviceMailboxPolicy <name> -AllowNonProvisionableDevices "
-                             "$false")
-TEMPLATES.manual("EXCH-3.9", "Set-MobileDeviceMailboxPolicy <name> -PasswordExpiration 90.00:00:00")
-TEMPLATES.manual("EXCH-4.4", "Enable or remove a disabled transport rule.")
-TEMPLATES.manual("EXCH-4.5", "Remove an accepted domain the organisation does not own.")
-TEMPLATES.manual("EXCH-4.6", "Configure journaling or a retention policy if mail must be retained.")
-TEMPLATES.manual("EXCH-5.3", "Keep Organization Management to the administrators who need it.")
-TEMPLATES.manual("EXCH-5.4", "Set-OrganizationConfig -AuditDisabled $false and Set-Mailbox "
-                             "-AuditEnabled $true.")
-TEMPLATES.manual("EXCH-5.5", "Review FullAccess and SendAs delegations quarterly.")
-TEMPLATES.manual("EXCH-6.2", "Enable DKIM signing and publish the selector in DNS.")
-TEMPLATES.manual("EXCH-6.3", "Set-SmbServerConfiguration -RequireSecuritySignature $true")
-TEMPLATES.manual("EXCH-6.4", "Keep the Exchange cumulative updates and the OS patches current.")
+TEMPLATES.manual("EXCH-4.3", "Set-TransportService <server> -ConnectivityLogEnabled $true")
+TEMPLATES.manual("EXCH-4.4", "Set-SendConnector <name> -ProtocolLoggingLevel Verbose")
+TEMPLATES.manual("EXCH-4.5", "Set-TransportService <server> -MessageTrackingLogEnabled $true")

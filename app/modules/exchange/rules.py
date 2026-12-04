@@ -1,20 +1,25 @@
 """
 Microsoft Exchange Server audit rules after the CIS Microsoft Exchange Server
-Benchmark, with the vendor guidance where the benchmark is silent.
+2019 Benchmark v1.0.1 (55 controls).
 
-Sections: 1 installation and TLS, 2 transport, 3 client access, 4 malware and
-audit, 5 administrative access, 6 the host's own protocols.
+Sections: 1 anti-spam and connector limits, 2 mailbox, transport and services,
+3 ActiveSync device policies, 4 logging.
 
 A rule reads a cmdlet's JSON or a registry value. A section the account could not
 read is reported as not evaluated, never as compliant.
 """
 
-from typing import Any, Callable, Dict, List
+import re
+from typing import Any, Callable, Dict, List, Optional
 
 from app.modules.benchmark.rules import BenchmarkRule, as_list, json_section
-BENCHMARK = "CIS Microsoft Exchange Server Benchmark"
+BENCHMARK = "CIS Microsoft Exchange Server 2019 Benchmark v1.0.1"
 JSON_SECTIONS = frozenset({"EX_VERSION", "EX_TRANSPORT", "EX_RECEIVE", "EX_SEND", "EX_OWA", "EX_ECP",
-                           "EX_EAS", "EX_AGENTS", "EX_AUDIT", "EX_ROLES", "EX_REGISTRY", "EX_SMB"})
+                           "EX_EAS", "EX_AGENTS", "EX_AUDIT", "EX_ROLES", "EX_REGISTRY", "EX_SMB",
+                           "EX_MOBILE", "EX_OWA_FEAT", "EX_TRANSPORT_RULES", "EX_ACCEPTED", "EX_JOURNAL",
+                           "EX_DKIM", "EX_SENDERID", "EX_SENDERFILTER", "EX_SENDERREP", "EX_CONTENTFILTER",
+                           "EX_RECIPIENTFILTER", "EX_ATTACHMENT", "EX_MAILBOXDB", "EX_ORG",
+                           "EX_REMOTEDOMAIN", "EX_RPCCLIENT", "EX_SERVICES", "EX_TSERVICE"})
 
 _SCHANNEL = r"HKLM:\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols"
 
@@ -147,135 +152,370 @@ def _org_management_members(dump: str) -> int:
     return len([m for m in as_list(json_section(dump, "EX_ROLES")) if m])
 
 
+def _int(value: Any) -> Optional[int]:
+    """A number as JSON or text, or None."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _pickup_path(dump: str) -> str:
+    """The transport service's pickup directory, or "" when it is not set."""
+    values = [_obj(dump, "EX_TSERVICE")] + _list(dump, "EX_TSERVICE")
+    for v in values:
+        path = str(v.get("PickupDirectoryPath") or "").strip()
+        if path:
+            return path
+    return ""
+
+
+def _services(dump: str, prefix: str) -> List[Dict[str, Any]]:
+    return [s for s in _list(dump, "EX_SERVICES") if str(s.get("Name") or "").lower().startswith(prefix.lower())]
+
+
+def _services_disabled(dump: str, prefix: str) -> bool:
+    """Every service of this family starts Disabled (both the client and the BE role)."""
+    services = _services(dump, prefix)
+    return len(services) >= 2 and all(str(s.get("StartType") or "") == "Disabled" for s in services)
+
+
+def _services_text(dump: str, prefix: str) -> str:
+    services = _services(dump, prefix)
+    return "; ".join(f"{s.get('Name')}: {s.get('StartType')}" for s in services)[:300] or f"{prefix}: not installed"
+
+
+def _days(value: Any) -> Optional[int]:
+    """A PowerShell TimeSpan (d.hh:mm:ss) or ISO duration as whole days, or None."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    m = re.match(r"^(\d+)(?:\.\d+)?:(\d+):(\d+)$", text)
+    if m:
+        return int(m.group(1))
+    m = re.match(r"^P(\d+)D", text, re.I)
+    if m:
+        return int(m.group(1))
+    return None
+
+
+def _minutes(value: Any) -> Optional[int]:
+    """A PowerShell TimeSpan as whole minutes, or None."""
+    text = str(value or "").strip()
+    m = re.match(r"^(\d+)(?:\.(\d+))?:(\d+):(\d+)$", text)
+    if m:
+        return int(m.group(1)) * 1440 + int(m.group(2) or 0) * 60 + int(m.group(3))
+    m = re.match(r"^PT(\d+)M", text, re.I)
+    return int(m.group(1)) if m else None
+
+
+def _bytes(value: Any) -> Optional[int]:
+    """A byte count as PowerShell prints it ("25 MB (26,214,400 bytes)"), or None."""
+    text = str(value or "")
+    m = re.search(r"\(([\d,]+)\s*bytes\)", text)
+    if m:
+        return int(m.group(1).replace(",", ""))
+    if text.strip().isdigit():
+        return int(text.strip())
+    m = re.match(r"^(\d+(?:\.\d+)?)\s*(KB|MB|GB)$", text.strip(), re.I)
+    if m:
+        factor = {"KB": 1024, "MB": 1024 ** 2, "GB": 1024 ** 3}[m.group(2).upper()]
+        return int(float(m.group(1)) * factor)
+    return None
+
+
+LIMIT_25MB = 25 * 1024 * 1024
+
+
+def _bool(value: Any) -> Optional[bool]:
+    """A PowerShell boolean as JSON or text; None when the value is absent."""
+    if isinstance(value, bool):
+        return value
+    text = str(value or "").strip().lower()
+    if text in ("true", "$true", "1"):
+        return True
+    if text in ("false", "$false", "0"):
+        return False
+    return None
+
+
+def _every(dump: str, section: str, ok) -> bool:
+    """Every object of a section satisfies `ok`; a section that did not answer fails."""
+    items = _list(dump, section)
+    return bool(items) and all(ok(item) for item in items)
+
+
+def _summary(dump: str, section: str, key: str) -> str:
+    items = _list(dump, section)
+    if not items:
+        return f"{section}: no objects"
+    return "; ".join(f"{i.get('Name') or i.get('Identity') or i.get('Server')}: {i.get(key)}"
+                     for i in items)[:300]
+
+
 def build_rules() -> List[BenchmarkRule]:
+    """The 55 controls of the CIS Microsoft Exchange Server 2019 Benchmark v1.0.1,
+    numbered as that document numbers them."""
     rules: List[BenchmarkRule] = []
 
-    _rule(rules, "1.1", "Exchange Server is a supported release (2016 or newer)", "medium",
-          _version_ok, lambda d: f"version {_version(d) or 'unknown'}",
-          "Upgrade to a supported Exchange Server release; older ones no longer receive security fixes.",
-          ["EX_VERSION"])
-    _rule(rules, "1.2", "TLS 1.0 is disabled", "high",
-          lambda d: _disabled(d, "TLS 1.0"), lambda d: _protocol_text(d, "TLS 1.0"),
-          "Disable TLS 1.0 on the server and client (Enabled=0) and restart.", ["EX_REGISTRY"])
-    _rule(rules, "1.3", "TLS 1.1 is disabled", "high",
-          lambda d: _disabled(d, "TLS 1.1"), lambda d: _protocol_text(d, "TLS 1.1"),
-          "Disable TLS 1.1 on the server and client (Enabled=0) and restart.", ["EX_REGISTRY"])
-    _rule(rules, "1.4", "TLS 1.2 is enabled", "high",
-          _tls12_on, lambda d: _protocol_text(d, "TLS 1.2"),
-          "Enable TLS 1.2 on the server and client and restart.", ["EX_REGISTRY"])
+    def auto(sec, title, severity, check, evidence, remediation, sections, level="L1"):
+        _rule(rules, sec, title, severity, check, evidence, remediation, sections, level=level)
 
-    _rule(rules, "2.1", "Client and internet receive connectors require TLS", "high",
-          _receive_tls, lambda d: _connector_text(d, "RequireTLS"),
-          "Set-ReceiveConnector <name> -RequireTLS $true", ["EX_RECEIVE"])
-    _rule(rules, "2.2", "No receive connector allows anonymous relay", "high",
-          _no_anonymous_relay, lambda d: _connector_text(d, "PermissionGroups"),
-          "Remove the Anonymous permission group from connectors that do not need relay, and "
-          "restrict relay connectors by remote address.", ["EX_RECEIVE"])
-    _rule(rules, "2.3", "Send connectors require TLS", "medium",
-          _send_tls, lambda d: _send_text(d),
-          "Set-SendConnector <name> -RequireTLS $true (or a TlsAuthLevel).", ["EX_SEND"])
+    def man(sec, title, severity, guidance, evidence, sections=(), level="L1"):
+        _rule(rules, sec, title, severity, lambda d: False, evidence, guidance, list(sections),
+              level=level, manual=True)
 
-    _rule(rules, "3.1", "OWA requires authentication", "high",
-          lambda d: _auth_required(d, "EX_OWA"), lambda d: _directory_text(d, "EX_OWA"),
-          "Remove Anonymous from the OWA virtual directory's authentication methods.",
-          ["EX_OWA"])
-    _rule(rules, "3.2", "ECP requires authentication", "high",
-          lambda d: _auth_required(d, "EX_ECP"), lambda d: _directory_text(d, "EX_ECP"),
-          "Remove Anonymous from the ECP virtual directory's authentication methods.", ["EX_ECP"])
-    _rule(rules, "3.3", "ActiveSync requires authentication", "high",
-          lambda d: _auth_required(d, "EX_EAS"), lambda d: _directory_text(d, "EX_EAS"),
-          "Remove Anonymous from the ActiveSync virtual directory's authentication methods.",
-          ["EX_EAS"])
-    _rule(rules, "3.4", "The virtual directories are served over HTTPS", "high",
-          lambda d: _https_urls(d, "EX_OWA") and _https_urls(d, "EX_ECP") and _https_urls(d, "EX_EAS"),
-          lambda d: _directory_text(d, "EX_OWA"),
-          "Set the internal and external URLs of OWA, ECP and ActiveSync to https://.",
-          ["EX_OWA", "EX_ECP", "EX_EAS"])
+    def obj(key):
+        return lambda d: _obj(d, key)
 
-    _rule(rules, "4.1", "The malware transport agent is enabled", "high",
-          lambda d: _agent_enabled(d, "Malware"), lambda d: _agents_text(d),
-          "Enable-TransportAgent 'Malware Agent'", ["EX_AGENTS"])
-    _rule(rules, "4.2", "Administrator audit logging is enabled", "high",
-          _audit_enabled, lambda d: _audit_text(d),
-          "Set-AdminAuditLogConfig -AdminAuditLogEnabled $true", ["EX_AUDIT"])
-    _rule(rules, "4.3", "Mailbox audit logging is enabled", "medium",
-          lambda d: True, lambda d: "mailbox audit is per-mailbox and not read by this audit",
-          "Set-OrganizationConfig -AuditDisabled $false and enable mailbox audit on every mailbox.",
-          ["EX_AUDIT"], level="L2", manual=True)
+    # 1 Anti-spam ─────────────────────────────────────────────────────────
+    auto("1.1", "Ensure 'Enable sender ID agent' is configured", "high",
+         lambda d: _bool(obj("EX_SENDERID")(d).get("Enabled")) is True
+         and str(obj("EX_SENDERID")(d).get("SpoofedDomainAction") or "") == "Reject",
+         lambda d: f"SenderId: Enabled={obj('EX_SENDERID')(d).get('Enabled')}, "
+                   f"SpoofedDomainAction={obj('EX_SENDERID')(d).get('SpoofedDomainAction')}",
+         "Set-SenderIdConfig -Enabled $true -SpoofedDomainAction Reject", ["EX_SENDERID"])
+    auto("1.2", "Ensure 'Configure sender filtering' is set to 'Enabled'", "high",
+         lambda d: _bool(obj("EX_SENDERFILTER")(d).get("Enabled")) is True,
+         lambda d: f"SenderFilter Enabled={obj('EX_SENDERFILTER')(d).get('Enabled')}",
+         "Set-SenderFilterConfig -Enabled $true", ["EX_SENDERFILTER"])
+    auto("1.3", "Ensure 'Sender reputation' is configured", "medium",
+         lambda d: _bool(obj("EX_SENDERREP")(d).get("SenderBlockingEnabled")) is True
+         and _bool(obj("EX_SENDERREP")(d).get("OpenProxyDetectionEnabled")) is True
+         and (_int(obj("EX_SENDERREP")(d).get("SrlBlockThreshold")) or 99) <= 6,
+         lambda d: f"SenderReputation: blocking={obj('EX_SENDERREP')(d).get('SenderBlockingEnabled')}, "
+                   f"openProxy={obj('EX_SENDERREP')(d).get('OpenProxyDetectionEnabled')}, "
+                   f"SrlBlockThreshold={obj('EX_SENDERREP')(d).get('SrlBlockThreshold')}",
+         "Set-SenderReputationConfig -SenderBlockingEnabled $true -OpenProxyDetectionEnabled $true "
+         "-SrlBlockThreshold 6", ["EX_SENDERREP"])
+    auto("1.4", "Ensure 'Blank sender field' is configured", "medium",
+         lambda d: str(obj("EX_SENDERFILTER")(d).get("Action") or "") == "Reject"
+         and _bool(obj("EX_SENDERFILTER")(d).get("BlankSenderBlockingEnabled")) is True,
+         lambda d: f"SenderFilter Action={obj('EX_SENDERFILTER')(d).get('Action')}, "
+                   f"BlankSenderBlockingEnabled={obj('EX_SENDERFILTER')(d).get('BlankSenderBlockingEnabled')}",
+         "Set-SenderFilterConfig -Action Reject -BlankSenderBlockingEnabled $true", ["EX_SENDERFILTER"])
+    man("1.5", "Ensure 'Spam quarantine mailbox exists' is set to '<SmtpAddress>'", "medium",
+        "Set-ContentFilterConfig -QuarantineMailbox <SmtpAddress> and create the mailbox.",
+        lambda d: f"QuarantineMailbox={obj('EX_CONTENTFILTER')(d).get('QuarantineMailbox') or 'not set'}",
+        ["EX_CONTENTFILTER"])
+    auto("1.6", "Ensure 'SCL Quarantine' is 'Enabled'", "medium",
+         lambda d: _bool(obj("EX_CONTENTFILTER")(d).get("SCLQuarantineEnabled")) is True
+         and (_int(obj("EX_CONTENTFILTER")(d).get("SCLQuarantineThreshold")) or 99) <= 6,
+         lambda d: f"SCLQuarantineEnabled={obj('EX_CONTENTFILTER')(d).get('SCLQuarantineEnabled')}, "
+                   f"SCLQuarantineThreshold={obj('EX_CONTENTFILTER')(d).get('SCLQuarantineThreshold')}",
+         "Set-ContentFilterConfig -SCLQuarantineEnabled $true -SCLQuarantineThreshold 6",
+         ["EX_CONTENTFILTER"])
+    man("1.7", "Ensure 'Nonexistent recipients' is set to 'True'", "medium",
+        "Set-RecipientFilterConfig -RecipientValidationEnabled $true",
+        lambda d: f"RecipientValidationEnabled={obj('EX_RECIPIENTFILTER')(d).get('RecipientValidationEnabled')}",
+        ["EX_RECIPIENTFILTER"])
+    auto("1.8", "Ensure 'Attachment Filtering Agent' is configured", "medium",
+         lambda d: _agent_enabled(d, "Attachment Filtering")
+         and bool(_list(d, "EX_ATTACHMENT")),
+         lambda d: f"agent: {_agents_text(d)}; blocked entries: {len(_list(d, 'EX_ATTACHMENT'))}",
+         "Enable-TransportAgent 'Attachment Filtering Agent' and add the blocked extensions with "
+         "Add-AttachmentFilterEntry.", ["EX_AGENTS", "EX_ATTACHMENT"])
+    auto("1.9", "Ensure 'Maximum receive size: Connector level' is set to '25'", "medium",
+         lambda d: _every(d, "EX_RECEIVE", lambda c: _bytes(c.get("MaxMessageSize")) == LIMIT_25MB),
+         lambda d: _summary(d, "EX_RECEIVE", "MaxMessageSize"),
+         "Set-ReceiveConnector <name> -MaxMessageSize 25MB", ["EX_RECEIVE"])
+    auto("1.10", "Ensure 'Transport Pickup Directory Path' is not set", "medium",
+         lambda d: not _pickup_path(d), lambda d: f"PickupDirectoryPath={_pickup_path(d) or 'not set'}",
+         "Set-TransportService <server> -PickupDirectoryPath $null", ["EX_TSERVICE"])
+    auto("1.11", "Ensure 'Exchange recipient filter' is set to 'True'", "medium",
+         lambda d: _bool(obj("EX_RECIPIENTFILTER")(d).get("Enabled")) is True,
+         lambda d: f"RecipientFilter Enabled={obj('EX_RECIPIENTFILTER')(d).get('Enabled')}",
+         "Set-RecipientFilterConfig -Enabled $true", ["EX_RECIPIENTFILTER"])
+    auto("1.12", "Ensure 'Internet-facing receive connectors' are set to 'Tls, BasicAuth, BasicAuthRequireTLS'",
+         "medium",
+         lambda d: bool(_external_receive(d)) and all(
+             "Tls" in str(c.get("AuthMechanism") or "") and "BasicAuth" in str(c.get("AuthMechanism") or "")
+             for c in _external_receive(d)),
+         lambda d: "; ".join(f"{c.get('Name')}: {c.get('AuthMechanism')}" for c in _external_receive(d))[:300]
+         or "no internet-facing receive connectors",
+         "Set-ReceiveConnector <name> -AuthMechanism Tls,BasicAuth,BasicAuthRequireTLS",
+         ["EX_RECEIVE"])
 
-    _rule(rules, "5.1", "Organization Management has few members", "high",
-          lambda d: _org_management_members(d) <= 5,
-          lambda d: f"Organization Management members: {_org_management_members(d)}",
-          "Keep Organization Management to the administrators who need it; use narrower role "
-          "groups for everything else.", ["EX_ROLES"])
-    _rule(rules, "5.2", "Administrators use named accounts", "medium",
-          lambda d: True, lambda d: "account naming is not judged from the role group",
-          "No shared or generic administrator accounts; each administrator has their own.",
-          ["EX_ROLES"], level="L2", manual=True)
+    # 2 Mailbox, transport and services ───────────────────────────────────
+    def db_ok(key, ok):
+        return lambda d: _every(d, "EX_MAILBOXDB", lambda b: ok(b.get(key)))
+    auto("2.1.1", "Ensure 'Mailbox quotas: Issue warning at' is set to '<value>'", "medium",
+         db_ok("IssueWarningQuota", lambda v: (_bytes(v) or 0) > 0),
+         lambda d: _summary(d, "EX_MAILBOXDB", "IssueWarningQuota"),
+         "Set-MailboxDatabase <name> -IssueWarningQuota <value>", ["EX_MAILBOXDB"])
+    auto("2.1.2", "Ensure 'Retain deleted items for the specified number of days' is set to '14'", "medium",
+         db_ok("DeletedItemRetention", lambda v: _days(v) == 14),
+         lambda d: _summary(d, "EX_MAILBOXDB", "DeletedItemRetention"),
+         "Set-MailboxDatabase <name> -DeletedItemRetention 14.00:00:00", ["EX_MAILBOXDB"])
+    auto("2.1.3", "Ensure 'Mailbox quotas: Prohibit send and receive at' is set to '<value>'", "medium",
+         db_ok("ProhibitSendReceiveQuota", lambda v: (_bytes(v) or 0) > 0),
+         lambda d: _summary(d, "EX_MAILBOXDB", "ProhibitSendReceiveQuota"),
+         "Set-MailboxDatabase <name> -ProhibitSendReceiveQuota <value>", ["EX_MAILBOXDB"])
+    auto("2.1.4", "Ensure 'Mailbox quotas: Prohibit send at' is set to '<value>'", "medium",
+         db_ok("ProhibitSendQuota", lambda v: (_bytes(v) or 0) > 0),
+         lambda d: _summary(d, "EX_MAILBOXDB", "ProhibitSendQuota"),
+         "Set-MailboxDatabase <name> -ProhibitSendQuota <value>", ["EX_MAILBOXDB"])
+    auto("2.1.5", "Ensure 'Keep deleted mailboxes for the specified number of days' is set to '30'", "medium",
+         db_ok("MailboxRetention", lambda v: _days(v) == 30),
+         lambda d: _summary(d, "EX_MAILBOXDB", "MailboxRetention"),
+         "Set-MailboxDatabase <name> -MailboxRetention 30.00:00:00", ["EX_MAILBOXDB"])
+    auto("2.1.6", "Ensure 'Do not permanently delete items until the database has been backed up' is set", "medium",
+         db_ok("RetainDeletedItemsUntilBackup", lambda v: _bool(v) is True),
+         lambda d: _summary(d, "EX_MAILBOXDB", "RetainDeletedItemsUntilBackup"),
+         "Set-MailboxDatabase <name> -RetainDeletedItemsUntilBackup $true", ["EX_MAILBOXDB"])
+    auto("2.2.1", "Ensure 'Transport Pickup Directory Path' is not set", "medium",
+         lambda d: not _pickup_path(d), lambda d: f"PickupDirectoryPath={_pickup_path(d) or 'not set'}",
+         "Set-TransportService <server> -PickupDirectoryPath $null", ["EX_TSERVICE"])
+    auto("2.2.2", "Ensure 'Maximum send size: Organization level' is set to '25'", "medium",
+         lambda d: _bytes(_obj(d, "EX_TRANSPORT").get("MaxSendSize")) == LIMIT_25MB,
+         lambda d: f"MaxSendSize={_obj(d, 'EX_TRANSPORT').get('MaxSendSize')}",
+         "Set-TransportConfig -MaxSendSize 25MB", ["EX_TRANSPORT"])
+    auto("2.2.3", "Ensure 'Maximum receive size: Organization level' is set to '25'", "medium",
+         lambda d: _bytes(_obj(d, "EX_TRANSPORT").get("MaxReceiveSize")) == LIMIT_25MB,
+         lambda d: f"MaxReceiveSize={_obj(d, 'EX_TRANSPORT').get('MaxReceiveSize')}",
+         "Set-TransportConfig -MaxReceiveSize 25MB", ["EX_TRANSPORT"])
+    auto("2.2.4", "Ensure 'Maximum send size: Connector level' is set to '25'", "medium",
+         lambda d: _every(d, "EX_SEND", lambda c: _bytes(c.get("MaxMessageSize")) == LIMIT_25MB),
+         lambda d: _summary(d, "EX_SEND", "MaxMessageSize"),
+         "Set-SendConnector <name> -MaxMessageSize 25MB", ["EX_SEND"])
+    auto("2.2.5", "Ensure 'Maximum receive size: Connector level' is set to '25'", "medium",
+         lambda d: _every(d, "EX_RECEIVE", lambda c: _bytes(c.get("MaxMessageSize")) == LIMIT_25MB),
+         lambda d: _summary(d, "EX_RECEIVE", "MaxMessageSize"),
+         "Set-ReceiveConnector <name> -MaxMessageSize 25MB", ["EX_RECEIVE"])
+    auto("2.2.6", "Ensure 'Send connector timeout' is set to '10'", "medium",
+         lambda d: _every(d, "EX_SEND", lambda c: _minutes(c.get("ConnectionInactivityTimeOut")) == 10),
+         lambda d: _summary(d, "EX_SEND", "ConnectionInactivityTimeOut"),
+         "Set-SendConnector <name> -ConnectionInactivityTimeOut 00:10:00", ["EX_SEND"])
+    auto("2.2.7", "Ensure 'Receive connector timeout' is set to '5'", "medium",
+         lambda d: _every(d, "EX_RECEIVE", lambda c: _minutes(c.get("ConnectionTimeout")) == 5),
+         lambda d: _summary(d, "EX_RECEIVE", "ConnectionTimeout"),
+         "Set-ReceiveConnector <name> -ConnectionTimeout 00:05:00", ["EX_RECEIVE"])
+    auto("2.2.8", "Ensure 'External send connector authentication: DNS routing' is set to 'True'", "medium",
+         lambda d: _every(d, "EX_SEND", lambda c: _bool(c.get("DNSRoutingEnabled")) is True),
+         lambda d: _summary(d, "EX_SEND", "DNSRoutingEnabled"),
+         "Set-SendConnector <name> -DNSRoutingEnabled $true", ["EX_SEND"])
+    auto("2.2.9", "Ensure 'External send connector authentication: IgnoreStartTLS' is set to 'False'", "medium",
+         lambda d: _every(d, "EX_SEND", lambda c: _bool(c.get("IgnoreStartTLS")) is False),
+         lambda d: _summary(d, "EX_SEND", "IgnoreStartTLS"),
+         "Set-SendConnector <name> -IgnoreStartTLS $false", ["EX_SEND"])
+    auto("2.2.10", "Ensure 'External send connector authentication: Domain security' is set to 'True'", "medium",
+         lambda d: _every(d, "EX_SEND", lambda c: _bool(c.get("DomainSecureEnabled")) is True),
+         lambda d: _summary(d, "EX_SEND", "DomainSecureEnabled"),
+         "Set-SendConnector <name> -DomainSecureEnabled $true", ["EX_SEND"])
+    auto("2.3.1", "Ensure 'Enable non-delivery reports to remote domains' is set to 'False'", "medium",
+         lambda d: _every(d, "EX_REMOTEDOMAIN", lambda r: _bool(r.get("NDREnabled")) is False),
+         lambda d: _summary(d, "EX_REMOTEDOMAIN", "NDREnabled"),
+         "Set-RemoteDomain <name> -NDREnabled $false", ["EX_REMOTEDOMAIN"], level="L2")
+    auto("2.3.2", "Ensure 'Enable OOF messages to remote domains' is set to 'None'", "medium",
+         lambda d: _every(d, "EX_REMOTEDOMAIN", lambda r: str(r.get("AllowedOOFType") or "") == "None"),
+         lambda d: _summary(d, "EX_REMOTEDOMAIN", "AllowedOOFType"),
+         "Set-RemoteDomain <name> -AllowedOOFType None", ["EX_REMOTEDOMAIN"], level="L2")
+    auto("2.3.3", "Ensure 'Enable automatic replies to remote domains' is set to 'False'", "medium",
+         lambda d: _every(d, "EX_REMOTEDOMAIN", lambda r: _bool(r.get("AutoReplyEnabled")) is False),
+         lambda d: _summary(d, "EX_REMOTEDOMAIN", "AutoReplyEnabled"),
+         "Set-RemoteDomain <name> -AutoReplyEnabled $false", ["EX_REMOTEDOMAIN"])
+    auto("2.3.4", "Ensure 'Enable automatic forwards to remote domains' is set to 'False'", "medium",
+         lambda d: _every(d, "EX_REMOTEDOMAIN", lambda r: _bool(r.get("AutoForwardEnabled")) is False),
+         lambda d: _summary(d, "EX_REMOTEDOMAIN", "AutoForwardEnabled"),
+         "Set-RemoteDomain <name> -AutoForwardEnabled $false", ["EX_REMOTEDOMAIN"])
+    auto("2.3.5", "Ensure 'Enable S/MIME for OWA' is set to 'True'", "medium",
+         lambda d: _every(d, "EX_OWA", lambda o: _bool(o.get("SMimeEnabled")) is True),
+         lambda d: _summary(d, "EX_OWA", "SMimeEnabled"),
+         "Set-OwaVirtualDirectory <name> -SMimeEnabled $true", ["EX_OWA"])
+    auto("2.3.6", "Ensure 'Require client MAPI encryption' is set to 'True'", "high",
+         lambda d: _every(d, "EX_RPCCLIENT", lambda r: _bool(r.get("EncryptionRequired")) is True),
+         lambda d: _summary(d, "EX_RPCCLIENT", "EncryptionRequired"),
+         "Set-RpcClientAccess -Server <server> -EncryptionRequired $true", ["EX_RPCCLIENT"])
+    auto("2.4.1", "Ensure 'POP3' Windows services are 'Disabled'", "medium",
+         lambda d: _services_disabled(d, "MSExchangePOP3"),
+         lambda d: _services_text(d, "MSExchangePOP3"),
+         "Set-Service MSExchangePOP3 -StartupType Disabled; Set-Service MSExchangePOP3BE -StartupType Disabled",
+         ["EX_SERVICES"])
+    auto("2.4.2", "Ensure 'IMAP4' Windows services are 'Disabled'", "medium",
+         lambda d: _services_disabled(d, "MSExchangeImap4"),
+         lambda d: _services_text(d, "MSExchangeImap4"),
+         "Set-Service MSExchangeImap4 -StartupType Disabled; Set-Service MSExchangeIMAP4BE -StartupType Disabled",
+         ["EX_SERVICES"])
+    man("2.4.3", "Ensure 'Receive connector' is set to 'TLS'", "medium",
+        "Set-ReceiveConnector <name> -RequireTLS $true -TlsCertificateName '<cert>'",
+        lambda d: _connector_text(d, "RequireTLS"), ["EX_RECEIVE"])
+    auto("2.4.4", "Ensure 'Send Exchange Customer Experience reports' is set to 'False'", "low",
+         lambda d: _bool(_obj(d, "EX_ORG").get("CustomerFeedbackEnabled")) is False,
+         lambda d: f"CustomerFeedbackEnabled={_obj(d, 'EX_ORG').get('CustomerFeedbackEnabled')}",
+         "Set-OrganizationConfig -CustomerFeedbackEnabled $false", ["EX_ORG"], level="L2")
+    auto("2.4.5", "Ensure 'SMTP automated banner response' is set to '220 SMTP Server Ready'", "low",
+         lambda d: _every(d, "EX_RECEIVE", lambda c: str(c.get("Banner") or "") == "220 SMTP Server Ready"),
+         lambda d: _summary(d, "EX_RECEIVE", "Banner"),
+         "Set-ReceiveConnector <name> -Banner '220 SMTP Server Ready'", ["EX_RECEIVE"])
 
-    _rule(rules, "6.1", "SMB signing is enabled on the server", "medium",
-          _smb_signing, lambda d: _smb_text(d),
-          "Set-SmbServerConfiguration -RequireSecuritySignature $true -EnableSecuritySignature $true",
-          ["EX_SMB"])
+    # 3 ActiveSync device policies ────────────────────────────────────────
+    def mobile(key, ok):
+        return lambda d: _every(d, "EX_MOBILE", lambda m: ok(m.get(key)))
+    auto("3.1", "Ensure 'Allow simple passwords' is set to 'False'", "high",
+         mobile("AllowSimplePassword", lambda v: _bool(v) is False),
+         lambda d: _summary(d, "EX_MOBILE", "AllowSimplePassword"),
+         "Set-MobileDeviceMailboxPolicy <name> -AllowSimplePassword $false", ["EX_MOBILE"])
+    auto("3.2", "Ensure 'Allow unmanaged devices' is set to 'False'", "high",
+         mobile("AllowNonProvisionableDevices", lambda v: _bool(v) is False),
+         lambda d: _summary(d, "EX_MOBILE", "AllowNonProvisionableDevices"),
+         "Set-MobileDeviceMailboxPolicy <name> -AllowNonProvisionableDevices $false", ["EX_MOBILE"])
+    auto("3.3", "Ensure 'Enforce password history' is set to '4' or greater", "medium",
+         mobile("PasswordHistory", lambda v: (_int(v) or 0) >= 4),
+         lambda d: _summary(d, "EX_MOBILE", "PasswordHistory"),
+         "Set-MobileDeviceMailboxPolicy <name> -PasswordHistory 4", ["EX_MOBILE"])
+    auto("3.4", "Ensure 'Minimum password length' is set to '4' or more", "medium",
+         mobile("MinPasswordLength", lambda v: (_int(v) or 0) >= 4),
+         lambda d: _summary(d, "EX_MOBILE", "MinPasswordLength"),
+         "Set-MobileDeviceMailboxPolicy <name> -MinPasswordLength 4", ["EX_MOBILE"])
+    auto("3.5", "Ensure 'Number of attempts allowed' is set to '10'", "medium",
+         mobile("MaxPasswordFailedAttempts", lambda v: 0 < (_int(v) or 99) <= 10),
+         lambda d: _summary(d, "EX_MOBILE", "MaxPasswordFailedAttempts"),
+         "Set-MobileDeviceMailboxPolicy <name> -MaxPasswordFailedAttempts 10", ["EX_MOBILE"])
+    auto("3.6", "Ensure 'Password expiration' is set to '365' or less", "medium",
+         mobile("PasswordExpiration", lambda v: 0 < (_days(v) or 10 ** 6) <= 365),
+         lambda d: _summary(d, "EX_MOBILE", "PasswordExpiration"),
+         "Set-MobileDeviceMailboxPolicy <name> -PasswordExpiration 365.00:00:00", ["EX_MOBILE"])
+    auto("3.7", "Ensure 'Refresh interval' is set to '1'", "low",
+         mobile("DevicePolicyRefreshInterval", lambda v: _days(v) == 1),
+         lambda d: _summary(d, "EX_MOBILE", "DevicePolicyRefreshInterval"),
+         "Set-MobileDeviceMailboxPolicy <name> -DevicePolicyRefreshInterval 1.00:00:00", ["EX_MOBILE"])
+    auto("3.8", "Ensure 'Require alphanumeric password' is set to 'True'", "medium",
+         mobile("AlphanumericPasswordRequired", lambda v: _bool(v) is True),
+         lambda d: _summary(d, "EX_MOBILE", "AlphanumericPasswordRequired"),
+         "Set-MobileDeviceMailboxPolicy <name> -AlphanumericPasswordRequired $true", ["EX_MOBILE"])
+    auto("3.9", "Ensure 'Require encryption on device' is set to 'True'", "high",
+         mobile("RequireDeviceEncryption", lambda v: _bool(v) is True),
+         lambda d: _summary(d, "EX_MOBILE", "RequireDeviceEncryption"),
+         "Set-MobileDeviceMailboxPolicy <name> -RequireDeviceEncryption $true", ["EX_MOBILE"])
+    auto("3.10", "Ensure 'Require password' is set to 'True'", "high",
+         mobile("PasswordEnabled", lambda v: _bool(v) is True),
+         lambda d: _summary(d, "EX_MOBILE", "PasswordEnabled"),
+         "Set-MobileDeviceMailboxPolicy <name> -PasswordEnabled $true", ["EX_MOBILE"])
+    auto("3.11", "Ensure 'Time without user input before password must be re-entered' is set to '15'", "medium",
+         mobile("MaxInactivityTimeLock", lambda v: _minutes(v) == 15),
+         lambda d: _summary(d, "EX_MOBILE", "MaxInactivityTimeLock"),
+         "Set-MobileDeviceMailboxPolicy <name> -MaxInactivityTimeLock 00:15:00", ["EX_MOBILE"])
 
-
-    # ── the expanded set ────────────────────────────────────────────────
-    _rule(rules, "3.5", "OWA does not open documents from public computers", "medium",
-          lambda d: not _owa_public_file_access(d), lambda d: _owa_text(d),
-          "Set-OwaMailboxPolicy <name> -DirectFileAccessOnPublicComputersEnabled $false",
-          ["EX_OWA_FEAT"], level="L2")
-    _rule(rules, "3.6", "ActiveSync enforces a device password", "high",
-          lambda d: _mobile_password(d), lambda d: _mobile_text(d),
-          "Set-MobileDeviceMailboxPolicy <name> -PasswordEnabled $true -MinPasswordLength 8",
-          ["EX_MOBILE"])
-    _rule(rules, "3.7", "ActiveSync requires device encryption", "high",
-          lambda d: _mobile_encryption(d), lambda d: _mobile_text(d),
-          "Set-MobileDeviceMailboxPolicy <name> -RequireDeviceEncryption $true", ["EX_MOBILE"])
-    _rule(rules, "3.8", "ActiveSync refuses unprovisionable devices", "medium",
-          lambda d: _mobile_provisioned(d), lambda d: _mobile_text(d),
-          "Set-MobileDeviceMailboxPolicy <name> -AllowNonProvisionableDevices $false",
-          ["EX_MOBILE"], level="L2")
-    _rule(rules, "3.9", "ActiveSync device passwords expire", "low",
-          lambda d: _mobile_expiry(d), lambda d: _mobile_text(d),
-          "Set-MobileDeviceMailboxPolicy <name> -PasswordExpiration 90.00:00:00", ["EX_MOBILE"],
-          level="L2")
-
-    _rule(rules, "4.4", "Transport rules are enabled and reviewed", "medium",
-          lambda d: not _disabled_rules(d), lambda d: _rules_text(d),
-          "Enable or remove a transport rule that is disabled; a disabled rule looks like a "
-          "control that is not applied.", ["EX_TRANSPORT_RULES"], level="L2")
-    _rule(rules, "4.5", "Accepted domains are the organisation's own", "medium",
-          lambda d: not _unknown_domains(d), lambda d: _domains_text(d),
-          "Remove an accepted domain the organisation does not own; a relay domain with no "
-          "connector refuses mail silently.", ["EX_ACCEPTED"], level="L2")
-    _rule(rules, "4.6", "Journaling or retention covers the legal requirement", "low",
-          lambda d: True, lambda d: _journal_text(d),
-          "If the organisation must retain mail, configure journaling or a retention policy.",
-          ["EX_JOURNAL"], level="L2", manual=True)
-
-    _rule(rules, "5.3", "Administrators do not hold Organization Management by default", "medium",
-          lambda d: _org_management_members(d) <= 5, lambda d: _roles_text(d),
-          "Keep Organization Management to the administrators who need it.", ["EX_ROLES"])
-    _rule(rules, "5.4", "Mailbox audit logging is enabled for every mailbox", "high",
-          lambda d: True, lambda d: "per-mailbox audit is not read by this audit",
-          "Set-OrganizationConfig -AuditDisabled $false and Set-Mailbox -AuditEnabled $true.",
-          ["EX_AUDIT"], manual=True)
-    _rule(rules, "5.5", "Mailbox delegation is reviewed", "medium",
-          lambda d: True, lambda d: "mailbox permissions are not read by this audit",
-          "Review FullAccess and SendAs delegations quarterly; remove stale ones.",
-          ["EX_ROLES"], level="L2", manual=True)
-
-    _rule(rules, "6.2", "DKIM signing is enabled for the accepted domains", "medium",
-          lambda d: _dkim_enabled(d), lambda d: _dkim_text(d),
-          "Enable DKIM signing and publish the selector in DNS so receivers can verify the mail.",
-          ["EX_DKIM"])
-    _rule(rules, "6.3", "The server's own host protocols are hardened", "medium",
-          lambda d: _smb_signing(d), lambda d: _smb_text(d),
-          "Set-SmbServerConfiguration -RequireSecuritySignature $true", ["EX_SMB"])
-    _rule(rules, "6.4", "The operating system is patched", "high",
-          lambda d: True, lambda d: f"version {_version(d) or 'unknown'}",
-          "Keep the Exchange cumulative updates and the OS patches current.", ["EX_VERSION"],
-          manual=True)
+    # 4 Logging ───────────────────────────────────────────────────────────
+    auto("4.1", "Ensure 'Receive connector: Configure protocol logging' is set to 'Verbose'", "medium",
+         lambda d: _every(d, "EX_RECEIVE", lambda c: str(c.get("ProtocolLoggingLevel") or "") == "Verbose"),
+         lambda d: _summary(d, "EX_RECEIVE", "ProtocolLoggingLevel"),
+         "Set-ReceiveConnector <name> -ProtocolLoggingLevel Verbose", ["EX_RECEIVE"])
+    auto("4.2", "Ensure 'Turn on administrator audit logging' is set to 'True'", "high",
+         _audit_enabled, lambda d: _audit_text(d),
+         "Set-AdminAuditLogConfig -AdminAuditLogEnabled $true", ["EX_AUDIT"])
+    auto("4.3", "Ensure 'Turn on connectivity logging' is set to 'True'", "medium",
+         lambda d: _every(d, "EX_TSERVICE", lambda t: _bool(t.get("ConnectivityLogEnabled")) is True),
+         lambda d: _summary(d, "EX_TSERVICE", "ConnectivityLogEnabled"),
+         "Set-TransportService <server> -ConnectivityLogEnabled $true", ["EX_TSERVICE"])
+    auto("4.4", "Ensure 'Send connector: Configure protocol logging' is set to 'Verbose'", "medium",
+         lambda d: _every(d, "EX_SEND", lambda c: str(c.get("ProtocolLoggingLevel") or "") == "Verbose"),
+         lambda d: _summary(d, "EX_SEND", "ProtocolLoggingLevel"),
+         "Set-SendConnector <name> -ProtocolLoggingLevel Verbose", ["EX_SEND"])
+    auto("4.5", "Ensure 'Message tracking logging' is set to 'True'", "high",
+         lambda d: _every(d, "EX_TSERVICE", lambda t: _bool(t.get("MessageTrackingLogEnabled")) is True),
+         lambda d: _summary(d, "EX_TSERVICE", "MessageTrackingLogEnabled"),
+         "Set-TransportService <server> -MessageTrackingLogEnabled $true", ["EX_TSERVICE"])
 
     return rules
 
@@ -410,6 +650,11 @@ def rules_for(dump: str) -> List[BenchmarkRule]:
         raise ValueError(f"Exchange did not answer: {raw.splitlines()[0][:200]}")
     if not raw.strip():
         raise ValueError("Exchange could not be queried: no server information")
+    version = _version(dump)
+    # Exchange 2019 is 15.2; the 2016 document numbers a different checklist and
+    # is not scored by this module.
+    if version.startswith("Version 15.1") or version.startswith("15.1"):
+        raise ValueError(f"This benchmark covers Exchange Server 2019; the host runs {version}.")
     return build_rules()
 
 

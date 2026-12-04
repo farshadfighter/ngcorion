@@ -18,6 +18,15 @@ Sections
   EX_ROLES      Organization Management members
   EX_REGISTRY   the SCHANNEL TLS protocol settings
   EX_SMB        SMB signing
+  EX_SENDERID, EX_SENDERFILTER, EX_SENDERREP, EX_CONTENTFILTER, EX_RECIPIENTFILTER
+                the anti-spam configuration section 1 scores
+  EX_ATTACHMENT the attachment filter entries
+  EX_MAILBOXDB  mailbox database quotas and retention
+  EX_ORG        the organisation's Customer Feedback setting
+  EX_REMOTEDOMAIN  remote domain NDR/OOF/reply/forward settings
+  EX_RPCCLIENT  the MAPI client encryption requirement
+  EX_SERVICES   the POP3 and IMAP4 services
+  EX_TSERVICE   pickup directory and connectivity/message tracking logging
 """
 
 from typing import Dict
@@ -43,14 +52,18 @@ COMMANDS: Dict[str, str] = {
         "ConvertTo-Json -Compress"),
     "EX_TRANSPORT": guarded(_EX + "Get-TransportConfig | Select-Object InternalSMTPServers, "
                                    "TLSReceiveDomainSecureList, TLSSendDomainSecureList, "
-                                   "ExternalPostmasterAddress | ConvertTo-Json -Depth 3 -Compress"),
+                                   "ExternalPostmasterAddress, MaxSendSize, MaxReceiveSize | "
+                                   "ConvertTo-Json -Depth 3 -Compress"),
     "EX_RECEIVE": guarded(_EX + "Get-ReceiveConnector | Select-Object Name, TransportRole, AuthMechanism, "
-                                 "PermissionGroups, RequireTLS, TlsCertificateName, Fqdn, Bindings | "
+                                 "PermissionGroups, RequireTLS, TlsCertificateName, Fqdn, Bindings, "
+                                 "MaxMessageSize, ConnectionTimeout, Banner, ProtocolLoggingLevel | "
                                  "ConvertTo-Json -Depth 4 -Compress"),
-    "EX_SEND": guarded(_EX + "Get-SendConnector | Select-Object Name, RequireTLS, TlsAuthLevel, Fqdn | "
+    "EX_SEND": guarded(_EX + "Get-SendConnector | Select-Object Name, RequireTLS, TlsAuthLevel, Fqdn, "
+                              "MaxMessageSize, ConnectionInactivityTimeOut, DNSRoutingEnabled, "
+                              "IgnoreStartTLS, DomainSecureEnabled, ProtocolLoggingLevel | "
                               "ConvertTo-Json -Depth 3 -Compress"),
     "EX_OWA": guarded(_EX + "Get-OwaVirtualDirectory | Select-Object Name, InternalAuthenticationMethods, "
-                             "ExternalAuthenticationMethods, InternalUrl, ExternalUrl | "
+                             "ExternalAuthenticationMethods, InternalUrl, ExternalUrl, SMimeEnabled | "
                              "ConvertTo-Json -Depth 4 -Compress"),
     "EX_ECP": guarded(_EX + "Get-EcpVirtualDirectory | Select-Object Name, InternalAuthenticationMethods, "
                              "ExternalAuthenticationMethods, InternalUrl, ExternalUrl | "
@@ -70,7 +83,9 @@ COMMANDS: Dict[str, str] = {
     "EX_MOBILE": guarded(_EX + "Get-MobileDeviceMailboxPolicy | Select-Object Name, "
                                 "AllowNonProvisionableDevices, PasswordEnabled, "
                                 "MinPasswordLength, RequireDeviceEncryption, AllowSimplePassword, "
-                                "PasswordExpiration | ConvertTo-Json -Depth 3 -Compress"),
+                                "PasswordExpiration, PasswordHistory, MaxPasswordFailedAttempts, "
+                                "AlphanumericPasswordRequired, MaxInactivityTimeLock, "
+                                "DevicePolicyRefreshInterval | ConvertTo-Json -Depth 3 -Compress"),
     "EX_OWA_FEAT": guarded(_EX + "Get-OwaMailboxPolicy | Select-Object Name, DirectFileAccessOnPublicComputersEnabled, "
                                   "DirectFileAccessOnPrivateComputersEnabled, "
                                   "WebReadyDocumentViewingOnPublicComputersEnabled | "
@@ -84,6 +99,34 @@ COMMANDS: Dict[str, str] = {
                                 "ConvertTo-Json -Compress"),
     "EX_DKIM": guarded(_EX + "Get-DkimSigningConfig | Select-Object Domain, Enabled, Status | "
                              "ConvertTo-Json -Depth 3 -Compress"),
+    "EX_SENDERID": guarded(_EX + "Get-SenderIdConfig | Select-Object Name, Enabled, SpoofedDomainAction | "
+                                 "ConvertTo-Json -Compress"),
+    "EX_SENDERFILTER": guarded(_EX + "Get-SenderFilterConfig | Select-Object Name, Enabled, Action, "
+                                     "BlankSenderBlockingEnabled | ConvertTo-Json -Compress"),
+    "EX_SENDERREP": guarded(_EX + "Get-SenderReputationConfig | Select-Object SenderBlockingEnabled, "
+                                  "OpenProxyDetectionEnabled, SrlBlockThreshold | ConvertTo-Json -Compress"),
+    "EX_CONTENTFILTER": guarded(_EX + "Get-ContentFilterConfig | Select-Object Name, QuarantineMailbox, "
+                                      "SCLQuarantineEnabled, SCLQuarantineThreshold | "
+                                      "ConvertTo-Json -Compress"),
+    "EX_RECIPIENTFILTER": guarded(_EX + "Get-RecipientFilterConfig | Select-Object Name, Enabled, "
+                                        "RecipientValidationEnabled | ConvertTo-Json -Compress"),
+    "EX_ATTACHMENT": guarded(_EX + "Get-AttachmentFilterEntry | Select-Object Name, Type, "
+                                   "FileExtension | ConvertTo-Json -Depth 3 -Compress"),
+    "EX_MAILBOXDB": guarded(_EX + "Get-MailboxDatabase | Select-Object Name, IssueWarningQuota, "
+                                  "DeletedItemRetention, ProhibitSendReceiveQuota, ProhibitSendQuota, "
+                                  "MailboxRetention, RetainDeletedItemsUntilBackup | "
+                                  "ConvertTo-Json -Depth 3 -Compress"),
+    "EX_ORG": guarded(_EX + "Get-OrganizationConfig | Select-Object Name, Identity, "
+                            "CustomerFeedbackEnabled | ConvertTo-Json -Compress"),
+    "EX_REMOTEDOMAIN": guarded(_EX + "Get-RemoteDomain | Select-Object Name, NDREnabled, AllowedOOFType, "
+                                     "AutoReplyEnabled, AutoForwardEnabled | ConvertTo-Json -Depth 3 -Compress"),
+    "EX_RPCCLIENT": guarded(_EX + "Get-RpcClientAccess | Select-Object Server, EncryptionRequired | "
+                                  "ConvertTo-Json -Depth 3 -Compress"),
+    "EX_SERVICES": guarded("Get-Service MSExchangePOP3*, MSExchangeImap4* | Select-Object Name, "
+                           "Status, StartType | ConvertTo-Json -Depth 3 -Compress"),
+    "EX_TSERVICE": guarded(_EX + "Get-TransportService | Select-Object Name, PickupDirectoryPath, "
+                                 "ConnectivityLogEnabled, MessageTrackingLogEnabled | "
+                                 "ConvertTo-Json -Depth 3 -Compress"),
 }
 
 
