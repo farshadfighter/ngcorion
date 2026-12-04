@@ -103,6 +103,12 @@ def _server_family_ok(dump: str, family: str) -> bool:
                          aaa, re.I) for g in groups)
 
 
+def _vty_authentication(dump: str) -> bool:
+    """The default login path must name an authentication group, not local-only."""
+    return bool(re.search(r"^\s*aaa\s+authentication\s+login\s+default\s+group\s+\S+",
+                          P.text(dump, "NXOS_AAA"), re.M | re.I))
+
+
 def _ssh_keys(dump: str) -> bool:
     """Every local account authenticates with a key or a password, and at least
     one account uses a key."""
@@ -288,6 +294,10 @@ def build_rules() -> List[BenchmarkRule]:
           "radius-server host <address> key <key> authentication accounting (two or more); "
           "aaa group server radius <group>; aaa authentication login default group <group> local",
           ["NXOS_RADIUS", "NXOS_AAA", "NXOS_FEATURES"])
+
+    _rule(rules, "1.1.2.1", "vty line authentication", "high",
+          _vty_authentication, _show("NXOS_AAA"),
+          "aaa authentication login default group <servergroup>", ["NXOS_AAA"])
 
     # 1.2 administrative access
     _rule(rules, "1.2.1", "Restrict Access to VTY Sessions", "high",

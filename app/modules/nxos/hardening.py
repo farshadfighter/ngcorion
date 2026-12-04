@@ -24,6 +24,8 @@ TEMPLATES.manual("NXOS-1.1.1.2", "Copy each administrator's public key to bootfl
 TEMPLATES.manual("NXOS-1.1.1.3", "conf t; radius-server host <address> key <key> authentication "
                                  "accounting (two or more); aaa group server radius <group>; "
                                  "aaa authentication login default group <group> local")
+TEMPLATES.manual("NXOS-1.1.2.1", "conf t; aaa authentication login default group <group> local")
+TEMPLATES.manual("NXOS-1.1.2.1", "conf t; aaa authentication login default group <group> local")
 
 # 1.2 administrative access
 TEMPLATES.manual("NXOS-1.2.1", "conf t; line vty; access-class <acl> in")

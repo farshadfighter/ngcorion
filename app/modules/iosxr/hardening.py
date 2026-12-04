@@ -23,8 +23,20 @@ TEMPLATES.manual("IOSXR-1.1.1.1", "tacacs-server host <address> (two or more); a
 TEMPLATES.manual("IOSXR-1.1.1.2", "radius-server host <address> (two or more); aaa group server "
                                   "radius <group> with both; aaa authentication login default "
                                   "group <group> local")
+TEMPLATES.manual("IOSXR-1.1.2.1", "line console login authentication default; "
+                                  "aaa authentication login default group <group> local")
+TEMPLATES.manual("IOSXR-1.1.2.2", "vty-pool default 0 4 line-template default; "
+                                  "line default login authentication default")
 TEMPLATES.manual("IOSXR-1.1.3.1", "aaa authorization commands default group <group> local; "
                                   "line default; authorization commands default")
+TEMPLATES.manual("IOSXR-1.1.4.1", "aaa accounting exec default start-stop group <group>; "
+                                  "line console accounting exec default; "
+                                  "line default accounting exec default")
+TEMPLATES.manual("IOSXR-1.1.4.2", "aaa accounting commands default start-stop group <group>; "
+                                  "line console accounting commands default; "
+                                  "line default accounting commands default")
+TEMPLATES.manual("IOSXR-1.1.4.3", "aaa accounting network default start-stop group <group>")
+TEMPLATES.manual("IOSXR-1.1.4.4", "aaa accounting system default start-stop group <group>")
 TEMPLATES.manual("IOSXR-1.1.5", "Define a group with only the task IDs each role needs and put "
                                 "every administrator in their own account.")
 

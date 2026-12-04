@@ -94,6 +94,45 @@ def _server_family_ok(dump: str, family: str) -> bool:
                          rf"{re.escape(g)}\b", text, re.I) for g in groups)
 
 
+def _line_setting(lines: str, name: str, setting: str) -> bool:
+    """A setting on a named line template, written either on one line (show run
+    formal) or as a block (show running-config line)."""
+    if re.search(rf"^[ \t]*line[ \t]+{name}[ \t]+{setting}", lines, re.M | re.I):
+        return True
+    block = re.search(rf"^([ \t]*)line[ \t]+{name}[ \t]*$((?:\n[ \t]+.*)*)", lines, re.M | re.I)
+    return bool(block and re.search(rf"^[ \t]+{setting}", block.group(2), re.M | re.I))
+
+
+def _console_authentication(dump: str) -> bool:
+    """The console line template names an authentication list, and that list
+    points at a group with a local fallback."""
+    if not _line_setting(P.text(dump, "IOSXR_LINES"), "console", r"login[ \t]+authentication[ \t]+\S+"):
+        return False
+    return bool(re.search(r"aaa[ \t]+authentication[ \t]+login[ \t]+\S+[ \t]+group[ \t]+\S+",
+                          P.text(dump, "IOSXR_AAA"), re.I))
+
+
+def _vty_authentication(dump: str) -> bool:
+    """The vty pool references a line template, and that template authenticates."""
+    pool = re.search(r"^[ \t]*vty-pool[ \t]+\S+[ \t]+\d+[ \t]+\d+[ \t]+line-template[ \t]+(\S+)",
+                     P.text(dump, "IOSXR_VTY"), re.M | re.I)
+    if not pool:
+        return False
+    return _line_setting(P.text(dump, "IOSXR_LINES"), re.escape(pool.group(1)),
+                         r"login[ \t]+authentication[ \t]+\S+")
+
+
+def _accounting(dump: str, kind: str) -> bool:
+    """An accounting list of the given kind is defined and the line templates
+    reference it (system accounting has no line reference)."""
+    aaa = P.text(dump, "IOSXR_AAA")
+    if not re.search(rf"aaa[ \t]+accounting[ \t]+{kind}[ \t]+\S+[ \t]+start-stop", aaa, re.I):
+        return False
+    if kind not in ("exec", "commands"):
+        return True
+    return bool(re.search(rf"accounting[ \t]+{kind}[ \t]+\S+", P.text(dump, "IOSXR_LINES"), re.I))
+
+
 def _authorization(dump: str) -> bool:
     """An authorization list is defined and the line templates use it."""
     aaa = P.text(dump, "IOSXR_AAA")
@@ -295,11 +334,31 @@ def build_rules() -> List[BenchmarkRule]:
           lambda d: _server_family_ok(d, "radius"), _show("IOSXR_AAA"),
           "radius-server host <address> (two or more); aaa group server radius <group> with both; "
           "aaa authentication login default group <group> local", ["IOSXR_AAA"], level="L2")
+    _rule(rules, "1.1.2.1", "console authentication", "high",
+          _console_authentication, _show("IOSXR_LINES"),
+          "line console login authentication default; aaa authentication login default group "
+          "<group> local", ["IOSXR_LINES", "IOSXR_AAA"])
+    _rule(rules, "1.1.2.2", "vty line authentication", "high",
+          _vty_authentication, _show("IOSXR_VTY"),
+          "vty-pool default 0 4 line-template default; line default login authentication default",
+          ["IOSXR_VTY", "IOSXR_LINES"])
     _rule(rules, "1.1.3.1", "Configure Authorization", "medium",
           _authorization, _show("IOSXR_AAA"),
           "aaa authorization commands default group <group> local; reference the list from the "
           "line template: line default; authorization commands default", ["IOSXR_AAA", "IOSXR_LINES"],
           level="L2")
+    for _section, _kind, _title in (
+            ("1.1.4.1", "exec", "exec accounting"),
+            ("1.1.4.2", "commands", "command accounting"),
+            ("1.1.4.3", "network", "network accounting"),
+            ("1.1.4.4", "system", "system accounting")):
+        _rule(rules, _section, _title, "medium",
+              (lambda kind: lambda d: _accounting(d, kind))(_kind),
+              _show("IOSXR_AAA"),
+              f"aaa accounting {_kind} default start-stop group <group>"
+              + (f"; line default accounting {_kind} default"
+                 if _kind in ("exec", "commands") else ""),
+              ["IOSXR_AAA", "IOSXR_LINES"])
     _rule(rules, "1.1.5", "Local users, groups and tasks", "medium",
           lambda d: True, _show("IOSXR_USERS"),
           "Define a group with only the task IDs each role needs and put every administrator in "

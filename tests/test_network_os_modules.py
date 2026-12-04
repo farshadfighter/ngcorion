@@ -99,15 +99,15 @@ def _nxos_good(**overrides):
 
 
 def test_nxos_covers_every_control_of_the_benchmark():
-    """The CIS Cisco NX-OS Benchmark v1.2.1 has 61 controls; the release gate is
+    """The CIS Cisco NX-OS Benchmark v1.2.1 has 62 controls; the release gate is
     this module's own and is the only rule outside that numbering."""
     from app.modules.nxos.hardening import TEMPLATES
 
     rules = NX.build_rules()
-    assert len(rules) == 62
-    assert len({r.section for r in rules}) == 62
+    assert len(rules) == 63
+    assert len({r.section for r in rules}) == 63
     assert [r for r in rules if r.source == "Beyond CIS"] == [rules[0]]
-    assert len([r for r in rules if not r.manual]) == 24
+    assert len([r for r in rules if not r.manual]) == 25
     assert all(r.id in TEMPLATES.templates for r in rules)
 
 
@@ -188,7 +188,11 @@ def _xr_good(**overrides):
                   "tacacs-server host 10.0.0.8 port 49\n key 7 ***\n"
                   "aaa group server tacacs+ TACACS\n server 10.0.0.7\n server 10.0.0.8\n"
                   "aaa authentication login default group TACACS local\n"
-                  "aaa authorization commands default group TACACS local",
+                  "aaa authorization commands default group TACACS local\n"
+                  "aaa accounting exec default start-stop group TACACS\n"
+                  "aaa accounting commands default start-stop group TACACS\n"
+                  "aaa accounting network default start-stop group TACACS\n"
+                  "aaa accounting system default start-stop group TACACS",
         IOSXR_USERS="username admin\n group root-lr\n secret 10 $6$abc\n!",
         IOSXR_HOSTNAME="hostname edge-rtr-1",
         IOSXR_SSH="ssh server v2\nssh timeout 60",
@@ -207,7 +211,10 @@ def _xr_good(**overrides):
                         "  auth protocol: sha\n  priv protocol: aes 128",
         IOSXR_TELNET="telnet vrf default ipv4 server disable",
         IOSXR_VTY="vty-pool default 0 99 line-template default",
-        IOSXR_LINES="line console\n exec-timeout 10 0\nline default\n exec-timeout 10 0\n"
+        IOSXR_LINES="line console\n exec-timeout 10 0\n login authentication default\n"
+                    " accounting exec default\n accounting commands default\n"
+                    "line default\n exec-timeout 10 0\n login authentication default\n"
+                    " accounting exec default\n accounting commands default\n"
                     " transport input ssh\n authorization commands default",
         IOSXR_BANNER="banner login ^ Authorized access only ^\n"
                      "banner exec ^ Authorized access only ^",
@@ -237,15 +244,15 @@ def _xr_good(**overrides):
 
 
 def test_iosxr_covers_every_control_of_the_benchmark():
-    """The CIS Cisco IOS XR Benchmark v1.0.1 has 47 controls; the release gate is
+    """The CIS Cisco IOS XR Benchmark v1.0.1 has 53 controls; the release gate is
     this module's own and is the only rule outside that numbering."""
     from app.modules.iosxr.hardening import TEMPLATES
 
     rules = XR.build_rules()
-    assert len(rules) == 48
-    assert len({r.section for r in rules}) == 48
+    assert len(rules) == 54
+    assert len({r.section for r in rules}) == 54
     assert [r for r in rules if r.source == "Beyond CIS"] == [rules[0]]
-    assert len([r for r in rules if not r.manual]) == 30
+    assert len([r for r in rules if not r.manual]) == 36
     assert all(r.id in TEMPLATES.templates for r in rules)
 
 
