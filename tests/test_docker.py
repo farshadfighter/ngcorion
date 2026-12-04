@@ -83,24 +83,24 @@ def info(**fields):
 class TestRules:
     def test_rule_set(self):
         rules = R.all_rules()
-        assert len({r.id for r in rules}) == len(rules) == 108
-        assert sum(r.manual for r in rules) == 22
+        assert len({r.id for r in rules}) == len(rules) == 117
+        assert sum(r.manual for r in rules) == 31
         assert all(r.source == "CIS" for r in rules)
         counts = {}
         for r in rules:
             counts[r.section.split(".")[0]] = counts.get(r.section.split(".")[0], 0) + 1
-        assert counts == {"1": 20, "2": 18, "3": 24, "4": 12, "5": 32, "6": 2}
+        assert counts == {"1": 20, "2": 19, "3": 24, "4": 11, "5": 32, "6": 2, "7": 9}
 
     def test_real_capture_evaluates_without_errors(self):
         report, st = run()
         assert report["summary"]["error_checks"] == 0
-        assert report["summary"]["passed_scored"] == 55 and report["summary"]["failed_scored"] == 31
+        assert report["summary"]["passed_scored"] == 56 and report["summary"]["failed_scored"] == 30
 
     @pytest.mark.parametrize("rid, expected", [
         ("DKR-1.1.1", "pass"), ("DKR-1.1.3", "fail"), ("DKR-1.1.8", "pass"), ("DKR-2.2", "fail"),
-        ("DKR-2.3", "pass"), ("DKR-2.5", "pass"), ("DKR-2.7", "pass"), ("DKR-2.9", "fail"), ("DKR-2.15", "fail"),
-        ("DKR-2.16", "fail"), ("DKR-3.2", "pass"), ("DKR-3.15", "pass"), ("DKR-3.16", "pass"), ("DKR-4.1", "fail"),
-        ("DKR-4.5", "fail"), ("DKR-4.6", "fail"), ("DKR-4.9", "pass"), ("DKR-5.1", "pass"), ("DKR-5.4", "pass"),
+        ("DKR-2.3", "pass"), ("DKR-2.5", "pass"), ("DKR-2.7", "pass"), ("DKR-2.8", "pass"), ("DKR-2.10", "fail"), ("DKR-2.16", "fail"),
+        ("DKR-2.17", "fail"), ("DKR-3.2", "pass"), ("DKR-3.15", "pass"), ("DKR-3.16", "pass"), ("DKR-4.1", "fail"),
+        ("DKR-4.5", "fail"), ("DKR-4.6", "pass"), ("DKR-4.9", "skipped"), ("DKR-5.1", "pass"), ("DKR-5.4", "pass"),
         ("DKR-5.5", "fail"), ("DKR-5.6", "fail"), ("DKR-5.13", "fail"), ("DKR-5.14", "fail"), ("DKR-5.15", "pass"),
         ("DKR-5.26", "fail"), ("DKR-5.30", "fail"), ("DKR-5.32", "pass"), ("DKR-6.1", "skipped"),
     ])
@@ -133,7 +133,7 @@ class TestRules:
 
     def test_tcp_listener_needs_tls(self):
         d = changed(DOCKERD_ARGS="/usr/bin/dockerd -H fd:// -H tcp://0.0.0.0:2375")
-        assert run(d)[1]["DKR-2.7"] == "fail"
+        assert run(d)[1]["DKR-2.8"] == "fail"
         d = changed(DOCKERD_ARGS="/usr/bin/dockerd -H tcp://0.0.0.0:2376 --tlsverify --tlscacert=/etc/docker/ca.pem "
                                  "--tlscert=/etc/docker/cert.pem --tlskey=/etc/docker/key.pem")
         assert run(d)[1]["DKR-2.7"] == "pass"
@@ -141,7 +141,7 @@ class TestRules:
     def test_setting_from_the_command_line(self):
         d = changed(DOCKERD_ARGS="/usr/bin/dockerd --userland-proxy=false --no-new-privileges")
         _, st = run(d)
-        assert st["DKR-2.16"] == "pass" and st["DKR-2.14"] == "pass" and st["DKR-5.26"] == "pass"
+        assert st["DKR-2.17"] == "pass" and st["DKR-2.15"] == "pass" and st["DKR-5.26"] == "pass"
 
     def test_insecure_registry_from_docker_info(self):
         reg = info()["RegistryConfig"]
@@ -217,9 +217,9 @@ class TestPrivacy:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 50
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 49
 
-    @pytest.mark.parametrize("rid", ["DKR-2.2", "DKR-2.4", "DKR-2.5", "DKR-2.9", "DKR-2.14", "DKR-4.5"])
+    @pytest.mark.parametrize("rid", ["DKR-2.2", "DKR-2.4", "DKR-2.5", "DKR-2.10", "DKR-2.15"])
     def test_disruptive_changes_need_confirmation(self, rid):
         assert TEMPLATES.missing(rid, {}) == ["CONFIRM"]
 
@@ -237,7 +237,7 @@ class TestTemplates:
         assert "--icc([= ]|$)" in stmt and "dockerd --validate" in stmt
 
     def test_live_restore_refuses_swarm(self):
-        assert "swarm mode" in TEMPLATES.templates["DKR-2.15"].statements[0]
+        assert "swarm mode" in TEMPLATES.templates["DKR-2.16"].statements[0]
 
     def test_daemon_json_edit_on_a_local_file(self, tmp_path):
         """The merge itself, run with a real python3 on a copy of the file."""
@@ -348,14 +348,14 @@ def test_audit_then_fix(ctx):
     db, user, asset, host = ctx
     session = BenchmarkAuditService(SPEC).execute(db, asset.id, user.id, dict(CREDS))
     assert session.status == "completed" and session.device_type == DeviceType.DOCKER
-    assert session.passed_checks == 55 and session.failed_checks == 31
+    assert session.passed_checks == 56 and session.failed_checks == 30
     out = BenchmarkHardeningService(SPEC).batch_execute_selected(db, session.id, asset.id, dict(CREDS), [
-        {"check_id": "DKR-2.15", "parameters": {}}, {"check_id": "DKR-2.16", "parameters": {}},
+        {"check_id": "DKR-2.16", "parameters": {}}, {"check_id": "DKR-2.17", "parameters": {}},
         {"check_id": "DKR-2.2", "parameters": {}}, {"check_id": "DKR-5.5", "parameters": {}}],
         allow_without_auto_revert=True)
     assert out["successful"] == 2 and out["failed"] == 2
     rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
-    assert rows["DKR-2.15"] == rows["DKR-2.16"] == CheckStatus.PASS
+    assert rows["DKR-2.16"] == rows["DKR-2.17"] == CheckStatus.PASS
     assert rows["DKR-2.2"] == rows["DKR-5.5"] == CheckStatus.FAIL
 
 
@@ -372,7 +372,7 @@ def test_a_family_without_a_guard_is_refused_unless_acknowledged(ctx):
     with pytest.raises(GuardUnavailable):
         BenchmarkHardeningService(SPEC).batch_execute_selected(
             db, session.id, asset.id, dict(CREDS),
-            [{"check_id": "DKR-2.15", "parameters": {}}])
+            [{"check_id": "DKR-2.16", "parameters": {}}])
     assert len(host.executed) == before          # refused before anything ran
     rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
     assert rows["DKR-2.15"] != CheckStatus.PASS

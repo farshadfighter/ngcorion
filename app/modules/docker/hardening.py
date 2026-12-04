@@ -121,24 +121,24 @@ _daemon("2.4", "Let Docker manage iptables", remove=["iptables"], flags=["iptabl
 _daemon("2.5", "Remove insecure registries", remove=["insecure-registries"], flags=["insecure-registry"],
         check="not d.get('insecure-registries')",
         warning="Pulls and pushes to registries without a trusted TLS certificate stop working.", confirm=True)
-_daemon("2.9", "Enable user namespace remapping (userns-remap: default)", {"userns-remap": "default"},
+_daemon("2.10", "Enable user namespace remapping (userns-remap: default)", {"userns-remap": "default"},
         flags=["userns-remap"], check="bool(d.get('userns-remap'))",
         warning="Docker starts with a new, empty image and container store under the remapped root; existing "
                 "containers and images are not visible until it is turned off again, and bind-mounted files "
                 "need ownership changes. Host networking and --privileged no longer work.", confirm=True)
-_daemon("2.14", "Block privilege escalation in containers by default (no-new-privileges)",
+_daemon("2.15", "Block privilege escalation in containers by default (no-new-privileges)",
         {"no-new-privileges": True}, flags=["no-new-privileges"], check="d.get('no-new-privileges') is True",
         warning="setuid programs (sudo, su, ping on some images) stop gaining privileges inside containers.",
         confirm=True)
-_daemon("2.16", "Disable the userland proxy", {"userland-proxy": False}, flags=["userland-proxy"],
+_daemon("2.17", "Disable the userland proxy", {"userland-proxy": False}, flags=["userland-proxy"],
         check="d.get('userland-proxy') is False",
         warning="Published ports are forwarded with iptables (hairpin NAT) instead of docker-proxy.")
-_daemon("2.18", "Turn experimental features off", {"experimental": False}, flags=["experimental"],
+_daemon("2.19", "Turn experimental features off", {"experimental": False}, flags=["experimental"],
         check="not d.get('experimental')")
 
 # live-restore is the one daemon option applied with a reload, so it is
 # verified on what the daemon reports, not only on the file.
-_add("2.15", "Enable live restore", [
+_add("2.16", "Enable live restore", [
     "[ \"$(docker info --format '{{.Swarm.LocalNodeState}}' 2>/dev/null)\" = active ] && "
     "{ echo 'live-restore cannot be used in swarm mode' >&2; exit 1; }; "
     + daemon_json_edit({"live-restore": True}, flags=["live-restore"])
@@ -165,7 +165,7 @@ FILE_PATHS = {
 }
 assert {tag for _s, tag, *_r in R.FILE_RULES} <= set(FILE_PATHS)
 
-for _sec, _tag, _label, _owner, _group, _mode, _sev in R.FILE_RULES:
+for _sec, _tag, _label, _owner, _group, _mode, _sev, *_lvl in R.FILE_RULES:
     _paths = FILE_PATHS[_tag]
     if _owner:
         _add(_sec, f"Set the {_label} ownership to {_owner}:{_group}",
@@ -180,15 +180,6 @@ for _sec, _tag, _label, _owner, _group, _mode, _sev in R.FILE_RULES:
               f"[ $(( 0$m & ~0{_mode:o} & 07777 )) -eq 0 ] || r=FAIL; done; echo $r"])
 
 
-# 4.5 content trust ──────────────────────────────────────────────────────
-
-_CT = "/etc/profile.d/docker-content-trust.sh"
-_add("4.5", "Enable Docker Content Trust for every login shell",
-     [f"printf 'export DOCKER_CONTENT_TRUST=1\\n' > {_CT}; chmod 644 {_CT}"],
-     [f"grep -qs '^export DOCKER_CONTENT_TRUST=1' {_CT} && echo PASS || echo FAIL"],
-     warning="docker pull, push, build and run then refuse unsigned images for users of this host.", confirm=True)
-
-
 # Guidance only ──────────────────────────────────────────────────────────
 
 _GUIDANCE = {
@@ -198,24 +189,24 @@ _GUIDANCE = {
     "1.2.2": "Upgrade Docker Engine to the current release.",
     "2.1": "Consider rootless mode (dockerd-rootless-setuptool.sh install).",
     "2.6": "Migrate from aufs to overlay2 (images must be pulled again).",
-    "2.7": "Create a CA and server certificate and set tlsverify, tlscacert, tlscert and tlskey for the TCP listener.",
-    "2.8": "Set default-ulimits in daemon.json to values the workloads need.",
-    "2.10": "Keep cgroup-parent at its default unless a specific cgroup is required.",
-    "2.11": "Do not set dm.basesize unless needed.",
-    "2.12": "Install an authorization plugin (e.g. OPA) and list it in authorization-plugins.",
-    "2.13": "Set log-driver and log-opts for the central log server (syslog-address, gelf-address, fluentd-address).",
-    "2.17": "Write a seccomp profile for the workloads and set seccomp-profile in daemon.json.",
+    "2.8": "Create a CA and server certificate and set tlsverify, tlscacert, tlscert and tlskey for the TCP listener.",
+    "2.9": "Set default-ulimits in daemon.json to values the workloads need.",
+    "2.11": "Keep cgroup-parent at its default unless a specific cgroup is required.",
+    "2.12": "Do not set dm.basesize unless needed.",
+    "2.13": "Install an authorization plugin (e.g. OPA) and list it in authorization-plugins.",
+    "2.14": "Set log-driver and log-opts for the central log server (syslog-address, gelf-address, fluentd-address).",
+    "2.18": "Write a seccomp profile for the workloads and set seccomp-profile in daemon.json.",
     "4.1": "Add a USER instruction to the Dockerfile and recreate the container.",
     "4.2": "Use base images from trusted registries only.",
     "4.3": "Remove packages the service does not need from the image.",
     "4.4": "Scan the images and rebuild them on patched base images.",
-    "4.6": "Add a HEALTHCHECK instruction to each Dockerfile and rebuild.",
-    "4.7": "Combine the package index update with the install in one RUN instruction.",
-    "4.8": "Remove setuid/setgid bits in the Dockerfile.",
-    "4.9": "Replace ADD with COPY in the Dockerfiles.",
-    "4.10": "Move secrets out of the Dockerfiles (BuildKit --secret, docker secrets).",
-    "4.11": "Install packages only from GPG-verified repositories.",
-    "4.12": "Validate the signatures of artifacts added to images.",
+    "4.5": "Add a HEALTHCHECK instruction to each Dockerfile and rebuild.",
+    "4.6": "Combine the package index update with the install in one RUN instruction.",
+    "4.7": "Remove setuid/setgid bits in the Dockerfile.",
+    "4.8": "Replace ADD with COPY in the Dockerfiles.",
+    "4.9": "Move secrets out of the Dockerfiles (BuildKit --secret, docker secrets).",
+    "4.10": "Install packages only from GPG-verified repositories.",
+    "4.11": "Validate the signatures of artifacts added to images.",
     "5.1": "If the host is not meant to be in a swarm: docker swarm leave.",
 }
 _RUNTIME = "Recreate the container with the setting described in the finding (docker run / compose file)."
