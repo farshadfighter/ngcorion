@@ -43,7 +43,7 @@ _RULES: List[Tuple[str, str]] = [
                        r"credential|\bscram|\bmfa\b|multi-?factor|two-?factor|\btotp|token-auth|"
                        r"\bhashing|crypt\b|yescrypt|sha-?512|\baaa\b|tacacs|radius|\bldap|anonymous (?:bind|access|"
                        r"logon|sid)|empty password|blank password|certificate binding|smart ?card|"
-                       r"account lockout|reversible encryption|\bpki\b|client cert"),
+                       r"account lockout|reversible encryption|\bpki\b|client cert|minimum (?:length|uppercase|lowercase|numeric|special)|login via|unix (?:domain )?socket|tcp/ip socket|session key"),
     ("accounts", r"access is limited|access is restricted|allowusers|allowgroups|trustworthy|machineaccountquota|external trusts|authorization for|\bdefiner\b|invoker|minimize access|access to (?:secrets|create|the cluster)|force shutdown|back up files|restore files|shut down the system|change the system time|create (?:a )?(?:pagefile|token|symbolic|global|permanent)|load and unload|manage auditing|modify (?:an object|firmware)|profile (?:single|system)|replace a process|generate security audits|increase (?:a process|scheduling)|lock pages|perform volume|synchronize directory|enable computer|add workstations|adjust memory|access this computer|access credential manager|trusted caller|bypass traverse|\baccount|\busers?\b|user's|\buid\b|\bgid\b|\bgroups?\b|\broot\b|\badmin(?:istrator)?s?\b|"
                  r"privileg|\bsudo|\bsu\b|\bwheel|\bgrant\b|grant option|\brole|rbac|super_?priv|\bsa\b login|"
                  r"guest|service account|\bsysadmin|least privilege|\bowner(?:ship)? (?:of|is) (?:the )?database|"
@@ -51,7 +51,7 @@ _RULES: List[Tuple[str, str]] = [
                  r"take ownership|impersonat|elevat|\buac\b|user account control|home director|dot ?files|"
                  r"\.netrc|\.rhosts|\.forward\b|shadow group|duplicate (?:uid|gid|user|group)|inactive|"
                  r"default (?:user|account|password)|enable secret|username|delegat|trusted for|"
-                 r"cluster-?admin|anonymous|\bdba\b|public role|\bpublic\b.*permission"),
+                 r"cluster-?admin|anonymous|\bdba\b|public role|\bpublic\b.*permission|set_user"),
     ("remote_access", r"\bssh|sshd|\brdp\b|remote desktop|terminal serv|\bwinrm|\btelnet|\bvty\b|\bline vty|"
                       r"remote (?:access|administration|management|registry|assistance|shell)|"
                       r"management (?:interface|service|access|port|plane)|admin(?:istrative)? (?:access|"
@@ -67,10 +67,10 @@ _RULES: List[Tuple[str, str]] = [
                 r"object|privilege|system|detailed|ds|other|security|special|user|sensitive|file|"
                 r"registry|removable|credential|kerberos|directory|group|computer|logoff|account)|\b)|"
                 r"\blog(?:s|ging|ged|file|rotate)?\b(?! ?on\b| ?off\b)|syslog|rsyslog|journald|journal\b|event ?log|"
-                r"\bevent (?:record|capture)|eventrecordqps|access log|error log|\btrap|\bsiem|"
+                r"\bevent (?:record|capture)|eventrecordqps|access log|error log|\btrap|\bsiem|debug_print|\blog_[a-z_]+|"
                 r"logon events|record events|archiv(?:e|ing) log|log retention|log size|maximum log"),
     ("time", r"\bntp\b|\bntpd|chrony|timesyncd|time ?synchroni|time source|time server|clock|\bw32time|"
-             r"time zone|timezone|time stamp|timestamp"),
+             r"time zone|time-?zone|timezone|time stamp|timestamp"),
     ("services", r"profiling|rest api|managed object browser|\bmob\b|dvfilter|identd|\binterface tunnel|\bgzip|hidden file|enclosures|\brss\b|read-only-port|sprawl|auto_close|not (?:be )?installed|is not enabled|are not enabled|not running|is disabled\b.*(?:service|"
                  r"server|daemon)|unnecessary|unused|not available|(?:service|server|daemon|module|protocol"
                  r"|feature|role|plugin|extension|component|package)s? (?:is|are) (?:disabled|removed|not)|"
@@ -83,7 +83,7 @@ _RULES: List[Tuple[str, str]] = [
                  r"database)|test database|demo|\bxp_cmdshell|clr enabled|ole automation|"
                  r"ad hoc distributed|cross db|database mail|remote access' is set|scan for startup|"
                  r"\bcdp\b|ip source-route|service pad|bootp|finger|small servers|\bhttp server\b|"
-                 r"\bjsonp\b|rest interface|scripting|server-side scripting|cgi|\bisapi|directory browsing|"
+                 r"\bjsonp\b|rest interface|scripting|server-side scripting|cgi|\bisapi|directory browsing|required packages?|service files? (?:are|is) enabled|\bpop3\b|\bimap4?\b|"
                  r"\bdirectory listing|autoindex|\bwebdav|onedrive|cortana|telemetry|consumer experience|"
                  r"game|store app|print spooler|xbox"),
     ("network_filtering", r"traffic is restricted|ports are open|open ports|needed ports|\blistens\b|listening|hostports?|ip address based requests|bound to a specific|ip address restrictions|dynamic ip|bind-?address|interface binding|accessible from|exposed|reachable|internet|firewall|\bfirewalld|iptables|ip6tables|nftables|\bufw\b|\bacl\b|access-list|"
@@ -93,7 +93,7 @@ _RULES: List[Tuple[str, str]] = [
                           r"(?:traffic|access from|connections)|bind(?:s|-address)? to|listen(?:s|ing)? (?:only|on)|"
                           r"authorized ports|trusted (?:hosts?|network)|\bzone transfer|recursion|"
                           r"allow-transfer|network ?polic|\bwan\b|segment|vlan|\bdmz|"
-                          r"hostbasedauthentication|bindaddress|local ?host only|loopback"),
+                          r"hostbasedauthentication|bindaddress|local ?host only|loopback|bound to (?:an?|one or more) (?:specific )?ip|specific ip address"),
     ("network_hardening", r"directed broadcast|source ?routing|domain-name|control-plane|address-family|autonomous-system|af-interface|eigrp|\bospf|\bbgp|\brouting|key chain|mac address change|forged transmits|promiscuous|userland proxy|non-standard port|cached records|\bport\b.*(?:default|standard)|\bipv4\b|ip ?forward|forwarding|redirect|source[- ]rout|router advertisement|"
                           r"\bicmp|syn ?cookie|tcp_syncookies|rp_filter|reverse path|martian|"
                           r"suspicious packet|\bipv6\b|\bsnmp|community|\blldp\b|\bcdp\b|\bdns\b|\bdnssec|"
@@ -110,13 +110,13 @@ _RULES: List[Tuple[str, str]] = [
                r"crypto|protocol|algorithm)|\bdes\b|\b3des|\brc4|\bmd5|\bsha-?1\b|diffie|\bdh\b param|"
                r"\becdhe|\bfips|crypto|static keys|ssl-?verify|verify[_ ]server[_ ]cert|require[_ ]secure"
                r"[_ ]transport|sslmode|\bipsec|\bvpn\b|ike\b|\bpsk\b|private key|key size|key length|"
-               r"\bocsp|stapling|\bssl_|\bsession ticket|\bencrypt"),
+               r"\bocsp|stapling|\bssl_|\bsession ticket|post-quantum|replication traffic|\bencrypt"),
     ("data_protection", r"hashing algorithm|password hash|point-in-time recovery|tombstone|command history|\bhistory\b|\bmysql_history|password(?:s)? (?:in|on) the command|at rest|\btde\b|transparent data encryption|encrypt(?:ed|ion)? (?:at rest|data|"
                         r"database|backup|disk|volume|storage|swap|secrets)|\bbitlocker|\bluks|"
                         r"backup|keyring|\bsecret|stored (?:password|credential)|storage of passwords|"
                         r"clear ?text|plain ?text|\bnetrc|\bpassword-encryption|service password-encryption|"
                         r"masking|data leak|core dump|crash dump|pagefile|swap file|hibernat|"
-                        r"\bkms\b|key management|etcd.*encrypt|encryption-provider|\bvault"),
+                        r"\bkms\b|key management|etcd.*encrypt|encryption-provider|\bvault|disaster recovery|archive (?:on commit|site)|scp archive|row level security|volatile key destruction|backed up"),
     ("web_hardening", r"default html|html content|\boptions for|\boptions directive|modsecurity|core rule set|non-ascii|\burls?\b|error and index|index\.html|scoreboard|source ip information|x-content-type-options|x-frame-options|content-security-policy|referrer-policy|"
                       r"\bheader|framing|\bclickjack|double-encoded|request filter|request smuggl|"
                       r"\bhttp (?:method|verb)|\btrace method|\btrace\b|options method|\boverride|"
@@ -138,7 +138,7 @@ _RULES: List[Tuple[str, str]] = [
     ("integrity", r"signed artifacts|verified packages|trusted base images|only trusted|signed\b|\baide\b|integrity|tamper|\bsecure ?boot|\bboot ?loader|\bgrub|bootloader|uefi|"
                   r"\btpm\b|signature (?:check|verif)|\bgpg|gpgcheck|repo_gpgcheck|package signing|"
                   r"content trust|signed image|image signing|\bnotary|checksum|hash of|immutable|"
-                  r"read-?only (?:root|file ?system)|\bfile integrity|\bfim\b|code integrity|"
+                  r"read-?only (?:root|file ?system)|\bfile integrity|\bfim\b|code integrity|symbolic links?|secure_file_priv|local_infile|data files? (?:are|is) not readable|"
                   r"\bhvci|\bvbs\b|credential guard|lsa protection|runasppl|\bmeasured boot|"
                   r"configuration change|\barchive config|config(?:uration)? archiv|\bimage verif|"
                   r"software image|\bvib\b acceptance|acceptance level"),
@@ -154,9 +154,9 @@ _RULES: List[Tuple[str, str]] = [
     ("malware", r"file hash|real-?time protection|behavior monitoring|\bmaps\b|potentially unwanted|\bscan|zone information|autorun|autoplay|safedllsearchmode|protected mode|attack surface reduction|\basr\b|e-?mail scanning|script scanning|cloud-?delivered|tamper protection|malware|anti-?virus|antivirus|\bdefender|\bmalicious|\bvirus|\batp\b|advanced threat|"
                 r"\bips\b|intrusion|\bav\b profile|antimalware|\bsmartscreen|\bwebfilter|web filter|"
                 r"\bapplication control|\bapp ?control|applocker|\bsandbox(?:ing)? (?:inspection|scan)|"
-                r"\bclamav|\bscan(?:ning)? (?:of )?(?:files|email|removable|downloads)|\bphishing|"
+                r"\bclamav|\bscan(?:ning)? (?:of )?(?:files|email|removable|downloads)|\bphishing|sender id|sender filter|sender reputation|blank sender|spam quarantine|scl quarantine|attachment filtering|recipient filter|non-delivery|oof messages|"
                 r"\bransomware|\bbotnet|\bc&c|\bdns filter|\bzero-day|\bthreat"),
-    ("patching", r"unsupported (?:windows|version|os|operating)|functional level|latest software|software package is installed|automatic|dnf-automatic|unattended-upgrades|version is|\bupdate|\bupgrade|\bpatch|up to date|up-to-date|latest (?:version|release|stable)|"
+    ("patching", r"unsupported (?:windows|version|os|operating)|functional level|latest software|software package is installed|automatic|dnf-automatic|unattended-upgrades|version is|\bupdate|\bupgrade|\bpatch|up to date|up-to-date|latest (?:version|release|stable)|end of (?:general )?support|"
                  r"supported (?:version|release)|\bend of (?:life|support)|\beol\b|\bversion (?:is|of)|"
                  r"\bfirmware|\bhotfix|\bservice pack|\bcumulative|\bvulnerab|\bcve-\d|\bsecurity "
                  r"(?:fix|advisor)|\bpackage manager|repositor|\bwsus|\bauto(?:matic)? updates?"),

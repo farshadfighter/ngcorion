@@ -55,11 +55,14 @@ def test_a_dropped_section_leaves_the_set():
 
 
 def test_an_added_section_enters_the_set():
+    from dataclasses import replace
+
     from app.modules.mariadb import rules as R
     base = R.build_rules()
-    assert all(r.section != "2.11" for r in base)
-    edition = next(e for e in R.EDITIONS if e.key == "11.4")
-    assert any(r.section == "2.11" for r in apply_edition(edition, base))
+    extra = replace(next(r for r in base if r.section == "2.11"), id="MDB-9.9", section="9.9")
+    edition = Edition("11.4", "v11.4", 11, 4, add=(("9.9", (extra,)),))
+    assert all(r.section != "9.9" for r in base)
+    assert any(r.section == "9.9" for r in apply_edition(edition, base))
 
 
 def test_a_newer_host_is_named_in_the_label():
