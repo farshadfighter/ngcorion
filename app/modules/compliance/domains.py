@@ -167,6 +167,25 @@ _RULES: List[Tuple[str, str]] = [
                      r"\brestart polic|\bhigh availability|\bredundan|\bfailover|\bdisk space|\bfull\b"),
 ]
 
+# Windows Server administrative-template titles (2016-2025) that the generic
+# expressions above do not name. Kept separate so those stay readable.
+_RULES += [
+    ("network_hardening", r"netbt|multicast name|mailslot|lltdio|rspndr|peer-to-peer|connect now|\brpc\b|"
+                          r"name resolution|\birdp\b|performrouterdiscovery|tcpmaxdata|"
+                          r"remotely accessible registry|\bmss:|netbios|\bsmb"),
+    ("services", r"font providers|protected print|ipp printers|print drivers|printing over http|"
+                 r"order prints|publish to web|windows messenger|customer experience|error reporting|"
+                 r"handwriting|online tips|windows connect now"),
+    # "Shutdown: Allow system to be shut down without having to log on" stays
+    # unclassified on purpose: "log on" is not an audit-logging signal and the
+    # setting is not a session-lock control (see test_titles_are_put_in_domains).
+    ("accounts", r"server operators to schedule tasks|^domain controller:"),
+    ("isolation", r"virtualization based security|credential guard|secure launch|boot-start driver|"
+                  r"\blsass\b|\bssps\b"),
+    ("integrity", r"virtualization based security|secure launch|boot-start driver"),
+    ("logging", r"command line in process creation|security policy processing"),
+]
+
 _COMPILED = [(d, re.compile(p)) for d, p in _RULES]
 
 # Sections of a benchmark that are about one kind of control, for titles that say too little (Windows

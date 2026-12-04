@@ -88,8 +88,9 @@ def by_id(rules):
 
 class TestRuleSets:
     def test_2025_rule_count(self, rules):
-        assert len(rules) == 273
-        assert sum(r.manual for r in rules) == 17
+        # One rule per control in CIS Windows Server 2025 Benchmark v2.1.1.
+        assert len(rules) == 423
+        assert sum(r.manual for r in rules) == 2
 
     def test_ids_are_unique_and_versioned(self, rules):
         assert len({r.id for r in rules}) == len(rules)
@@ -196,6 +197,14 @@ def _good_and_bad(op, target):
         return str(target), [str(target) + "x"]
     if op == "empty":
         return [], ["SomeShare"]
+    if op == "in":
+        return target[0], [max(target) + 1]
+    if op == "in_str":
+        return str(target[0]), [str(target[0]) + "x"]
+    if op == "multi_eq":
+        return list(target), [list(target) + ["ExtraPath"]]
+    if op == "absent":
+        return None, [0]
     raise AssertionError(f"untested op {op}")
 
 
@@ -207,15 +216,18 @@ class TestRegistryControls:
     def test_compliant_value_passes_and_non_compliant_fails(self, by_id, check):
         rule = by_id[f"WIN-2025-{check['section']}"]
         good, bads = _good_and_bad(check["op"], check["target"])
-        assert rule.check_fn(dump(REGISTRY=registry([(check["path"], check["prop"], good)]))) is True
+        if good is None:                       # 'absent' is satisfied by no value at all
+            assert rule.check_fn(dump(REGISTRY="{}")) is True
+        else:
+            assert rule.check_fn(dump(REGISTRY=registry([(check["path"], check["prop"], good)]))) is True
         for bad in bads:
             assert rule.check_fn(dump(REGISTRY=registry([(check["path"], check["prop"], bad)]))) is False
 
     @pytest.mark.parametrize("check", REGISTRY_CHECKS, ids=_CHECK_IDS)
     def test_missing_value_is_not_compliant(self, by_id, check):
         rule = by_id[f"WIN-2025-{check['section']}"]
-        # 'empty' controls are satisfied by "Not Configured"; nothing else is.
-        expected = check["op"] == "empty"
+        # 'empty'/'absent' controls are satisfied by "Not Configured"; nothing else is.
+        expected = check["op"] in ("empty", "absent")
         assert rule.check_fn(dump(REGISTRY="{}")) is expected
 
     @pytest.mark.parametrize("check", [c for c in REGISTRY_CHECKS if c["fixable"]],
@@ -466,7 +478,7 @@ class TestEvaluateCompliance:
     def test_summary_is_consistent(self, rules):
         d = dump(SECURITY_POLICY=_COMPLIANT_POLICY, AUDIT_POLICY=AUDITPOL, REGISTRY="{}")
         s = evaluate_compliance(d, rules)["summary"]
-        assert s["manual_checks"] == 17
+        assert s["manual_checks"] == 2
         assert s["passed_scored"] + s["failed_scored"] == s["total_rules_scored"]
         assert s["total_rules_scored"] + s["manual_checks"] + s["error_checks"] == len(rules)
 
@@ -479,7 +491,7 @@ class TestEvaluateCompliance:
     def test_manual_controls_are_skipped(self, rules):
         findings = evaluate_compliance("", rules)["findings"]
         manual = [f for f in findings if f["manual"]]
-        assert len(manual) == 17
+        assert len(manual) == 2
         assert all(f["status"] == "skipped" and not f["compliant"] for f in manual)
 
 
@@ -489,7 +501,8 @@ class TestEvaluateCompliance:
 
 class TestHardening:
     def test_every_template_maps_to_a_rule(self, by_id):
-        assert set(get_all_supported_checks()) <= set(by_id)
+        # Every 2025 check has a template; the older editions have their own.
+        assert {c for c in get_all_supported_checks() if c.startswith("WIN-2025-")} <= set(by_id)
 
     def test_unhardened_rules_are_the_expected_families(self, rules):
         # User rights need a secedit import; manual/HKU controls have no fix;
@@ -508,14 +521,14 @@ class TestHardening:
                 assert t.statements and t.verify_statements, check_id
 
     def test_parameter_substitution(self):
-        stmts = get_windows_template_statements("WIN-2025-2.3.1.3", {"NEW_ADMIN_NAME": "LocalOps"})
+        stmts = get_windows_template_statements("WIN-2016-2.3.1.3", {"NEW_ADMIN_NAME": "LocalOps"})
         assert any("'LocalOps'" in s for s in stmts)
         assert not any("{NEW_ADMIN_NAME}" in s for s in stmts)
 
     def test_parameter_injection_is_rejected(self):
         with pytest.raises(ParameterSecurityError):
             get_windows_template_statements(
-                "WIN-2025-2.3.1.3", {"NEW_ADMIN_NAME": "x'; Remove-Item C:\\ -Recurse #"})
+                "WIN-2016-2.3.1.3", {"NEW_ADMIN_NAME": "x'; Remove-Item C:\\ -Recurse #"})
 
     def test_unknown_template(self):
         assert get_windows_hardening_template("NOPE") is None
@@ -532,8 +545,8 @@ class TestHardening:
 
     def test_fixability_categories(self):
         result = categorize_windows_checks_by_fixability(
-            ["WIN-2025-1.1.1", "WIN-2025-1.2.2", "WIN-2025-2.3.1.3", "WIN-2025-2.2.1", "NOPE"])
+            ["WIN-2025-1.1.1", "WIN-2025-1.2.2", "WIN-2016-2.3.1.3", "WIN-2025-2.2.1", "NOPE"])
         assert set(result["auto_fixable"]) == {"WIN-2025-1.1.1", "WIN-2025-1.2.2"}
-        assert result["needs_params"] == ["WIN-2025-2.3.1.3"]
+        assert result["needs_params"] == ["WIN-2016-2.3.1.3"]
         assert set(result["not_supported"]) == {"WIN-2025-2.2.1", "NOPE"}
-        assert not is_windows_check_auto_fixable("WIN-2025-2.3.1.4")
+        assert not is_windows_check_auto_fixable("WIN-2025-1.1.5")

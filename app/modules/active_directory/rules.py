@@ -33,7 +33,8 @@ JSON_SECTIONS = frozenset(W._JSON_SECTIONS | {
 })
 
 # Windows rules this module replaces with an automated DC version.
-_REPLACED = {"2.3.5.1", "2.3.10.6"}
+# Sections the DC profile checks with AD-specific data instead of the Windows rule.
+_REPLACED = {"2.2.5", "2.3.5.1", "2.3.10.6", "5.1"}
 
 PRIVILEGED_GROUPS = ("Domain Admins", "Enterprise Admins", "Schema Admins", "Administrators",
                      "Account Operators", "Server Operators", "Print Operators", "Backup Operators",
@@ -182,7 +183,18 @@ def cis_rules(gate: str = "win_2025") -> List[BenchmarkRule]:
     """The CIS domain-controller profile: the Windows Server rules for this version with DC values,
     plus the DC-only rules, in section order.
     """
-    win = W.filter_rules_by_scope(W.build_windows_cis_rules_for_version(gate), True)
+    win_all = W.build_windows_cis_rules_for_version(gate)
+    win = W.filter_rules_by_scope(win_all, True)
+    if not any(r.scope == "DC" for r in win_all):
+        # A stand-alone document profiles member servers only. Its controls still
+        # apply to a domain controller — there is just no DC-specific wording — so
+        # the DC profile scores them, and adds the DC-only controls the stand-alone
+        # document leaves out (DS access auditing, DC security options, ...) from
+        # the newest benchmark that carries them.
+        win = list(win_all)
+        have = {r.section for r in win}
+        win.extend(r for r in W.build_windows_cis_rules("win_2025")
+                   if r.scope == "DC" and r.section not in have and r.section not in _REPLACED)
     rules = [_from_windows(r) for r in win if r.section not in _REPLACED]
     rules.extend(cis_extra_rules())
     return sorted(rules, key=lambda r: [int(p) if p.isdigit() else p for p in re.split(r"\.", r.section)])

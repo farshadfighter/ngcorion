@@ -52,20 +52,28 @@ def test_each_rule_set_carries_its_own_version_in_the_ids(gate, prefix):
     assert all(r.id.startswith(prefix) for r in rules), gate
 
 
+def test_each_edition_carries_its_own_document_control_count():
+    """One rule per control in that edition's PDF: 2022 v2.0.0, 2019 v4.0.0,
+    2016 v4.0.0, 2025 v2.1.1."""
+    assert len(R.build_win2022_cis_rules()) == 337
+    assert len(R.build_win2019_cis_rules()) == 358
+    assert len(R.build_win2016_cis_rules()) == 410
+    assert len(R.build_win2025_cis_rules()) == 423
+
+
 def test_2019_is_a_full_rule_set_not_a_relabel_of_2022():
-    """The 2019 set must differ from the 2022 set in the one control 2019 does not carry."""
-    assert "1.2.3" in _sections(R.build_win2022_cis_rules())
-    assert "1.2.3" not in _sections(R.build_win2019_cis_rules())
-    assert "1.2.3" not in _sections(R.build_win2016_cis_rules())
-    assert "1.2.3" not in _sections(R.build_win2012r2_cis_rules())
-    assert "1.2.3" in _sections(R.build_win2025_cis_rules())
+    """Each set is built from its own document, so controls only one document has
+    appear only in that set."""
+    s2019, s2022 = _sections(R.build_win2019_cis_rules()), _sections(R.build_win2022_cis_rules())
+    assert "18.4.7" in s2019 and "18.4.7" not in s2022      # WDigest, dropped in 2022
+    assert "1.1.7" in s2022 and "1.1.7" not in s2019        # reversible encryption numbering
 
 
 def test_a_dropped_control_is_absent_rather_than_scored_fail():
     """A setting the version cannot make must not sit in the set as a guaranteed failure."""
-    for gate in ("win_2016", "win_2019"):
-        rules = R.build_windows_cis_rules_for_version(gate)
-        assert all(r.section != "1.2.3" for r in rules), gate
+    s2016, s2025 = _sections(R.build_win2016_cis_rules()), _sections(R.build_win2025_cis_rules())
+    assert "18.10.43.10.3" in s2016 and "18.10.43.10.3" not in s2025
+    assert "18.10.18.1" in s2025 and "18.10.18.1" not in s2016
 
 
 def test_each_version_names_its_own_benchmark():
@@ -83,14 +91,14 @@ def test_an_unknown_gate_reports_the_benchmark_it_actually_used():
     assert label == R.BENCHMARK_VERSIONS["2025"]
 
 
-def test_a_versioned_check_finds_its_shared_hardening_template():
-    """Templates are written against 2025 section numbers; 2016/2019/2022 resolve to them."""
+def test_a_versioned_check_finds_its_hardening_template():
+    """Every edition's account-policy template is registered under its own id."""
     from app.modules.windows.hardening.command_templates import get_windows_hardening_template
 
-    base = get_windows_hardening_template("WIN-2025-1.1.1")
-    assert base is not None
-    for year in ("2012", "2012R2", "2016", "2019", "2022"):
-        assert get_windows_hardening_template(f"WIN-{year}-1.1.1") is base
+    for year in ("2012", "2012R2", "2016", "2019", "2022", "2025"):
+        t = get_windows_hardening_template(f"WIN-{year}-1.1.1")
+        assert t is not None and not t.manual_only, year
+        assert "net accounts /uniquepw:24" in t.statements[0]
 
 
 def test_a_versioned_check_keeps_its_parameters():

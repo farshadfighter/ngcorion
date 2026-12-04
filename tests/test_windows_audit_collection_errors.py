@@ -144,7 +144,7 @@ class TestNoVerdictWithoutData:
         report = evaluate_compliance(SECEDIT_FAILED_DUMP, rules)
         by_id = {f["id"]: f for f in report["findings"]}
 
-        assert by_id["WIN-2025-2.3.11.7"]["status"] == "pass"   # registry
+        assert by_id["WIN-2025-2.3.11.6"]["status"] == "pass"   # registry (LM auth level)
         assert by_id["WIN-2025-17.1.1"]["status"] == "pass"     # auditpol
         assert by_id["WIN-2025-9.1.1"]["status"] == "pass"      # firewall
         assert report["summary"]["total_rules_scored"] > 0

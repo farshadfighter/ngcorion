@@ -231,6 +231,8 @@ class TestTemplates:
         for cid, t in TEMPLATES.templates.items():
             if not cid.startswith("AD-CIS-") or t.manual_only:
                 continue
+            if cid.removeprefix("AD-CIS-") in R._REPLACED:
+                continue          # the DC profile checks these with AD-specific data
             w = WINDOWS_HARDENING_TEMPLATES.get("WIN-2025-" + cid.removeprefix("AD-CIS-"))
             if w is not None:
                 assert t.statements == w.statements and t.verify_statements == w.verify_statements, cid

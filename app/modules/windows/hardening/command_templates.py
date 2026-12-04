@@ -21,7 +21,7 @@ Each template:
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set
 
-from ..audit.rules import REGISTRY_CHECKS
+from ..audit.rules import INVENTORIES, registry_checks_for_version
 from app.core.hardening_param_security import ParameterSecurityError
 
 
@@ -43,14 +43,42 @@ def _register(t: WindowsHardeningTemplate) -> None:
     WINDOWS_HARDENING_TEMPLATES[t.check_id] = t
 
 
+def _editions_with(section: str):
+    """The benchmark years whose document carries this section.
+
+    2012 and 2012 R2 are scored against the 2016 control set, so they take the
+    same templates under their own ids.
+    """
+    years = [v[len("win_"):] for v, mod in INVENTORIES.items()
+             if any(rec[0] == section for rec in mod.CONTROLS)]
+    if "2016" in years:
+        years += ["2012", "2012R2"]
+    return years
+
+
+def _register_all(section: str, description: str, statements, verify_statements,
+                  requires_restart: bool = False) -> None:
+    """Register one template under every edition that carries the section."""
+    for year in _editions_with(section):
+        _register(WindowsHardeningTemplate(
+            check_id=f"WIN-{year}-{section}", description=description,
+            statements=list(statements), verify_statements=list(verify_statements),
+            requires_restart=requires_restart))
+
+
 # ===================================================================
 # GENERATED: Registry checks (Section 2.3 / 18) from REGISTRY_CHECKS
 # ===================================================================
 
 def _reg_set_statement(path: str, prop: str, set_value, rtype: str) -> str:
-    if rtype == "string":
+    kind = str(rtype).lower()
+    if kind in ("string", "sz", "expand_sz"):
         value_expr = "'" + str(set_value).replace("'", "''") + "'"
         type_expr = "String"
+    elif kind == "multi_sz":
+        items = set_value if isinstance(set_value, (list, tuple)) else [set_value]
+        value_expr = "@(" + ", ".join("'" + str(i).replace("'", "''") + "'" for i in items) + ")"
+        type_expr = "MultiString"
     else:
         value_expr = str(int(set_value))
         type_expr = "DWord"
@@ -63,8 +91,18 @@ def _reg_set_statement(path: str, prop: str, set_value, rtype: str) -> str:
 
 
 def _reg_verify_statement(path: str, prop: str, set_value, rtype: str) -> str:
-    if rtype == "string":
+    kind = str(rtype).lower()
+    if kind in ("string", "sz", "expand_sz"):
         cmp_expr = f"-eq '{str(set_value)}'"
+    elif kind == "multi_sz":
+        items = set_value if isinstance(set_value, (list, tuple)) else [set_value]
+        wanted = ", ".join("'" + str(i).replace("'", "''") + "'" for i in items)
+        return (
+            f"$v = @((Get-ItemProperty -LiteralPath '{path}' -Name '{prop}' "
+            f"-ErrorAction SilentlyContinue).'{prop}' | Where-Object {{ $_ }}); "
+            f"if (@(Compare-Object @($v) @({wanted}) -SyncWindow 0).Count -eq 0) "
+            f"{{ 'PASS' }} else {{ 'FAIL' }}"
+        )
     else:
         cmp_expr = f"-eq {int(set_value)}"
     return (
@@ -74,92 +112,94 @@ def _reg_verify_statement(path: str, prop: str, set_value, rtype: str) -> str:
     )
 
 
-for _c in REGISTRY_CHECKS:
-    if not _c.get("fixable"):
-        continue
-    _cid = f"WIN-2025-{_c['section']}"
-    _register(WindowsHardeningTemplate(
-        check_id=_cid,
-        description=f"Set {_c['title']}",
-        statements=[_reg_set_statement(_c["path"], _c["prop"], _c["set"], _c["rtype"])],
-        verify_statements=[_reg_verify_statement(_c["path"], _c["prop"], _c["set"], _c["rtype"])],
-        requires_restart=_c.get("restart", False),
-    ))
+for _version in INVENTORIES:
+    _year = _version[len("win_"):]
+    for _c in registry_checks_for_version(_version):
+        if not _c.get("fixable"):
+            continue
+        _cid = f"WIN-{_year}-{_c['section']}"
+        _register(WindowsHardeningTemplate(
+            check_id=_cid,
+            description=f"Set {_c['title']}",
+            statements=[_reg_set_statement(_c["path"], _c["prop"], _c["set"], _c["rtype"])],
+            verify_statements=[_reg_verify_statement(_c["path"], _c["prop"], _c["set"], _c["rtype"])],
+            requires_restart=_c.get("restart", False),
+        ))
 
 
 # ===================================================================
 # Account Policy (net accounts) — Section 1
 # ===================================================================
 
-_register(WindowsHardeningTemplate(
-    check_id="WIN-2025-1.1.1",
+_register_all(
+    "1.1.1",
     description="Set 'Enforce password history' to 24 passwords",
     statements=["net accounts /uniquepw:24"],
     verify_statements=[
         "net accounts | Select-String 'password history' | "
         "ForEach-Object { if ($_ -match '(\\d+)') { if ([int]$Matches[1] -ge 24) { 'PASS' } else { 'FAIL' } } else { 'FAIL' } }",
     ],
-))
+)
 
-_register(WindowsHardeningTemplate(
-    check_id="WIN-2025-1.1.2",
+_register_all(
+    "1.1.2",
     description="Set 'Maximum password age' to {MAX_PASSWORD_AGE} days",
     statements=["net accounts /maxpwage:{MAX_PASSWORD_AGE}"],
     verify_statements=[
         "net accounts | Select-String 'Maximum password age' | "
         "ForEach-Object { if ($_ -match '(\\d+)') { if ([int]$Matches[1] -le 365 -and [int]$Matches[1] -gt 0) { 'PASS' } else { 'FAIL' } } else { 'FAIL' } }",
     ],
-))
+)
 
-_register(WindowsHardeningTemplate(
-    check_id="WIN-2025-1.1.3",
+_register_all(
+    "1.1.3",
     description="Set 'Minimum password age' to 1 day",
     statements=["net accounts /minpwage:1"],
     verify_statements=[
         "net accounts | Select-String 'Minimum password age' | "
         "ForEach-Object { if ($_ -match '(\\d+)') { if ([int]$Matches[1] -ge 1) { 'PASS' } else { 'FAIL' } } else { 'FAIL' } }",
     ],
-))
+)
 
-_register(WindowsHardeningTemplate(
-    check_id="WIN-2025-1.1.4",
+_register_all(
+    "1.1.4",
     description="Set 'Minimum password length' to 14 characters",
     statements=["net accounts /minpwlen:14"],
     verify_statements=[
         "net accounts | Select-String 'Minimum password length' | "
         "ForEach-Object { if ($_ -match '(\\d+)') { if ([int]$Matches[1] -ge 14) { 'PASS' } else { 'FAIL' } } else { 'FAIL' } }",
     ],
-))
+)
 
-_register(WindowsHardeningTemplate(
-    check_id="WIN-2025-1.2.1",
+_register_all(
+    "1.2.1",
     description="Set 'Account lockout duration' to {LOCKOUT_DURATION} minutes",
     statements=["net accounts /lockoutduration:{LOCKOUT_DURATION}"],
     verify_statements=[
         "net accounts | Select-String 'Lockout duration' | "
         "ForEach-Object { if ($_ -match '(\\d+)') { if ([int]$Matches[1] -ge 15) { 'PASS' } else { 'FAIL' } } else { 'FAIL' } }",
     ],
-))
+)
 
-_register(WindowsHardeningTemplate(
-    check_id="WIN-2025-1.2.2",
+_register_all(
+    "1.2.2",
     description="Set 'Account lockout threshold' to {LOCKOUT_THRESHOLD} attempts",
     statements=["net accounts /lockoutthreshold:{LOCKOUT_THRESHOLD}"],
     verify_statements=[
         "net accounts | Select-String 'Lockout threshold' | "
         "ForEach-Object { if ($_ -match '(\\d+)') { if ([int]$Matches[1] -le 5 -and [int]$Matches[1] -gt 0) { 'PASS' } else { 'FAIL' } } else { 'FAIL' } }",
     ],
-))
+)
 
-_register(WindowsHardeningTemplate(
-    check_id="WIN-2025-1.2.4",
+_register_all(
+    "1.2.4",
     description="Set 'Reset account lockout counter after' to {LOCKOUT_WINDOW} minutes",
     statements=["net accounts /lockoutwindow:{LOCKOUT_WINDOW}"],
     verify_statements=[
         "net accounts | Select-String 'Lockout observation' | "
         "ForEach-Object { if ($_ -match '(\\d+)') { if ([int]$Matches[1] -ge 15) { 'PASS' } else { 'FAIL' } } else { 'FAIL' } }",
     ],
-))
+)
 
 # ===================================================================
 # Accounts (2.3.1) — disable Guest + rename admin/guest
@@ -174,81 +214,59 @@ _register(WindowsHardeningTemplate(
     ],
 ))
 
-_register(WindowsHardeningTemplate(
-    check_id="WIN-2025-2.3.1.3",
-    description="Rename built-in Administrator account to {NEW_ADMIN_NAME}",
-    statements=[
-        "Rename-LocalUser -Name (Get-LocalUser | Where-Object { $_.SID -like '*-500' }).Name "
-        "-NewName '{NEW_ADMIN_NAME}' -ErrorAction Stop",
-    ],
-    verify_statements=[
-        "if ((Get-LocalUser | Where-Object { $_.SID -like '*-500' }).Name -ne 'Administrator') { 'PASS' } else { 'FAIL' }",
-    ],
-))
-
-_register(WindowsHardeningTemplate(
-    check_id="WIN-2025-2.3.1.4",
-    description="Rename built-in Guest account to {NEW_GUEST_NAME}",
-    statements=[
-        "Rename-LocalUser -Name (Get-LocalUser | Where-Object { $_.SID -like '*-501' }).Name "
-        "-NewName '{NEW_GUEST_NAME}' -ErrorAction Stop",
-    ],
-    verify_statements=[
-        "if ((Get-LocalUser | Where-Object { $_.SID -like '*-501' }).Name -ne 'Guest') { 'PASS' } else { 'FAIL' }",
-    ],
-))
+for _year in _editions_with("2.3.1.3"):
+    _register(WindowsHardeningTemplate(
+        check_id=f"WIN-{_year}-2.3.1.3",
+        description="Rename built-in Administrator account to {NEW_ADMIN_NAME}",
+        statements=[
+            "Rename-LocalUser -Name (Get-LocalUser | Where-Object { $_.SID -like '*-500' }).Name "
+            "-NewName '{NEW_ADMIN_NAME}' -ErrorAction Stop",
+        ],
+        verify_statements=[
+            "if ((Get-LocalUser | Where-Object { $_.SID -like '*-500' }).Name -ne 'Administrator') { 'PASS' } else { 'FAIL' }",
+        ],
+    ))
 
 # ===================================================================
 # GENERATED: Windows Defender Firewall — Section 9
 # ===================================================================
 
-_FW_PROFILES = {"Domain": ("9.1", "domainfw.log"),
-                "Private": ("9.2", "privatefw.log"),
-                "Public": ("9.3", "publicfw.log")}
+_FW_LOG_FILE = {"Domain": "domainfw.log", "Private": "privatefw.log", "Public": "publicfw.log"}
+
+# (Set-NetFirewallProfile switch, verification expression) per CIS setting
+_FW_FIX = {
+    "state": ("-Enabled True", "({p}).Enabled"),
+    "inbound": ("-DefaultInboundAction Block", "({p}).DefaultInboundAction -eq 'Block'"),
+    "outbound": ("-DefaultOutboundAction Allow", "({p}).DefaultOutboundAction -eq 'Allow'"),
+    "notify": ("-NotifyOnListen False", "({p}).NotifyOnListen -eq $false"),
+    "local_rules": ("-AllowLocalFirewallRules False", "({p}).AllowLocalFirewallRules -eq $false"),
+    "local_ipsec": ("-AllowLocalIPsecRules False", "({p}).AllowLocalIPsecRules -eq $false"),
+    "log_name": ("-LogFileName '%systemroot%\\system32\\logfiles\\firewall\\{f}'",
+                 "({p}).LogFileName -like '*{f}'"),
+    "log_size": ("-LogMaxSizeKilobytes 16384", "({p}).LogMaxSizeKilobytes -ge 16384"),
+    "log_dropped": ("-LogBlocked True", "({p}).LogBlocked -eq $true"),
+    "log_success": ("-LogAllowed True", "({p}).LogAllowed -eq $true"),
+}
 
 
-def _fw(section, profile, description, set_stmt, verify_expr):
-    _register(WindowsHardeningTemplate(
-        check_id=f"WIN-2025-{section}",
-        description=description,
-        statements=[f"Set-NetFirewallProfile -Profile {profile} {set_stmt}"],
-        verify_statements=[
-            f"if ({verify_expr}) {{ 'PASS' }} else {{ 'FAIL' }}"
-        ],
-    ))
-
-
-for _prof, (_base, _logfile) in _FW_PROFILES.items():
-    _fw(f"{_base}.1", _prof, f"Turn Windows Firewall On for {_prof} profile",
-        "-Enabled True", f"(Get-NetFirewallProfile -Profile {_prof}).Enabled")
-    _fw(f"{_base}.2", _prof, f"Block inbound connections by default ({_prof})",
-        "-DefaultInboundAction Block",
-        f"(Get-NetFirewallProfile -Profile {_prof}).DefaultInboundAction -eq 'Block'")
-    _fw(f"{_base}.3", _prof, f"Disable notifications ({_prof})",
-        "-NotifyOnListen False",
-        f"(Get-NetFirewallProfile -Profile {_prof}).NotifyOnListen -eq $false")
-    if _prof == "Public":
-        _fw("9.3.4", _prof, "Do not apply local firewall rules (Public)",
-            "-AllowLocalFirewallRules False",
-            "(Get-NetFirewallProfile -Profile Public).AllowLocalFirewallRules -eq $false")
-        _fw("9.3.5", _prof, "Do not apply local connection security rules (Public)",
-            "-AllowLocalIPsecRules False",
-            "(Get-NetFirewallProfile -Profile Public).AllowLocalIPsecRules -eq $false")
-        _ln, _sz, _dr, _sc = "9.3.6", "9.3.7", "9.3.8", "9.3.9"
-    else:
-        _ln, _sz, _dr, _sc = f"{_base}.4", f"{_base}.5", f"{_base}.6", f"{_base}.7"
-    _fw(_ln, _prof, f"Set firewall log file name ({_prof})",
-        f"-LogFileName '%systemroot%\\system32\\logfiles\\firewall\\{_logfile}'",
-        f"(Get-NetFirewallProfile -Profile {_prof}).LogFileName -like '*{_logfile}'")
-    _fw(_sz, _prof, f"Set firewall log size limit to 16384 KB ({_prof})",
-        "-LogMaxSizeKilobytes 16384",
-        f"(Get-NetFirewallProfile -Profile {_prof}).LogMaxSizeKilobytes -ge 16384")
-    _fw(_dr, _prof, f"Log dropped packets ({_prof})",
-        "-LogBlocked True",
-        f"(Get-NetFirewallProfile -Profile {_prof}).LogBlocked -eq $true")
-    _fw(_sc, _prof, f"Log successful connections ({_prof})",
-        "-LogAllowed True",
-        f"(Get-NetFirewallProfile -Profile {_prof}).LogAllowed -eq $true")
+for _version in INVENTORIES:
+    _year = _version[len("win_"):]
+    for _section, _level, _scope, _kind, _sev, _title, _spec in INVENTORIES[_version].CONTROLS:
+        if _kind != "firewall":
+            continue
+        _prof, _setting = _spec
+        _set, _verify = _FW_FIX[_setting]
+        _logfile = _FW_LOG_FILE.get(_prof, "")
+        _get = f"Get-NetFirewallProfile -Profile {_prof}"
+        _register(WindowsHardeningTemplate(
+            check_id=f"WIN-{_year}-{_section}",
+            description=f"Firewall {_prof}: {_setting.replace('_', ' ')}",
+            statements=[f"Set-NetFirewallProfile -Profile {_prof} "
+                        + _set.format(f=_logfile)],
+            verify_statements=[
+                "if (" + _verify.format(p=_get, f=_logfile) + ") { 'PASS' } else { 'FAIL' }"
+            ],
+        ))
 
 # ===================================================================
 # GENERATED: Advanced Audit Policy — Section 17 (auditpol)
@@ -308,15 +326,15 @@ for _sec, _subcat, _flag in _AUDIT_FIXES:
         _vcond = "$s -match 'Success'"
     else:
         _vcond = "$s -match 'Failure'"
-    _register(WindowsHardeningTemplate(
-        check_id=f"WIN-2025-{_sec}",
+    _register_all(
+        _sec,
         description=f"Set audit policy '{_subcat}' ({_flag})",
         statements=[_set],
         verify_statements=[
             f"$r = auditpol /get /subcategory:\"{_subcat}\" /r | ConvertFrom-Csv; "
             f"$s = $r.'Inclusion Setting'; if ({_vcond}) {{ 'PASS' }} else {{ 'FAIL' }}"
         ],
-    ))
+    )
 
 # ===================================================================
 # DC settings that also apply to a member server
@@ -353,8 +371,6 @@ _MANUAL_CHECKS = [
     ("WIN-2025-1.1.5", "Password must meet complexity requirements — requires secedit template / GPO"),
     ("WIN-2025-1.1.7", "Disable reversible encryption — requires secedit template / GPO"),
     ("WIN-2025-1.2.3", "Allow Administrator account lockout — requires secpol / GPO"),
-    ("WIN-2025-2.3.7.4", "Interactive logon message text — configure via GPO"),
-    ("WIN-2025-2.3.7.5", "Interactive logon message title — configure via GPO"),
     ("WIN-2025-2.3.10.7", "Named pipes accessible anonymously — clear multi-string value manually"),
     ("WIN-2025-2.3.10.12", "Anonymous shares — clear multi-string value manually"),
 ]
@@ -379,14 +395,15 @@ def _register_manual_gaps() -> None:
     the check's own guidance instead of being automated. Every check is therefore either
     auto-fixable or explicitly manual - never unknown.
     """
-    from ..audit.rules import build_win2025_cis_rules
+    from ..audit.rules import _VERSION_BUILDERS
 
-    for rule in build_win2025_cis_rules():
-        if rule.id in WINDOWS_HARDENING_TEMPLATES:
-            continue
-        _register(WindowsHardeningTemplate(
-            check_id=rule.id, description=rule.remediation or rule.title,
-            statements=[], manual_only=True))
+    for build in _VERSION_BUILDERS.values():
+        for rule in build():
+            if rule.id in WINDOWS_HARDENING_TEMPLATES:
+                continue
+            _register(WindowsHardeningTemplate(
+                check_id=rule.id, description=rule.remediation or rule.title,
+                statements=[], manual_only=True))
 
 
 _register_manual_gaps()
@@ -395,12 +412,10 @@ _register_manual_gaps()
 def get_windows_hardening_template(check_id: str) -> Optional[WindowsHardeningTemplate]:
     """Return the hardening template for the given check ID, or None.
 
-    The templates are written against the 2025 section numbers and shared by every
-    supported version: the setting behind a section (a password policy, a user right,
-    a security option) is the same in 2016 through 2025, so `WIN-2016-1.1.1` resolves
-    to the `WIN-2025-1.1.1` fix. A section a version does not carry is not in that
-    version's rule set at all (see _VERSION_DROP in windows/audit/rules.py), so no
-    check ever asks for a fix that does not apply.
+    Registry and firewall fixes are registered for every edition under that
+    edition's own section numbers. Account-policy and audit-policy fixes are
+    written against the 2025 numbering and shared, because those sections are
+    numbered identically across the supported documents.
     """
     template = WINDOWS_HARDENING_TEMPLATES.get(check_id)
     if template is not None:

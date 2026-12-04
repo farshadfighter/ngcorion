@@ -100,12 +100,14 @@ _PARAM_OVERRIDES: Dict[str, List[str]] = {
     "WIN-2025-1.2.1": ["LOCKOUT_DURATION"],
     "WIN-2025-1.2.2": ["LOCKOUT_THRESHOLD"],
     "WIN-2025-1.2.4": ["LOCKOUT_WINDOW"],
-    "WIN-2025-2.3.1.3": ["NEW_ADMIN_NAME"],
-    "WIN-2025-2.3.1.4": ["NEW_GUEST_NAME"],
+    "WIN-2016-2.3.1.3": ["NEW_ADMIN_NAME"],
 }
 
 
 def _build_check_parameter_map() -> Dict[str, List[str]]:
+    # A parameter is a property of the setting, not of the edition, so it is keyed
+    # by the section: WIN-2019-1.1.2 takes the same MAX_PASSWORD_AGE as WIN-2025-1.1.2.
+    by_section = {cid.split("-", 2)[2]: params for cid, params in _PARAM_OVERRIDES.items()}
     mapping: Dict[str, List[str]] = {}
     for check_id in get_all_supported_checks():
         template = get_windows_hardening_template(check_id)
@@ -113,16 +115,7 @@ def _build_check_parameter_map() -> Dict[str, List[str]]:
             # Manual-only checks are intentionally excluded from the map so
             # categorize() classifies them as not auto-fixable.
             continue
-        mapping[check_id] = _PARAM_OVERRIDES.get(check_id, [])
-    # The templates are written against the 2025 section numbers and shared by every
-    # supported version (see get_windows_hardening_template), so a 2016/2019/2022 check
-    # carries the same parameters as its 2025 counterpart.
-    for check_id, params in list(mapping.items()):
-        if not check_id.startswith("WIN-2025-"):
-            continue
-        section = check_id[len("WIN-2025-"):]
-        for year in ("2012", "2012R2", "2016", "2019", "2022"):
-            mapping.setdefault(f"WIN-{year}-{section}", list(params))
+        mapping[check_id] = list(by_section.get(check_id.split("-", 2)[2], []))
     return mapping
 
 
