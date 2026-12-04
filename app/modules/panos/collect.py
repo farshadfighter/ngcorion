@@ -41,6 +41,15 @@ COMMANDS: Dict[str, str] = {
     "PANOS_DNS": CONFIG.format("dns-setting"),
     "PANOS_RULES": CONFIG.format("rulebase security rules"),
     "PANOS_ZONES": CONFIG.format("zone"),
+    "PANOS_ROLES": CONFIG.format("mgt-config users"),
+    "PANOS_AUTH": CONFIG.format("authentication-profile"),
+    "PANOS_PROFILES": CONFIG.format("profiles"),
+    "PANOS_DECRYPT": CONFIG.format("decryption"),
+    "PANOS_HA": CONFIG.format("high-availability"),
+    "PANOS_UPDATES": CONFIG.format("deviceconfig system update-server"),
+    "PANOS_LOGSET": CONFIG.format("log-settings"),
+    "PANOS_SERVICE": CONFIG.format("deviceconfig system service"),
+    "PANOS_CONTENT": CONFIG.format("content-id"),
 }
 
 # "set mgt-config users admin phash $1$..." -> the hash is never stored.

@@ -61,9 +61,10 @@ GOOD = {
     ),
     "panos": dict(
         PANOS_VERSION="sw-version: 10.2.4\nmodel: PA-3220",
-        PANOS_SSH="set deviceconfig system ssh version 2\nset deviceconfig system ssh root-login no",
+        PANOS_SSH="set deviceconfig system ssh version 2\nset deviceconfig system ssh root-login no\n"
+                 "set deviceconfig system ssh session-timeout 15",
         PANOS_MGMT="set deviceconfig system permitted-ip 10.0.0.0/8",
-        PANOS_USERS="set mgt-config users admin phash <configured>",
+        PANOS_USERS="set mgt-config users jdoe phash <configured>",
         PANOS_POLICY="set mgt-config password-complexity minimum-length 12\n"
                      "set deviceconfig system idle-timeout 10",
         PANOS_BANNER='set deviceconfig system login-banner "Authorized access only"',
@@ -75,7 +76,19 @@ GOOD = {
                     "set rulebase security rules allow-web destination 192.168.1.10\n"
                     "set rulebase security rules allow-web application ssl\n"
                     "set rulebase security rules allow-web action allow",
-        PANOS_ZONES="set zone trust network layer3 ethernet1/1",
+        PANOS_ZONES="set zone trust network layer3 ethernet1/1\n"
+                    "set zone trust zone-protection-profile zpp",
+        PANOS_ROLES="set mgt-config users jdoe phash <configured>\n"
+                    "set mgt-config users jdoe permissions role-based superreader",
+        PANOS_AUTH="set shared authentication-profile corp method ldap",
+        PANOS_PROFILES="set shared profiles group strict\nset shared dos-protection profile flood",
+        PANOS_DECRYPT="set shared decryption forward-proxy ssl-fwd",
+        PANOS_HA="(no output)",
+        PANOS_UPDATES="set deviceconfig system update-server updates.paloaltonetworks.com",
+        PANOS_LOGSET="set shared log-settings profiles syslog",
+        PANOS_SERVICE="set deviceconfig system service https enabled yes\n"
+                      "set deviceconfig system service ssh enabled yes",
+        PANOS_CONTENT="set shared content-id setting",
     ),
     "bigip": dict(
         BIGIP_VERSION="Version 17.1.0",
@@ -163,6 +176,10 @@ WEAK = {
               ({"JUNOS_SNMP": "set snmp community public authorization read-only"}, "JUNOS-5.1"),
               ({"JUNOS_LOGIN": "set system login user ops authentication encrypted-password x"}, "JUNOS-3.3")],
     "panos": [({"PANOS_SSH": "set deviceconfig system ssh version 1"}, "PANOS-2.1"),
+              ({"PANOS_SERVICE": "set deviceconfig system service http enabled yes"}, "PANOS-2.5"),
+              ({"PANOS_ROLES": "set mgt-config users admin phash <configured>"}, "PANOS-3.5"),
+              ({"PANOS_UPDATES": "(no output)"}, "PANOS-4.5"),
+              ({"PANOS_ROLES": "set mgt-config users jdoe permissions role-based superuser"}, "PANOS-3.6"),
               ({"PANOS_MGMT": "(no output)"}, "PANOS-2.3"),
               ({"PANOS_RULES": "set rulebase security rules allow-all source any\n"
                                "set rulebase security rules allow-all destination any\n"

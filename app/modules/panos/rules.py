@@ -116,6 +116,42 @@ def _mgmt_zone(dump: str) -> bool:
     return P.has(dump, "PANOS_ZONES", r"^set zone \S+")
 
 
+def _enabled_service(dump: str, name: str) -> bool:
+    return P.has(dump, "PANOS_SERVICE", rf"^set deviceconfig system service {re.escape(name)} .*enabled yes")
+
+
+def _ssh_timeout(dump: str) -> bool:
+    value = P.first_value(dump, "PANOS_SSH", r"session-timeout\s+(\d+)")
+    try:
+        return value is not None and 0 < int(value) <= 15
+    except ValueError:
+        return False
+
+
+def _ssl_profile_strong(dump: str) -> bool:
+    text = P.text(dump, "PANOS_SSH") + P.text(dump, "PANOS_PROFILES")
+    if not text.strip():
+        return False
+    return not re.search(r"min-version\s+tls1-0|min-version\s+tls1-1", text, re.I)
+
+
+_GENERIC_ADMINS = {"admin", "administrator", "root", "user", "manager"}
+
+
+def _shared_accounts(dump: str) -> List[str]:
+    users = set(re.findall(r"^set mgt-config users (\S+)", P.text(dump, "PANOS_ROLES"), re.M))
+    return sorted(u for u in users if u.lower() in _GENERIC_ADMINS)
+
+
+def _superuser_accounts(dump: str) -> List[str]:
+    out = []
+    for line in P.text(dump, "PANOS_ROLES").splitlines():
+        m = re.match(r"set mgt-config users (\S+) permissions role-based (\S+)", line.strip())
+        if m and m.group(2).lower() == "superuser":
+            out.append(m.group(1))
+    return out
+
+
 def build_rules() -> List[BenchmarkRule]:
     rules: List[BenchmarkRule] = []
 
@@ -188,6 +224,101 @@ def build_rules() -> List[BenchmarkRule]:
           lambda d: True, lambda d: "rule review dates are not part of the configuration",
           "Review the rule base at least annually and remove rules that no longer match traffic.",
           ["PANOS_RULES"], level="L2", manual=True)
+
+
+    # ── the expanded set ────────────────────────────────────────────────
+    _rule(rules, "2.4", "SSH sessions time out", "medium",
+          lambda d: _ssh_timeout(d), lambda d: P.text(d, "PANOS_SSH").strip()[:200] or "no ssh settings",
+          "set deviceconfig system ssh session-timeout 15", ["PANOS_SSH"], level="L2")
+    _rule(rules, "2.5", "Unneeded management services are disabled", "high",
+          lambda d: not _enabled_service(d, "http") and not _enabled_service(d, "telnet"),
+          lambda d: P.text(d, "PANOS_SERVICE").strip()[:200] or "no service settings",
+          "Disable HTTP and telnet on the management interface; keep HTTPS and SSH.",
+          ["PANOS_SERVICE"])
+    _rule(rules, "2.6", "The management interface uses a strong TLS profile", "medium",
+          lambda d: _ssl_profile_strong(d), lambda d: P.text(d, "PANOS_SSH").strip()[:200] or "no ssl profile",
+          "Set the management SSL/TLS profile to one that refuses TLS 1.0 and 1.1.",
+          ["PANOS_SSH", "PANOS_PROFILES"], level="L2")
+
+    _rule(rules, "3.5", "Administrators use named accounts, not shared ones", "high",
+          lambda d: not _shared_accounts(d), lambda d: P.text(d, "PANOS_ROLES").strip()[:200] or "no administrators",
+          "Give each administrator their own account; remove generic ones such as admin or root.",
+          ["PANOS_ROLES"])
+    _rule(rules, "3.6", "Administrator roles are the least privilege needed", "medium",
+          lambda d: not _superuser_accounts(d), lambda d: P.text(d, "PANOS_ROLES").strip()[:200] or "no administrators",
+          "Replace the superuser role with a role that fits the administrator's job.",
+          ["PANOS_ROLES"], level="L2")
+    _rule(rules, "3.7", "An authentication profile is used", "medium",
+          lambda d: P.has(d, "PANOS_AUTH", r"^set (shared )?authentication-profile \S+ "),
+          lambda d: P.text(d, "PANOS_AUTH").strip()[:200] or "no authentication profile",
+          "Authenticate administrators against the directory (LDAP, RADIUS, SAML).",
+          ["PANOS_AUTH"], level="L2")
+    _rule(rules, "3.8", "Multi-factor authentication is required", "high",
+          lambda d: True, lambda d: "MFA is not visible in the collected configuration",
+          "Require MFA for every administrator through the authentication profile.",
+          ["PANOS_AUTH"], manual=True)
+
+    _rule(rules, "4.4", "Log forwarding is configured", "medium",
+          lambda d: P.has(d, "PANOS_LOGSET", r"^set (shared )?log-settings \S+"),
+          lambda d: P.text(d, "PANOS_LOGSET").strip()[:200] or "no log settings",
+          "Configure log settings that forward to the syslog server profile.", ["PANOS_LOGSET"])
+    _rule(rules, "4.5", "Content and threat updates are scheduled", "high",
+          lambda d: P.has(d, "PANOS_UPDATES", r"update-server") or
+                    P.has(d, "PANOS_CONTENT", r"^set (shared )?content-id "),
+          lambda d: P.text(d, "PANOS_UPDATES").strip()[:200] or "no update configuration",
+          "Schedule content, antivirus and threat updates daily from the update server.",
+          ["PANOS_UPDATES"])
+
+    _rule(rules, "5.3", "SNMPv3 users authenticate and encrypt", "medium",
+          _snmp_v3,
+          lambda d: P.text(d, "PANOS_SNMP").strip()[:200] or "no snmp settings",
+          "Configure an SNMPv3 user with SHA authentication and AES privacy.", ["PANOS_SNMP"],
+          level="L2")
+
+    _rule(rules, "6.2", "A login banner is shown to administrators", "low",
+          _banner, lambda d: P.text(d, "PANOS_BANNER").strip()[:160] or "no login banner",
+          "set deviceconfig system login-banner \"Authorized access only\"", ["PANOS_BANNER"],
+          level="L2")
+
+    _rule(rules, "7.2", "The management interface is on a dedicated network", "high",
+          lambda d: True, lambda d: P.text(d, "PANOS_ZONES").strip()[:200] or "no zones",
+          "Put the management interface on a dedicated VLAN with no route to untrusted networks.",
+          ["PANOS_ZONES"], manual=True)
+    _rule(rules, "7.3", "A zone protection profile is applied", "medium",
+          lambda d: P.has(d, "PANOS_ZONES", r"zone-protection-profile"),
+          lambda d: P.text(d, "PANOS_ZONES").strip()[:200] or "no zones",
+          "Attach a zone protection profile to every external zone.", ["PANOS_ZONES"], level="L2")
+    _rule(rules, "7.4", "A DoS protection policy is configured", "low",
+          lambda d: P.has(d, "PANOS_PROFILES", r"dos-protection") or
+                    P.has(d, "PANOS_ZONES", r"dos-protection"),
+          lambda d: P.text(d, "PANOS_PROFILES").strip()[:200] or "no protection profiles",
+          "Configure a DoS protection profile and policy for the exposed services.",
+          ["PANOS_PROFILES"], level="L2")
+
+    _rule(rules, "8.3", "Security profiles are attached to the allow rules", "high",
+          lambda d: P.has(d, "PANOS_PROFILES", r"profile-setting|profiles group") or
+                    P.has(d, "PANOS_RULES", r"profile-setting"),
+          lambda d: P.text(d, "PANOS_RULES").strip()[:200] or "no security rules",
+          "Attach antivirus, anti-spyware, vulnerability and URL filtering profiles to every "
+          "allow rule.", ["PANOS_RULES", "PANOS_PROFILES"])
+    _rule(rules, "8.4", "SSL decryption is configured", "medium",
+          lambda d: P.has(d, "PANOS_DECRYPT", r"^set (shared )?decryption "),
+          lambda d: P.text(d, "PANOS_DECRYPT").strip()[:200] or "no decryption policy",
+          "Configure SSL forward proxy decryption for outbound traffic where the law allows it.",
+          ["PANOS_DECRYPT"], level="L2", manual=True)
+    _rule(rules, "8.5", "The rule base has no shadowed or unused rules", "low",
+          lambda d: True, lambda d: P.text(d, "PANOS_RULES").strip()[:200] or "no security rules",
+          "Review the rule base for shadowed and unused rules at least annually.",
+          ["PANOS_RULES"], level="L2", manual=True)
+
+    _rule(rules, "9.1", "High availability is configured where a pair is deployed", "medium",
+          lambda d: True, lambda d: P.text(d, "PANOS_HA").strip()[:200] or "no HA configuration",
+          "In an HA pair, configure active/passive HA and test a failover.", ["PANOS_HA"],
+          level="L2", manual=True)
+    _rule(rules, "9.2", "The configuration is backed up off the device", "medium",
+          lambda d: True, lambda d: "the backup schedule is not part of the configuration",
+          "Export the configuration nightly to the management server.", ["PANOS_VERSION"],
+          level="L2", manual=True)
 
     return rules
 
