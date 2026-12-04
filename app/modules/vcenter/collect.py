@@ -38,6 +38,15 @@ COMMANDS: Dict[str, str] = {
                 "/etc/rsyslog.conf /etc/passwd; do [ -e \"$f\" ] && echo \"$f|$(stat -c '%a|%U|%G' \"$f\")\"; "
                 "done; echo END",
     "VC_SSO": "cat /etc/vmware-sso/vmware-sts/conf/web.xml 2>/dev/null | grep -i -m1 session-timeout",
+    "VC_VAMI": "cat /etc/vmware/vami/conf/vami.conf 2>/dev/null; "
+               "grep -R -m1 -E 'http_port|https_port' /etc/vmware/vami 2>/dev/null",
+    "VC_SNMP": "cat /etc/vmware/snmp/snmpd.conf 2>/dev/null",
+    "VC_LOCKDOWN": "grep -E 'lockdown|isolation' /etc/vmware/config 2>/dev/null",
+    "VC_SSO_ADMIN": "/usr/lib/vmware-vmafd/bin/dir-cli group list --name 'System Configuration Administrators' "
+                    "2>/dev/null | head -30",
+    "VC_DB": "du -sh /storage/db/vpostgres 2>/dev/null; df -h /storage/log 2>/dev/null | tail -1",
+    "VC_CRON": "ls -l /etc/cron.daily /etc/cron.hourly 2>/dev/null | head -30",
+    "VC_TLS": "grep -R -E 'tls|ssl' /etc/vmware-sso/vmware-sts/conf/server.xml 2>/dev/null | head -20",
 }
 
 

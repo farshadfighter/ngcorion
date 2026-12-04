@@ -32,6 +32,13 @@ def _good_dump(**overrides):
         VC_CERT=f"###STORE:MACHINE_SSL_CERT\nAlias : __MACHINE_CERT\nIssuer : CN=Corp CA\nNot After : {_future()}\nEND",
         VC_FILES="/etc/vmware-vpx/vpxd.cfg|640|root|root\n/etc/ssh/sshd_config|600|root|root\n",
         VC_SSO="<session-timeout>15</session-timeout>",
+        VC_VAMI="http_port=80",
+        VC_SNMP="(no output)",
+        VC_LOCKDOWN="(no output)",
+        VC_SSO_ADMIN="admin\nvpxd-admin",
+        VC_DB="1.2G\t/storage/db/vpostgres",
+        VC_CRON="(no output)",
+        VC_TLS="<ssl protocol=\"TLSv1.2,TLSv1.3\"/>",
     )
     sections.update(overrides)
     return assemble(sections)
@@ -57,6 +64,18 @@ def test_a_compliant_appliance_passes_every_automatic_check():
     ("VC_SSO", "<session-timeout>60</session-timeout>", "VC-4.3"),
 ])
 def test_a_weak_setting_fails_its_check(section, value, rule):
+    findings = _findings(_good_dump(**{section: value}))
+    assert findings[rule]["compliant"] is False
+
+
+@pytest.mark.parametrize("section,value,rule", [
+    ("VC_TLS", '<ssl protocol="TLSv1,TLSv1.2"/>', "VC-6.3"),
+    ("VC_SNMP", "community public", "VC-7.2"),
+    ("VC_LOCKDOWN", "lockdown = false", "VC-8.5"),
+    ("VC_SSO_ADMIN", "", "VC-4.5"),
+    ("VC_FILES", "/etc/vmware-vpx/vpxd.cfg|640|nobody|nobody", "VC-4.4"),
+])
+def test_an_expanded_weak_setting_fails_its_check(section, value, rule):
     findings = _findings(_good_dump(**{section: value}))
     assert findings[rule]["compliant"] is False
 
