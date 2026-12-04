@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 # Canonical device families. These line up with the audit/hardening DeviceType
 # enum (cisco/linux/windows/fortinet/apache/mongodb/mssql).
-FAMILIES = ("fortinet", "sophos", "cisco", "nxos", "iosxr", "junos", "panos", "bigip", "gaia", "huawei", "h3c", "mikrotik", "mongodb", "mssql", "mysql", "mariadb", "oracle", "postgresql", "redis", "apache", "active_directory", "dns_server", "dhcp_server", "iis", "exchange", "docker", "kubernetes", "esxi", "vcenter", "nginx", "windows", "linux")
+FAMILIES = ("fortinet", "sophos", "pfsense", "cisco", "nxos", "iosxr", "junos", "panos", "bigip", "gaia", "huawei", "h3c", "mikrotik", "mongodb", "mssql", "mysql", "mariadb", "oracle", "postgresql", "redis", "apache", "active_directory", "dns_server", "dhcp_server", "iis", "exchange", "docker", "kubernetes", "esxi", "vcenter", "nginx", "windows", "linux")
 
 # Windows Server roles audited as their own target. A host carrying one of
 # these roles is still a Windows Server: it stays in the Windows target's
@@ -51,6 +51,7 @@ _SERVICE_FAMILIES = {"apache", "mongodb", "mssql", "mysql", "mariadb", "oracle",
 _FAMILY_KEYWORDS = [
     ("fortinet", ("fortinet", "fortigate", "fortios")),
     ("sophos", ("sophos", "sfos", "xg firewall", "xgs")),
+    ("pfsense", ("pfsense", "netgate")),
     # Not plain "vmware": a VM's model is "VMware Virtual Platform".
     ("vcenter", ("vcenter", "vcsa", "vcenter server appliance")),
     ("esxi", ("esxi", "vmware esx", "vsphere host", "vmkernel")),

@@ -1,0 +1,210 @@
+"""The pfSense module: its 33 controls, its XML reads, its redaction and its connector.
+
+The configuration is pfSense's own config.xml, so the dumps here are built from
+that format. A control is scored from the element the benchmark names; the ones
+whose audit is a live login attempt or a usage review stay manual.
+"""
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+import pytest
+
+from app.modules.benchmark.rules import assemble, evaluate
+from app.modules.pfsense import collect as C
+from app.modules.pfsense import rules as R
+
+
+def _config(**overrides) -> str:
+    base = {
+        "hostname": "edge-fw-01",
+        "dnsserver": "<dnsserver>10.0.0.53</dnsserver>",
+        "motd": "<motd>Authorized access only</motd>",
+        "timezone": "Europe/Berlin",
+        "webgui": "<webgui><protocol>https</protocol><webguisessiontimeout>10</webguisessiontimeout>"
+                  "<loginprotectionthreshold>10</loginprotectionthreshold>"
+                  "<loginprotectionblocktime>600</loginprotectionblocktime>"
+                  "<disableconsolemenu>1</disableconsolemenu></webgui>",
+        "ssh": "<ssh><enable>enabled</enable><sshbanner>Authorized access only</sshbanner></ssh>",
+        "users": "<user><name>admin</name><scope>system</scope><bcrypt_hash>x</bcrypt_hash></user>"
+                 "<user><name>auditor</name><scope>user</scope><disabled>1</disabled></user>",
+        "authserver": "<authserver><type>ldap</type><name>corp</name></authserver>",
+        "rules": "<rule><type>pass</type><interface>wan</interface><source>10.0.0.0/8</source>"
+                 "<destination>10.9.9.9</destination><destination><port>443</port></destination>"
+                 "<log/></rule>",
+        "snmpd": "<snmpd><enable>on</enable><trapenable>on</trapenable><trap>10.0.0.5</trap>"
+                 "<v3>user</v3></snmpd>",
+        "syslog": "<syslog><enable>on</enable><ipaddress>10.0.0.9</ipaddress></syslog>",
+        "unbound": "<unbound><dnssec>on</dnssec></unbound>",
+        "openvpn": "<openvpn><openvpn-server><vpnid>1</vpnid><tls>key</tls>"
+                   "<data_ciphers>AES-256-GCM</data_ciphers><auth-digest>SHA256</auth-digest>"
+                   "<certref>corp-vpn</certref></openvpn-server></openvpn>",
+        "hasync": "<hasync><synctoip>10.0.0.2</synctoip></hasync>",
+        "acb": "<acb><enable/></acb>",
+    }
+    base.update(overrides)
+    system = ("<system>"
+              f"<hostname>{base['hostname']}</hostname>{base['dnsserver']}{base['motd']}"
+              f"<timezone>{base['timezone']}</timezone>{base['webgui']}{base['ssh']}"
+              f"{base['users']}{base['authserver']}{base['acb']}</system>")
+    return ("<pfsense>" + system +
+            f"<filter>{base['rules']}</filter>{base['snmpd']}{base['syslog']}"
+            f"{base['unbound']}{base['openvpn']}{base['hasync']}</pfsense>")
+
+
+class _Conn:
+    def __init__(self, config, version="2.7.2", packages="pfSense-pkg-snmp"):
+        self.config, self.version, self.packages = config, version, packages
+
+    def run(self, command):
+        if command == C.VERSION_COMMAND:
+            return self.version
+        if command == C.COMMANDS["PFSENSE_PACKAGES"]:
+            return self.packages
+        return self.config
+
+
+def _dump(config=None, **overrides):
+    return C.collect(_Conn(config if config is not None else _config(**overrides)))
+
+
+def _findings(dump):
+    report = evaluate(dump, R.rules_for(dump), R.JSON_SECTIONS)
+    return {f["id"]: f for f in report["findings"]}
+
+
+def test_the_rule_set_is_the_benchmark():
+    rules = R.all_rules()
+    assert len(rules) == 34  # 33 CIS controls plus the release gate
+    assert len({r.section for r in rules}) == 34
+    assert [r for r in rules if r.source == "Beyond CIS"] == [rules[0]]
+    assert sum(1 for r in rules if r.manual) == 4
+
+
+def test_a_compliant_firewall_passes_every_automatic_check():
+    findings = _findings(_dump())
+    failed = [fid for fid, f in findings.items() if not f["manual"] and not f["error"] and not f["compliant"]]
+    assert not failed, failed
+
+
+@pytest.mark.parametrize("overrides,rule", [
+    ({"hostname": "pfsense"}, "PFSENSE-1.4"),
+    ({"dnsserver": ""}, "PFSENSE-1.5"),
+    ({"webgui": "<webgui><protocol>http</protocol></webgui>"}, "PFSENSE-1.8"),
+    ({"webgui": "<webgui><webguisessiontimeout>60</webguisessiontimeout></webgui>"}, "PFSENSE-2.1"),
+    ({"webgui": "<webgui><loginprotectionthreshold>50</loginprotectionthreshold></webgui>"},
+     "PFSENSE-3.2"),
+    ({"webgui": "<webgui><loginprotectionblocktime>60</loginprotectionblocktime></webgui>"},
+     "PFSENSE-3.3"),
+    ({"users": "<user><name>admin</name><scope>user</scope></user>"}, "PFSENSE-2.4"),
+    ({"users": "<user><name>admin</name><scope>system</scope><bcrypt_hash>x</bcrypt_hash></user>"
+               "<user><name>guest</name><scope>user</scope></user>"}, "PFSENSE-3.1"),
+    ({"snmpd": "<snmpd><enable>on</enable></snmpd>"}, "PFSENSE-5.1.2"),
+    ({"unbound": "<unbound></unbound>"}, "PFSENSE-5.3.1"),
+    ({"syslog": "<syslog></syslog>"}, "PFSENSE-6.1"),
+    ({"hasync": "<hasync></hasync>"}, "PFSENSE-1.9"),
+])
+def test_a_weak_setting_fails_its_check(overrides, rule):
+    assert _findings(_dump(**overrides))[rule]["compliant"] is False
+
+
+@pytest.mark.parametrize("rule_block,rule", [
+    ("<rule><type>pass</type><source>10.0.0.0/8</source><destination>any</destination><log/></rule>",
+     "PFSENSE-4.1.1"),
+    ("<rule><type>pass</type><source>any</source><destination>10.9.9.9</destination><log/></rule>",
+     "PFSENSE-4.1.2"),
+    ("<rule><type>pass</type><source>10.0.0.0/8</source><destination><port>any</port></destination>"
+     "<log/></rule>", "PFSENSE-4.1.3"),
+    ("<rule><type>pass</type><source>10.0.0.0/8</source><destination>10.9.9.9</destination></rule>",
+     "PFSENSE-4.1.5"),
+])
+def test_a_weak_rule_fails_its_check(rule_block, rule):
+    assert _findings(_dump(rules=rule_block))[rule]["compliant"] is False
+
+
+def test_a_block_rule_with_any_is_not_an_allow_rule():
+    """4.1.1-4.1.3 are about allow rules; a deny rule with any is the point of a deny."""
+    block = ("<rule><type>block</type><source>any</source><destination>any</destination>"
+             "<log/></rule>")
+    findings = _findings(_dump(rules=block))
+    assert findings["PFSENSE-4.1.1"]["compliant"] is True
+    assert findings["PFSENSE-4.1.2"]["compliant"] is True
+
+
+def test_openvpn_weak_crypto_is_flagged():
+    vpn = ("<openvpn><openvpn-server><tls>key</tls><data_ciphers>BF-CBC</data_ciphers>"
+           "<auth-digest>MD5</auth-digest><certref>corp-vpn</certref></openvpn-server></openvpn>")
+    findings = _findings(_dump(openvpn=vpn))
+    assert findings["PFSENSE-5.5.1"]["compliant"] is False
+
+
+def test_the_vpn_portal_must_not_use_the_default_certificate():
+    vpn = ("<openvpn><openvpn-server><tls>key</tls><data_ciphers>AES-256-GCM</data_ciphers>"
+           "<auth-digest>SHA256</auth-digest><certref>webConfigurator</certref>"
+           "</openvpn-server></openvpn>")
+    assert _findings(_dump(openvpn=vpn))["PFSENSE-5.4.2"]["compliant"] is False
+
+
+def test_net_snmp_must_be_installed_for_its_check():
+    findings = _findings(C.collect(_Conn(_config(), packages="none")))
+    assert findings["PFSENSE-5.1.3"]["compliant"] is False
+
+
+def test_an_unreadable_configuration_is_not_scored_as_compliant():
+    dump = C.collect(_Conn("CMD_ERROR: cat: /cf/conf/config.xml: Permission denied"))
+    findings = _findings(dump)
+    assert findings["PFSENSE-1.4"]["error"] is True
+
+
+def test_the_release_gate():
+    assert R.rules_for(_dump())  # 2.7.2 is covered
+    with pytest.raises(ValueError, match="pfSense"):
+        R.rules_for(assemble({"PFSENSE_VERSION": "CMD_ERROR: no answer"}))
+
+
+def test_the_credentials_never_reach_the_dump():
+    config = ("<pfsense><system><user><name>admin</name><bcrypt_hash>$2y$hash</bcrypt_hash>"
+              "<password>plain</password></user></system>"
+              "<snmpd><community>public-ro</community></snmpd>"
+              "<openvpn><openvpn-server><tls_key>KEYMATERIAL</tls_key></openvpn-server></openvpn>"
+              "</pfsense>")
+    # The engine applies the module's redact() before the dump is stored or scored.
+    dump = C.redact(C.collect(_Conn(config)))
+    for secret in ("$2y$hash", "plain", "public-ro", "KEYMATERIAL"):
+        assert secret not in dump, secret
+    assert "<bcrypt_hash>***</bcrypt_hash>" in dump
+
+
+def test_every_rule_has_a_hardening_state():
+    from app.modules.pfsense.hardening import TEMPLATES
+
+    for rule in R.all_rules():
+        assert rule.id in TEMPLATES.templates, rule.id
+
+
+def test_the_connector_is_registered():
+    from app.modules.benchmark.connectors import get_connector
+
+    conn = get_connector("ssh_pfsense")
+    assert conn.key == "ssh_pfsense"
+    assert "ssh_username" in conn.request_fields
+
+
+def test_the_family_reaches_the_audit():
+    from app.core.target_catalog import TARGETS
+    from app.modules.benchmark.registry import spec_map
+    from app.utils.device_classification import infer_device_family
+
+    assert "pfsense" in {t.family for t in TARGETS}
+    assert spec_map()["pfsense"].label == "pfSense"
+
+    class _Asset:
+        os_name = "pfSense 2.7.2"
+        asset_name = "edge-fw-01"
+        device_type = None
+        description = ""
+
+    assert infer_device_family(_Asset()) == "pfsense"

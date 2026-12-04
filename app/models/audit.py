@@ -39,6 +39,7 @@ class DeviceType(str, enum.Enum):
     MIKROTIK = "mikrotik"
     EXCHANGE = "exchange"
     VCENTER = "vcenter"
+    PFSENSE = "pfsense"
     LINUX = "linux"
     WINDOWS = "windows"
     FORTINET = "fortinet"

@@ -154,6 +154,7 @@ COVERED = {
     ('/api/audit/mssql/asset/{asset_id}/history', 'GET'): 'session owner filter (assert_session_access)',
     ('/api/audit/mysql/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
     ('/api/audit/sophos/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
+    ('/api/audit/pfsense/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
     ('/api/audit/nginx/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
     ('/api/audit/oracle/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
     ('/api/audit/postgresql/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',

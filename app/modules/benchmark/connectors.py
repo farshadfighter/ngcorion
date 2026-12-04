@@ -679,6 +679,52 @@ class ESXiConnector(SSHConnector):
             runner.disconnect()
 
 
+# ── SSH to a pfSense firewall (FreeBSD, no sudo) ─────────────────────────
+
+class PfSenseConnector(SSHConnector):
+    """pfSense gives the administrator account a FreeBSD shell; the account runs
+    the read-only commands directly, so no sudo password is collected."""
+    key = "ssh_pfsense"
+    request_fields = {
+        "ssh_username": (str, Field("admin", min_length=1,
+                                    description="pfSense administrator account, not stored")),
+        "ssh_password": (str, Field(..., min_length=1, description="Password, not stored")),
+        "ssh_port": (int, Field(22, ge=1, le=65535)),
+    }
+    credential_fields = [
+        CredentialField(name="ssh_username", label="SSH Username", type="text", required=True,
+                        default="admin"),
+        CredentialField(name="ssh_password", label="SSH Password", type="password", required=True),
+        CredentialField(name="ssh_port", label="SSH Port", type="number", default="22"),
+    ]
+    required_for_schedule = frozenset({"ssh_username", "ssh_password"})
+
+    @contextmanager
+    def open(self, ip: str, creds: Dict[str, Any]):
+        """Connect to a pfSense firewall over SSH. SSH must be enabled in System >
+        Advanced > Admin Access first; a host that does not answer with the pfSense
+        configuration is refused rather than audited as an empty device."""
+        from app.core.ssh_exceptions import SSHAuthenticationError, SSHConnectionError
+        from app.modules.linux.common.fast_ssh_runner import HardeningSSHRunner
+        runner = HardeningSSHRunner(ip=ip, username=creds.get("ssh_username") or "admin",
+                                    password=creds["ssh_password"], port=self.port_of(creds),
+                                    max_retries=2)
+        try:
+            runner.connect()
+        except SSHAuthenticationError as exc:
+            raise PermissionError(str(exc)) from exc
+        except SSHConnectionError as exc:
+            raise ConnectionError(str(exc)) from exc
+        try:
+            conn = SSHConnection(runner, as_root=True)
+            probe = conn.run("head -3 /etc/version 2>/dev/null; uname -s")
+            if "FreeBSD" not in probe and not re.search(r"\d+\.\d+", probe):
+                raise ConnectionError(f"{ip} is not a pfSense firewall: {_first_line(probe)[:120]}")
+            yield conn
+        finally:
+            runner.disconnect()
+
+
 # ── SSH + nginx configuration edits ──────────────────────────────────────
 
 class NginxConnector(SSHConnector):
@@ -968,7 +1014,7 @@ CONNECTORS: Dict[str, Connector] = {"winrm": WinRMConnector(), "ssh": SSHConnect
                                     "ssh_bigip": BIGIPConnector(), "ssh_gaia": GaiaConnector(),
                                     "ssh_huawei": HuaweiConnector(), "ssh_h3c": H3CConnector(),
                                     "ssh_mikrotik": MikroTikConnector(),
-                                    "ssh_esxi": ESXiConnector(),
+                                    "ssh_esxi": ESXiConnector(), "ssh_pfsense": PfSenseConnector(),
                                     "ssh_nginx": NginxConnector(), "sophos_api": SophosConnector()}
 
 
