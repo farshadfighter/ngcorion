@@ -1,13 +1,16 @@
 """
-MariaDB remediation.
+MariaDB remediation, one entry per control of the CIS MariaDB 10.11 Benchmark
+v1.0.0.
 
 A dynamic variable is changed with SET GLOBAL and written to an option file the
 server reads, so it applies at once and survives a restart. Each fix is verified
 by comparing the variable with the value and printing PASS or FAIL - the
 hardening service counts only a fix that printed PASS.
 
-Startup-only settings (bind-address, TLS certificates, symbolic links, log_error)
-and changes that remove accounts or privileges are manual: they need a restart or
+File modes are fixed with chmod/chown on the path the server itself reports, and
+verified with stat. Startup-only settings (bind-address, TLS certificates,
+symbolic links, log_error, log_bin, secure_file_priv, encrypt_binlog) and every
+change that removes an account or a privilege are manual: they need a restart or
 a decision about who may still connect.
 """
 
@@ -19,95 +22,231 @@ TEMPLATES = TemplateSet()
 _CONF_DIR = "/etc/mysql/mariadb.conf.d"
 _CONF_FILE = f"{_CONF_DIR}/99-ngcorion.cnf"
 
+# Resolve the paths the server reports, in the same way the audit does.
+_LOOKUP = ("H=$(mariadbd --verbose --help 2>/dev/null || mysqld --verbose --help 2>/dev/null); "
+           "v() { echo \"$H\" | awk -v k=\"$1\" '$1==k { if ($2 !~ /^\\(No/) print $2; exit }'; }; "
+           "D=$(v datadir); D=${D%/}/; "
+           "abs() { case \"$1\" in ''|stderr|ON|OFF|TRUE|FALSE) ;; /*) echo \"$1\" ;; "
+           "*) echo \"$D${1#./}\" ;; esac; }; ")
+
 
 def _persist(name: str, value: str) -> str:
     """Append the setting to the drop-in file MariaDB reads last."""
-    return (f"mkdir -p {_CONF_DIR}; printf '[mysqld]\\n{name} = {value}\\n' >> {_CONF_FILE}")
+    return f"mkdir -p {_CONF_DIR}; printf '[mysqld]\\n{name} = {value}\\n' >> {_CONF_FILE}"
 
 
 def _check(name: str, value: str) -> str:
     return SQL_PREFIX + f"SELECT IF(@@{name} = {value}, 'PASS', 'FAIL')"
 
 
-def _set(sec: str, name: str, value: str, description: str, warning: str = None) -> None:
+def _set(sec: str, name: str, value: str, description: str, warning: str = None,
+         persist: bool = True) -> None:
+    statements = [SQL_PREFIX + f"SET GLOBAL {name} = {value}"]
+    if persist:
+        statements.append(_persist(name, value))
     TEMPLATES.add(HardeningTemplate(
         check_id=f"MDB-{sec}",
         description=description,
-        statements=[SQL_PREFIX + f"SET GLOBAL {name} = {value}", _persist(name, value)],
+        statements=statements,
         verify_statements=[_check(name, value)],
         warning=warning,
     ))
 
 
-# ── dynamic settings ─────────────────────────────────────────────────────
+def _mode(sec: str, expr: str, mode: str, description: str, warning: str = None) -> None:
+    """chmod/chown one path (the shell expression `expr` yields it) and verify
+    with stat. A path that does not exist passes: the log is not in use."""
+    fix = _LOOKUP + (f'P={expr}; if [ -n "$P" ] && [ -e "$P" ]; then chmod {mode} "$P"; '
+                     'chown mysql:mysql "$P"; fi; true')
+    verify = _LOOKUP + (f'P={expr}; if [ ! -e "$P" ]; then echo PASS; '
+                        f'elif [ "$(stat -c %a "$P" 2>/dev/null)" = "{mode}" ] && '
+                        '[ "$(stat -c %U "$P" 2>/dev/null)" = mysql ]; then echo PASS; '
+                        'else echo FAIL; fi')
+    TEMPLATES.add(HardeningTemplate(
+        check_id=f"MDB-{sec}", description=description,
+        statements=[fix], verify_statements=[verify], warning=warning))
 
-_set("2.3", "tls_version", "'TLSv1.2,TLSv1.3'", "Require TLS 1.2 or newer for every TLS connection.")
-_set("2.4", "local_infile", "0", "Disable LOAD DATA LOCAL so a client cannot make the server read "
-                                  "a file it controls.")
-_set("7.1", "general_log", "0", "Turn the general query log off; it writes every statement to disk.")
-_set("7.2", "slow_query_log", "1", "Record slow queries.")
-_set("7.3", "long_query_time", "2", "Define a slow query as one that runs longer than two seconds.",
-     warning="A threshold that is too low fills the slow log on a busy server.")
+
+def _plugin(sec: str, soname: str, description: str, extra=None) -> None:
+    statements = [f"SQL[ok=1968]:INSTALL SONAME '{soname}'"]
+    statements += list(extra or [])
+    statements.append(_persist("plugin_load_add", soname))
+    TEMPLATES.add(HardeningTemplate(
+        check_id=f"MDB-{sec}", description=description, statements=statements,
+        verify_statements=[SQL_PREFIX + "SELECT IF((SELECT COUNT(*) FROM information_schema.PLUGINS "
+                                        f"WHERE PLUGIN_NAME = '{soname}' AND PLUGIN_STATUS = 'ACTIVE') "
+                                        "= 1, 'PASS', 'FAIL')"]))
+
+
+# ── 1 Installation ───────────────────────────────────────────────────────
 
 TEMPLATES.add(HardeningTemplate(
-    check_id="MDB-5.1",
-    description="Install and enable the simple_password_check plugin.",
-    statements=[SQL_PREFIX + "INSTALL SONAME 'simple_password_check'",
-                SQL_PREFIX + "SET GLOBAL simple_password_check_minimal_length = 12",
-                _persist("plugin_load_add", "simple_password_check")],
-    verify_statements=[SQL_PREFIX + "SELECT IF((SELECT COUNT(*) FROM information_schema.PLUGINS "
-                                    "WHERE PLUGIN_NAME = 'simple_password_check' AND PLUGIN_STATUS = 'ACTIVE') "
-                                    "= 1, 'PASS', 'FAIL')"],
-    warning="The plugin rejects new passwords shorter than the minimum; existing passwords are not "
-            "changed, but a short one must be replaced at its next change.",
+    check_id="MDB-1.2",
+    description="Run mariadbd as the mysql account, not root.",
+    statements=["sed -i 's/^user\\s*=.*/user = mysql/' /etc/mysql/mariadb.conf.d/50-server.cnf 2>/dev/null; "
+                "true"],
+    verify_statements=["P=$(pgrep -x mariadbd || pgrep -x mysqld); "
+                       "[ -n \"$P\" ] && [ \"$(ps -o user= -p $P | tr -d ' ')\" = mysql ] "
+                       "&& echo PASS || echo FAIL"],
+    requires_restart=True,
 ))
+TEMPLATES.add(HardeningTemplate(
+    check_id="MDB-1.3",
+    description="Remove the client history files.",
+    statements=["rm -f /root/.mysql_history /root/.mariadb_history /var/lib/mysql/.mysql_history "
+                "/home/*/.mysql_history /home/*/.mariadb_history 2>/dev/null; true"],
+    verify_statements=["[ -z \"$(ls /root/.mysql_history /root/.mariadb_history /home/*/.mysql_history "
+                       "/home/*/.mariadb_history 2>/dev/null)\" ] && echo PASS || echo FAIL"],
+))
+TEMPLATES.add(HardeningTemplate(
+    check_id="MDB-1.5",
+    description="Set the mysql account's shell to nologin.",
+    statements=["usermod -s /usr/sbin/nologin mysql 2>/dev/null || usermod -s /sbin/nologin mysql"],
+    verify_statements=["S=$(getent passwd mysql | cut -d: -f7); "
+                       "[ \"$S\" = /usr/sbin/nologin ] || [ \"$S\" = /sbin/nologin ] "
+                       "&& echo PASS || echo FAIL"],
+))
+TEMPLATES.manual("MDB-1.1", "Move the data directory to its own volume and point datadir at it.")
+TEMPLATES.manual("MDB-1.4", "Do not start MariaDB or its jobs with MYSQL_PWD in the environment; "
+                            "use an option file with mode 600.")
+TEMPLATES.manual("MDB-1.6", "Remove MYSQL_PWD from /etc/profile, /etc/profile.d and the root shell "
+                            "profiles.")
+TEMPLATES.manual("MDB-1.7", "Run the server under a sandbox (container, systemd sandboxing or an "
+                            "AppArmor profile).")
 
-# ── deliberate manual entries ────────────────────────────────────────────
+# ── 2 Backup, hardening and TLS ──────────────────────────────────────────
 
-TEMPLATES.manual("MDB-1.1", "Upgrade to a supported MariaDB release (10.6 or newer).")
-TEMPLATES.manual("MDB-1.2", "Run mariadbd as an unprivileged account, not root.")
-TEMPLATES.manual("MDB-2.1", "Set bind-address to the address the application uses (or skip-networking "
-                            "and keep the unix socket), then restart MariaDB.")
-TEMPLATES.manual("MDB-2.2", "Configure ssl_cert, ssl_key and ssl_ca, set have_ssl, and restart MariaDB.")
-TEMPLATES.manual("MDB-2.5", "Set skip-symbolic-links in the option file and restart MariaDB.")
-TEMPLATES.manual("MDB-3.1", "DROP USER ''@'localhost' and every other account with an empty name.")
-TEMPLATES.manual("MDB-3.2", "Set a password for each account that has none (ALTER USER ... IDENTIFIED BY) "
-                            "or switch it to unix_socket authentication.")
-TEMPLATES.manual("MDB-3.3", "Replace wildcard hosts ('%') with the addresses an account connects from.")
-TEMPLATES.manual("MDB-4.1", "DROP DATABASE test;")
-TEMPLATES.manual("MDB-4.2", "REVOKE FILE ON *.* FROM the accounts that hold it on a wildcard host.")
-TEMPLATES.manual("MDB-4.3", "REVOKE SUPER ON *.* FROM the accounts that hold it on a wildcard host.")
-TEMPLATES.manual("MDB-4.4", "Grant per-schema privileges instead of global ones.")
-TEMPLATES.manual("MDB-5.2", "Set password_lifetime for application accounts so a credential expires.")
-TEMPLATES.manual("MDB-6.1", "chmod 750 the data directory.")
-TEMPLATES.manual("MDB-6.2", "chmod 640 the option files; they may hold the password.")
-TEMPLATES.manual("MDB-6.3", "chmod 640 the error log.")
-TEMPLATES.manual("MDB-7.3", "Set log_error in the option file and restart MariaDB.")
-TEMPLATES.manual("MDB-7.4", "Install the server_audit plugin (INSTALL SONAME 'server_audit') and turn "
-                            "its logging on.")
+TEMPLATES.manual("MDB-2.1.1", "Document and follow a backup policy.")
+TEMPLATES.manual("MDB-2.1.2", "Restore a backup on a schedule and check it.")
+TEMPLATES.manual("MDB-2.1.3", "Create a dedicated backup account and an option file only root can read.")
+TEMPLATES.manual("MDB-2.1.4", "Encrypt the backups and keep them readable only by the backup account.")
+TEMPLATES.manual("MDB-2.1.5", "Set log_bin in the option file and expire_logs_days to the retention "
+                              "window; a restart is needed.")
+TEMPLATES.manual("MDB-2.1.6", "Keep a tested disaster recovery plan.")
+TEMPLATES.manual("MDB-2.1.7", "Include the option files and the grants in the backup.")
+TEMPLATES.manual("MDB-2.2", "Run the database on a host dedicated to it.")
+TEMPLATES.manual("MDB-2.3", "Use an option file or a prompt; never put a password on a command line.")
+TEMPLATES.manual("MDB-2.4", "Give each application its own account.")
+TEMPLATES.manual("MDB-2.5", "Generate a unique CA and certificate for this server (mariadb-install-db "
+                            "--auth-root-authentication-method=normal, or your own CA).")
+TEMPLATES.manual("MDB-2.6", "SET GLOBAL default_password_lifetime = 365, then for every account whose "
+                            "password_lifetime is 0 or above 365 run ALTER USER <name>@'<host>' PASSWORD "
+                            "EXPIRE INTERVAL 365 DAY. A per-account lifetime needs a decision about that "
+                            "account, so this is not applied automatically.")
+TEMPLATES.manual("MDB-2.7", "ALTER USER <name>@'<host>' ACCOUNT LOCK for the accounts that are not in use.")
+TEMPLATES.manual("MDB-2.8", "ALTER USER <name>@'localhost' IDENTIFIED VIA unix_socket for the local "
+                            "administrative accounts.")
+TEMPLATES.manual("MDB-2.9", "Set bind-address to the address the application uses (or skip-networking "
+                            "if nothing connects over TCP) in the option file and restart MariaDB.")
+_set("2.10", "tls_version", "'TLSv1.2,TLSv1.3'", "Require TLS 1.2 or newer for every TLS connection.")
+TEMPLATES.manual("MDB-2.11", "ALTER USER <name>@'<host>' REQUIRE X509 (or SUBJECT/ISSUER) for the "
+                             "accounts that connect over the network.")
+_set("2.12", "ssl_cipher", "'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:"
+                           "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384'",
+     "Restrict the TLS cipher list to approved ECDHE suites.",
+     warning="A client that cannot negotiate one of these suites can no longer connect.")
 
-# ── the expanded rule set ────────────────────────────────────────────────
+# ── 3 File permissions ───────────────────────────────────────────────────
 
-TEMPLATES.manual("MDB-2.6", "chmod 640 the ssl_key file (and 644 the certificate).")
-TEMPLATES.manual("MDB-2.7", "DROP USER ''@'<host>' for every host it exists on.")
-TEMPLATES.manual("MDB-2.8", "Set a password (or unix_socket authentication) for every account.")
-TEMPLATES.manual("MDB-2.9", "Set the mysql account's shell to /usr/sbin/nologin.")
-TEMPLATES.manual("MDB-2.10", "Set umask 007 (or 027) for the mysql account.")
-TEMPLATES.manual("MDB-3.4", "REVOKE GRANT OPTION from accounts that do not administer the server.")
-TEMPLATES.manual("MDB-3.5", "Review accounts whose password has not changed in a year.")
-TEMPLATES.manual("MDB-4.5", "Grant schema privileges to named application accounts, not to '%' hosts.")
-TEMPLATES.manual("MDB-4.6", "REVOKE DROP on application schemas from accounts that only read or "
-                            "write.")
-TEMPLATES.manual("MDB-4.7", "Avoid SQL SECURITY DEFINER on routines an application account may call.")
-TEMPLATES.manual("MDB-5.3", "Set simple_password_check_minimal_length and enable "
-                            "password_reuse_check.")
-TEMPLATES.manual("MDB-6.4", "chmod 640 the error log and 750 its directory.")
-TEMPLATES.manual("MDB-6.5", "chmod 640 the ssl_key file.")
-TEMPLATES.manual("MDB-7.5", "chmod 640 the binary log files.")
+_mode("3.1", '"$D"', "750", "Set the data directory to 750 and mysql:mysql.")
+_mode("3.2", '$(ls -1 "$(abs "$(v log-bin)")"* 2>/dev/null | head -1)', "660",
+      "Set the binary log files to 660 and mysql:mysql.")
+_mode("3.3", '$(abs "$(v log-error)")', "600", "Set the error log to 600 and mysql:mysql.")
+_mode("3.4", '$(abs "$(v slow-query-log-file)")', "660", "Set the slow query log to 660 and mysql:mysql.")
+_mode("3.5", '$(ls -1 "$(abs "$(v relay-log)")"* 2>/dev/null | head -1)', "660",
+      "Set the relay log files to 660 and mysql:mysql.")
+_mode("3.6", '$(abs "$(v general-log-file)")', "600", "Set the general log to 600 and mysql:mysql.")
+_mode("3.7", '$(abs "$(v ssl-key)")', "400", "Set the TLS private key to 400 and mysql:mysql.")
+_mode("3.8", '"$(v plugin-dir)"', "550", "Set the plugin directory to 550 and mysql:mysql; the server "
+                                         "must not be able to write to it.")
+_mode("3.9", '$(abs "$(v server-audit-file-path)")', "660",
+      "Set the server audit log to 660 and mysql:mysql.")
+_mode("3.10", '"$(v file-key-management-filename)"', "750",
+      "Set the file key management key file to 750 and mysql:mysql.",
+      warning="The key file must be configured first (see control 4.9); this fix only corrects the "
+              "mode of a file that already exists.")
 
+# ── 4 General hardening ──────────────────────────────────────────────────
 
-# ── a control only MariaDB 11.4 carries ─────────────────────────────────
+TEMPLATES.manual("MDB-4.1", "Upgrade to the current MariaDB 10.11 minor release; minor releases carry "
+                            "the security fixes.")
+TEMPLATES.manual("MDB-4.2", "DROP DATABASE test; after checking that nothing uses it.")
+TEMPLATES.manual("MDB-4.3", "Remove allow-suspicious-udfs from the option files and the start-up "
+                            "command, then restart MariaDB.")
+_set("4.4", "local_infile", "0", "Disable LOAD DATA LOCAL so a client cannot make the server read a "
+                                 "file it controls.")
+TEMPLATES.manual("MDB-4.5", "Remove skip-grant-tables from the option files and the start-up command, "
+                            "then restart MariaDB.")
+TEMPLATES.manual("MDB-4.6", "Set skip-symbolic-links in the option file and restart MariaDB.")
+TEMPLATES.manual("MDB-4.7", "Set secure_file_priv to a directory only the server can write, or to NULL "
+                            "to disable file import and export, then restart MariaDB.")
+_set("4.8", "sql_mode", "CONCAT_WS(',', NULLIF(@@sql_mode, ''), 'STRICT_ALL_TABLES')",
+     "Add STRICT_ALL_TABLES to sql_mode.", persist=False,
+     warning="sql_mode is not written to an option file by this fix; add the same value to the option "
+             "file so it survives a restart.")
+TEMPLATES.manual("MDB-4.9", "Create /etc/mysql/encryption/keyfile and keyfile.key (mode 750, mysql:mysql), "
+                            "load file_key_management with plugin_load_add, and create the tables with "
+                            "ENCRYPTED=YES.")
 
-_set("2.11", "require_secure_transport", "ON", "Refuse any connection that is not over TLS.",
-     warning="A client without TLS is refused outright; confirm every client supports TLS "
-             "before applying this.")
+# ── 5 Privileges (manual: the document marks every one Manual) ───────────
+
+TEMPLATES.manual("MDB-5.1", "Grant per-schema privileges instead of global ones.")
+TEMPLATES.manual("MDB-5.2", "REVOKE FILE ON *.* FROM <account>; grant it only to the administrators.")
+TEMPLATES.manual("MDB-5.3", "REVOKE PROCESS ON *.* FROM <account>; grant it only to the administrators.")
+TEMPLATES.manual("MDB-5.4", "REVOKE SUPER ON *.* FROM <account>; grant it only to the administrators.")
+TEMPLATES.manual("MDB-5.5", "REVOKE SHUTDOWN ON *.* FROM <account>.")
+TEMPLATES.manual("MDB-5.6", "REVOKE CREATE USER ON *.* FROM <account>.")
+TEMPLATES.manual("MDB-5.7", "REVOKE GRANT OPTION ON *.* FROM <account>.")
+TEMPLATES.manual("MDB-5.8", "REVOKE REPLICATION SLAVE ON *.* FROM the accounts that do not replicate.")
+TEMPLATES.manual("MDB-5.9", "Grant DML/DDL per schema to named accounts, not globally.")
+TEMPLATES.manual("MDB-5.10", "Define routines with a dedicated, least-privileged DEFINER and SQL SECURITY "
+                             "INVOKER where possible.")
+
+# ── 6 Logging ────────────────────────────────────────────────────────────
+
+TEMPLATES.manual("MDB-6.1", "Set log_error to an absolute path in the option file and restart MariaDB.")
+TEMPLATES.manual("MDB-6.2", "Set log_bin to a path outside /, /var and /usr, then restart MariaDB.")
+_set("6.3", "log_warnings", "2", "Record aborted connections and refused access in the error log.")
+_plugin("6.4", "server_audit", "Install and enable the server_audit plugin.")
+TEMPLATES.manual("MDB-6.5", "Load server_audit with FORCE_PLUS_PERMANENT (server_audit = "
+                            "FORCE_PLUS_PERMANENT in the option file) and restart MariaDB.")
+TEMPLATES.manual("MDB-6.6", "Set encrypt_binlog = ON with the file key management plugin loaded, then "
+                            "restart MariaDB.")
+
+# ── 7 Authentication ─────────────────────────────────────────────────────
+
+TEMPLATES.manual("MDB-7.1", "ALTER USER <name> IDENTIFIED VIA mysql_native_password USING "
+                            "PASSWORD('<new>') for every account on mysql_old_password.")
+TEMPLATES.manual("MDB-7.2", "Remove password values from the option files; use a defaults file with mode "
+                            "600 and pass it with --defaults-file.")
+TEMPLATES.manual("MDB-7.3", "Move every account to unix_socket, ed25519 or another strong plugin: ALTER "
+                            "USER <name>@'<host>' IDENTIFIED VIA ed25519 USING PASSWORD('<new>').")
+_plugin("7.4", "simple_password_check", "Install simple_password_check and set the password policy.",
+        extra=[SQL_PREFIX + "SET GLOBAL simple_password_check_minimal_length = 14",
+               SQL_PREFIX + "SET GLOBAL strict_password_validation = ON",
+               _persist("simple_password_check_minimal_length", "14"),
+               _persist("strict_password_validation", "ON")])
+TEMPLATES.manual("MDB-7.5", "ALTER USER <name>@'%' ... to a specific host, or DROP the account.")
+TEMPLATES.manual("MDB-7.6", "DROP USER ''@'localhost' and every other account with an empty name.")
+TEMPLATES.manual("MDB-7.7", "Install password_reuse_check and set password_reuse_check_interval.")
+
+# ── 8 Transport security ─────────────────────────────────────────────────
+
+_set("8.1", "require_secure_transport", "ON",
+     "Refuse every connection that does not use TLS.",
+     warning="The server must already have ssl_cert, ssl_key and ssl_ca configured, or every "
+             "connection, including the audit's own, is refused after this change.")
+TEMPLATES.manual("MDB-8.2", "ALTER USER <name>@'<host>' REQUIRE SSL for the accounts that connect over "
+                            "the network.")
+TEMPLATES.manual("MDB-8.3", "Set max_connections and a per-account MAX_USER_CONNECTIONS for the "
+                            "application accounts.")
+
+# ── 9 Replication security ───────────────────────────────────────────────
+
+TEMPLATES.manual("MDB-9.1", "Use TLS for replication: CHANGE MASTER TO ... MASTER_SSL=1, MASTER_SSL_CA=...")
+TEMPLATES.manual("MDB-9.2", "CHANGE MASTER TO MASTER_SSL_VERIFY_SERVER_CERT = 1 on the replica.")
+TEMPLATES.manual("MDB-9.3", "REVOKE SUPER FROM the replication account; it needs only REPLICATION SLAVE.")
+TEMPLATES.manual("MDB-9.4", "Restrict the replication TLS ciphers with MASTER_SSL_CIPHER to the approved "
+                            "list.")
+TEMPLATES.manual("MDB-9.5", "Require a client certificate from the replicas: MASTER_SSL_CA plus "
+                            "REQUIRE X509 for the replication account.")
