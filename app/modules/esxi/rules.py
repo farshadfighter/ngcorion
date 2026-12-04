@@ -142,6 +142,18 @@ def version(d) -> str:
     return section(d, "ESXI_VERSION").strip().splitlines()[0] if section(d, "ESXI_VERSION").strip() else ""
 
 
+def loghost(d) -> str:
+    """The configured remote syslog host, or "" when none is set."""
+    v = (adv(d, "/Syslog/global/logHost") or kv_section(d, "SYSLOG").get("Remote Host") or "").strip()
+    return "" if v.lower() in ("<none>", "none") else v
+
+
+def lockdown(d) -> str:
+    """The host's lockdown mode as vim-cmd reports it."""
+    m = re.search(r'"([A-Za-z]+)"', section(d, "LOCKDOWN"))
+    return m.group(1) if m else "unknown"
+
+
 def _names(items, limit=15) -> str:
     items = list(items)
     if not items:
@@ -217,196 +229,268 @@ def _policy_rule(rules, sec, title, field, remediation):
 
 
 def build_rules() -> List[BenchmarkRule]:
-    """All CIS ESXi rules, in the benchmark's order: install, communication, logging, access, console,
-    storage, network, virtual machines.
+    """All 134 controls of the CIS VMware ESXi 9.0 Benchmark (v1.0.0), numbered
+    as that document numbers them. The 8.0 document carries the same list.
+
+    A control the document calls Manual is reported for review (with the host's
+    current value as evidence) and never scored; the rest are decided from the
+    collected configuration.
     """
     r: List[BenchmarkRule] = []
 
-    # 1 Install ───────────────────────────────────────────────────────────
-    _manual(r, "1.1", "Ensure ESXi is properly patched", "high",
-            "Apply the current ESXi patch release; compare the build with VMware's release notes.",
-            lambda d: section(d, "ESXI_VERSION").strip().replace("\n", " · "), sections=["ESXI_VERSION"])
-    _rule(r, "1.2", "Ensure the Image Profile VIB acceptance level is configured properly", "high",
-          lambda d: section(d, "ACCEPTANCE").strip() in ("VMwareCertified", "VMwareAccepted", "PartnerSupported"),
-          lambda d: f"acceptance level = {section(d, 'ACCEPTANCE').strip()}",
-          "esxcli software acceptance set --level=PartnerSupported", ["ACCEPTANCE"])
+    def man(sec, title, severity, guidance, evidence=None, level="L1", sections=()):
+        _manual(r, sec, title, severity, guidance, evidence, level=level, sections=sections)
+
+    def auto(sec, title, severity, check, evidence, remediation, level="L1", sections=()):
+        _rule(r, sec, title, severity, check, evidence, remediation, sections, level=level)
+
+    def av(sec, title, severity, path, ok, remediation, level="L1"):
+        _adv_rule(r, sec, title, severity, path, ok, remediation, level=level)
+
+    def show(name):
+        return lambda d: section(d, name).strip().replace("\n", " · ") or "(no answer)"
+
+    def adv_show(path):
+        def evidence(d):
+            v = adv(d, path)
+            return f"{path.strip('/').replace('/', '.')} = " + (repr(v) if v is not None else "not present on this host")
+        return evidence
+
+    # 1 Host hardware ─────────────────────────────────────────────────────
+    man("1.1", "Host hardware must have auditable, authentic, and up to date system & device firmware",
+        "high", "Track firmware versions in the hardware inventory and update them with the vendor's tool.")
+    man("1.2", "Host hardware must enable UEFI Secure Boot", "high",
+        "Enable Secure Boot in the server firmware settings (requires UEFI boot).")
+    man("1.3", "Host hardware must enable Intel TXT, if available", "medium",
+        "Enable Intel TXT in the firmware settings where the CPU and firmware support it.")
+    man("1.4", "Host hardware must enable and configure a TPM 2.0", "high",
+        "Enable the TPM 2.0 in the firmware, clear it, and let ESXi take ownership.",
+        show("ENCRYPTION"), sections=["ENCRYPTION"])
+    man("1.5", "Host integrated hardware management controller must be secure", "high",
+        "Change the BMC defaults, disable unused services and restrict the management network.")
+    man("1.6", "Host integrated hardware management controller must enable time synchronization", "medium",
+        "Point the BMC at the organisation's NTP servers.")
+    man("1.7", "Host integrated hardware management controller must enable remote logging of events", "medium",
+        "Configure the BMC to send its event log to the central syslog collector.")
+    man("1.8", "Host integrated hardware management controller must secure authentication", "high",
+        "Use named BMC accounts with strong authentication (LDAP/AD where supported) and no shared root.",
+        level="L2")
+    man("1.9", "Host hardware must enable AMD SEV-ES, if available", "medium",
+        "Enable AMD SEV-ES in the firmware and in the VM's advanced settings where the CPU supports it.",
+        level="L2")
+    man("1.10", "Host hardware must enable Intel SGX, if available", "medium",
+        "Enable Intel SGX in the firmware where the CPU supports it.", level="L2")
+    man("1.11", "Host hardware must secure unused external hardware ports", "medium",
+        "Disable or physically block unused USB and other external ports in the firmware.", level="L2")
+    man("1.12", "Host integrated hardware management controller must deactivate internal networking", "medium",
+        "Disable the BMC's internal/OS-to-BMC network interface where the firmware allows it.", level="L2")
+
+    # 2 Software and services ─────────────────────────────────────────────
+    man("2.1", "Host must run software that has not reached End of General Support status", "high",
+        "Upgrade to a release VMware still supports (check the interoperability matrix).",
+        lambda d: version(d) or "(version unknown)", sections=["ESXI_VERSION"])
+    man("2.2", "Host must have all software updates installed", "high",
+        "Apply the current ESXi patch release; compare the build with VMware's release notes.",
+        lambda d: version(d) or "(version unknown)", sections=["ESXI_VERSION"])
+    man("2.3", "Host must enable Secure Boot enforcement", "high",
+        "esxcli system settings encryption set --require-secure-boot=T (needs UEFI Secure Boot and a TPM).",
+        lambda d: f"Require Secure Boot = {kv_section(d, 'ENCRYPTION').get('Require Secure Boot')}",
+        sections=["ENCRYPTION"])
+    auto("2.4", "Host image profile acceptance level must be PartnerSupported or higher", "high",
+         lambda d: section(d, "ACCEPTANCE").strip() in ("VMwareCertified", "VMwareAccepted", "PartnerSupported"),
+         lambda d: f"acceptance level = {section(d, 'ACCEPTANCE').strip()}",
+         "esxcli software acceptance set --level=PartnerSupported", sections=["ACCEPTANCE"])
 
     def community_vibs(d):
         return [ln.split("|")[0] for ln in section(d, "VIBS").splitlines()
                 if ln.count("|") >= 3 and ln.split("|")[3] == "CommunitySupported"]
-    _manual(r, "1.3", "Ensure no unauthorized kernel modules are loaded on the host", "high",
-            "Remove community-supported VIBs and drivers that are not approved.",
-            lambda d: "CommunitySupported VIBs: " + _names(community_vibs(d)), sections=["VIBS"])
-    _rule(r, "1.4", "Ensure the host enforces Secure Boot", "high",
-          lambda d: _true(kv_section(d, "ENCRYPTION").get("Require Secure Boot")),
-          lambda d: f"Require Secure Boot = {kv_section(d, 'ENCRYPTION').get('Require Secure Boot')}",
-          "esxcli system settings encryption set --require-secure-boot=T (needs UEFI Secure Boot and a TPM).",
-          ["ENCRYPTION"], level="L2")
-    _rule(r, "1.5", "Ensure the host configuration is protected with a TPM", "medium",
-          lambda d: kv_section(d, "ENCRYPTION").get("Mode") == "TPM",
-          lambda d: f"configuration encryption mode = {kv_section(d, 'ENCRYPTION').get('Mode')}",
-          "esxcli system settings encryption set --mode=TPM (needs a TPM 2.0).", ["ENCRYPTION"], level="L2")
-    _rule(r, "1.6", "Ensure only executables from installed VIBs can run (execInstalledOnly)", "high",
-          lambda d: _true(kv_section(d, "ENCRYPTION").get("Require Executables Only From Installed VIBs"))
-          or adv(d, "/VMkernel/Boot/execInstalledOnly") == "1",
-          lambda d: (f"Require Executables Only From Installed VIBs = "
-                     f"{kv_section(d, 'ENCRYPTION').get('Require Executables Only From Installed VIBs')}; "
-                     f"VMkernel.Boot.execInstalledOnly = {adv(d, '/VMkernel/Boot/execInstalledOnly')}"),
-          "esxcli system settings encryption set --require-exec-installed-only=T", ["ENCRYPTION", "ADVANCED"])
+    man("2.5", "Host must only run binaries delivered via signed VIB", "high",
+        "Remove community-supported VIBs and drivers that are not approved.",
+        lambda d: "CommunitySupported VIBs: " + _names(community_vibs(d)), sections=["VIBS"])
 
-    # 2 Communication ─────────────────────────────────────────────────────
-    def ntp(d):
-        return kv_section(d, "NTP")
-    _rule(r, "2.1", "Ensure NTP time synchronization is configured properly", "medium",
-          lambda d: _true(ntp(d).get("Enabled")) and bool(ntp(d).get("Server")),
-          lambda d: f"NTP enabled = {ntp(d).get('Enabled')}, servers = {ntp(d).get('Server') or 'none'}",
-          "esxcli system ntp set -s <server> -e true", ["NTP"])
-    _rule(r, "2.2", "Ensure the ESXi host firewall is enabled and drops by default", "high",
-          lambda d: firewall(d)[0].get("Default Action") == "DROP" and _true(firewall(d)[0].get("Enabled")),
-          lambda d: f"default action = {firewall(d)[0].get('Default Action')}, enabled = {firewall(d)[0].get('Enabled')}",
-          "esxcli network firewall set --default-action=false --enabled=true", ["FIREWALL"])
+    def ntp_servers(d):
+        return [s for s in (kv_section(d, "NTP").get("Server") or "").split(",") if s.strip()]
+    auto("2.6", "Host must have reliable time synchronization sources", "medium",
+         lambda d: len(ntp_servers(d)) >= 2,
+         lambda d: f"NTP servers = {_names(ntp_servers(d))}", 
+         "esxcli system ntp set -s <server1> -s <server2> -e true", sections=["NTP"])
+    man("2.7", "Host must have time synchronization services enabled and running", "medium",
+        "esxcli system ntp set -e true; /etc/init.d/ntpd start",
+        lambda d: f"NTP enabled = {kv_section(d, 'NTP').get('Enabled')}; ntpd: {service_text(d, 'ntpd')}",
+        sections=["NTP", "SERVICES"])
+    man("2.8", "Host must require TPM-based configuration encryption", "high",
+        "esxcli system settings encryption set --mode=TPM (needs a TPM 2.0).",
+        lambda d: f"configuration encryption mode = {kv_section(d, 'ENCRYPTION').get('Mode')}",
+        sections=["ENCRYPTION"])
+    man("2.9", "Host must not suppress warnings about unmitigated hyperthreading vulnerabilities", "medium",
+        "esxcli system settings advanced set -o /UserVars/SuppressHyperthreadWarning -i 0",
+        adv_show("/UserVars/SuppressHyperthreadWarning"), sections=["ADVANCED"])
+    av("2.10", "Host must restrict inter-VM transparent page sharing", "medium", "/Mem/ShareForceSalting",
+       lambda v: v == "2", "esxcli system settings advanced set -o /Mem/ShareForceSalting -i 2")
+    man("2.11", "Host must use sufficient entropy for cryptographic operations", "medium",
+        "Keep the host's entropy sources enabled; do not disable /dev/random hardware sources.")
+    man("2.12", "Host must enable volatile key destruction", "medium",
+        "Set the host's key-persistence policy so keys are not kept in memory after use.", level="L2")
 
+    # 3 Access and authentication ─────────────────────────────────────────
+    auto("3.1", "Host should deactivate SSH", "high", lambda d: service_off(d, "SSH"),
+         lambda d: (f"SSH: {service_text(d, 'SSH')} (this audit connects over SSH; disable it once auditing "
+                    "and hardening are done)"),
+         "vim-cmd hostsvc/disable_ssh; vim-cmd hostsvc/stop_ssh", sections=["SERVICES"])
+    auto("3.2", "Host must deactivate the ESXi shell", "high", lambda d: service_off(d, "ESXShell"),
+         lambda d: f"ESXi shell: {service_text(d, 'ESXShell')}",
+         "vim-cmd hostsvc/disable_esx_shell; vim-cmd hostsvc/stop_esx_shell", sections=["SERVICES"])
+    av("3.3", "Host must deactivate the ESXi Managed Object Browser (MOB)", "medium",
+       "/Config/HostAgent/plugins/solo/enableMob", lambda v: v == "0",
+       "esxcli system settings advanced set -o /Config/HostAgent/plugins/solo/enableMob -i 0")
+    man("3.4", "Host must deactivate SLP", "high",
+        "/etc/init.d/slpd stop; chkconfig slpd off; esxcli network firewall ruleset set -r CIMSLP -e 0",
+        lambda d: f"slpd: {service_text(d, 'slpd')}", sections=["SERVICES"])
+    man("3.5", "Host must deactivate CIM", "medium",
+        "Stop sfcbd-watchdog where CIM is not used (/etc/init.d/sfcbd-watchdog stop; chkconfig sfcbd-watchdog off).",
+        lambda d: f"sfcbd-watchdog: {service_text(d, 'sfcbd-watchdog')}", sections=["SERVICES"])
+    man("3.6", "Host should deactivate SNMP", "medium",
+        "esxcli system snmp set --enable=false where SNMP is not required.",
+        lambda d: f"SNMP enabled = {kv_section(d, 'SNMP').get('Enable')}, communities = "
+                  f"{kv_section(d, 'SNMP').get('Communities') or 'none'}", sections=["SNMP"])
+    av("3.7", "Host must automatically terminate idle DCUI sessions", "low", "/UserVars/DcuiTimeOut",
+       _int_between(1, 600), "esxcli system settings advanced set -o /UserVars/DcuiTimeOut -i 600")
+    av("3.8", "Host must automatically terminate idle shells", "medium", "/UserVars/ESXiShellInteractiveTimeOut",
+       _int_between(1, 300), "esxcli system settings advanced set -o /UserVars/ESXiShellInteractiveTimeOut -i 300")
+    av("3.9", "Host must automatically deactivate shell services", "medium", "/UserVars/ESXiShellTimeOut",
+       _int_between(1, 3600), "esxcli system settings advanced set -o /UserVars/ESXiShellTimeOut -i 3600")
+    man("3.10", "Host must not suppress warnings that the shell is enabled", "low",
+        "esxcli system settings advanced set -o /UserVars/SuppressShellWarning -i 0",
+        adv_show("/UserVars/SuppressShellWarning"), sections=["ADVANCED"])
+    man("3.11", "Host must enforce password complexity", "high",
+        f"esxcli system settings advanced set -o /Security/PasswordQualityControl -s 'retry=3 {PASSWORD_POLICY}'",
+        adv_show("/Security/PasswordQualityControl"), sections=["ADVANCED"])
+    av("3.12", "Host must lock an account after a specified number of failed login attempts", "medium",
+       "/Security/AccountLockFailures", _int_between(1, 5),
+       "esxcli system settings advanced set -o /Security/AccountLockFailures -i 5")
+    av("3.13", "Host must unlock accounts after a specified timeout period", "medium", "/Security/AccountUnlockTime",
+       _int_between(900, 10 ** 9), "esxcli system settings advanced set -o /Security/AccountUnlockTime -i 900")
+    man("3.14", "Host must configure the password history setting to restrict the reuse of passwords", "medium",
+        "esxcli system settings advanced set -o /Security/PasswordHistory -i 5",
+        adv_show("/Security/PasswordHistory"), sections=["ADVANCED"])
+    man("3.15", "Host must be configured with an appropriate maximum password age", "medium",
+        "esxcli system settings advanced set -o /Security/PasswordMaxDays -i 90",
+        adv_show("/Security/PasswordMaxDays"), sections=["ADVANCED"])
+    man("3.16", "Host must configure a session timeout for the API", "medium",
+        "Configure the vSphere API session timeout in vCenter (Administration > System Configuration).")
+    man("3.17", "Host must automatically terminate idle host client sessions", "medium",
+        "esxcli system settings advanced set -o /UserVars/HostClientSessionTimeout -i 900",
+        adv_show("/UserVars/HostClientSessionTimeout"), sections=["ADVANCED"])
+    man("3.18", "Host must have an accurate DCUI.Access list", "high",
+        "esxcli system settings advanced set -o /DCUI/Access -s root (only accounts that may override lockdown).",
+        adv_show("/DCUI/Access"), sections=["ADVANCED"])
+    man("3.19", "Host must have an accurate Exception Users list", "high",
+        "Keep lockdown-mode exception users to service accounts that need direct host access.")
+    auto("3.20", "Host must enable lockdown mode", "high",
+         lambda d: lockdown(d) in ("lockdownNormal", "lockdownStrict"), lambda d: f"lockdown mode = {lockdown(d)}",
+         "Enable lockdown mode from vCenter (host > Configure > Security Profile).", sections=["LOCKDOWN"])
+    auto("3.21", "Host should enable strict lockdown mode", "medium", lambda d: lockdown(d) == "lockdownStrict",
+         lambda d: f"lockdown mode = {lockdown(d)}",
+         "Enable strict lockdown mode from vCenter (host > Configure > Security Profile).",
+         level="L2", sections=["LOCKDOWN"])
+    man("3.22", "Host must deny shell access for the dcui account", "high",
+        "Remove the dcui account's shell access (it must only run the DCUI).")
+    man("3.23", "Host must deny shell access for the vpxuser account", "medium",
+        "vpxuser is managed by vCenter; do not grant it shell access or use it for interactive logins.", level="L2")
+    man("3.24", "Host must display a login banner for the DCUI and Host Client", "low",
+        "esxcli system settings advanced set -o /Annotations/WelcomeMessage -s '<banner>'",
+        adv_show("/Annotations/WelcomeMessage"), sections=["ADVANCED"])
+    man("3.25", "Host must display a login banner for SSH connections", "low",
+        "esxcli system settings advanced set -o /Config/Etc/issue -s '<banner>'",
+        adv_show("/Config/Etc/issue"), sections=["ADVANCED"])
+    man("3.26", "Host must enable the highest version of TLS supported", "medium",
+        "Keep TLS 1.2 enabled (the highest ESXi supports) and do not lower the protocol set.")
+
+    # 4 Logging ───────────────────────────────────────────────────────────
+    man("4.1", "Host must configure a persistent log location for all locally stored system logs", "medium",
+        "Point Syslog.global.logDir at a persistent datastore.",
+        lambda d: (f"log directory = {kv_section(d, 'SYSLOG').get('Local Log Output')}, persistent = "
+                   f"{kv_section(d, 'SYSLOG').get('Local Log Output Is Persistent')}"), sections=["SYSLOG"])
+    auto("4.2", "Host must transmit system logs to a remote log collector", "high",
+         lambda d: bool(loghost(d)), lambda d: f"remote syslog host = {loghost(d) or 'none'}",
+         "esxcli system syslog config set --loghost=ssl://<collector>:1514; esxcli system syslog reload",
+         sections=["ADVANCED", "SYSLOG"])
+    man("4.3", "Host must log sufficient information for events", "medium",
+        "Keep the default log levels for the host agent and the vmkernel.")
+    man("4.4", "Host must set the logging informational level to info", "medium",
+        "esxcli system settings advanced set -o /Config/HostAgent/log/level -s info",
+        adv_show("/Config/HostAgent/log/level"), sections=["ADVANCED"])
+    man("4.5", "Host must deactivate log filtering", "medium",
+        "esxcli system settings advanced set -o /Syslog/global/logFilteringEnabled -i 0",
+        adv_show("/Syslog/global/logFilteringEnabled"), sections=["ADVANCED"])
+    man("4.6", "Host must enable audit record logging", "medium",
+        "esxcli system auditrecords local enable",
+        adv_show("/Syslog/global/auditRecord/storageEnable"), sections=["ADVANCED"])
+    man("4.7", "Host must configure a persistent log location for all locally stored audit records", "medium",
+        "Store audit records on a persistent datastore (esxcli system auditrecords local set --logdir).")
+    man("4.8", "Host must store one week of audit records", "medium",
+        "Size the audit record store (esxcli system auditrecords local set --logsize) for a week of records.")
+    man("4.9", "Host must transmit audit records to a remote log collector", "medium",
+        "esxcli system auditrecords remote enable",
+        adv_show("/Syslog/global/auditRecord/remoteEnable"), sections=["ADVANCED"])
+    man("4.10", "Host must verify certificates for TLS remote logging endpoints", "medium",
+        "esxcli system settings advanced set -o /Syslog/global/certificate/checkSSLCerts -i 1",
+        adv_show("/Syslog/global/certificate/checkSSLCerts"), sections=["ADVANCED"])
+    man("4.11", "Host must use strict x509 verification for TLS-enabled remote logging endpoints", "medium",
+        "Configure the log collector's CA chain so strict x509 verification succeeds.")
+
+    # 5 Network ───────────────────────────────────────────────────────────
     def open_rulesets(d):
         _head, enabled, allowed = firewall(d)
         return [name for name, on in enabled.items() if on and allowed.get(name, "All") == "All"]
-    _rule(r, "2.3", "Ensure the ESXi host firewall restricts access to services running on the host", "medium",
-          lambda d: not open_rulesets(d), lambda d: "enabled rulesets open to all IP addresses: " + _names(open_rulesets(d)),
-          "esxcli network firewall ruleset set -r <ruleset> -a false; ruleset allowedip add -r <ruleset> -i <network>",
-          ["FIREWALL"])
-    _adv_rule(r, "2.4", "Ensure the Managed Object Browser (MOB) is disabled", "medium",
-              "/Config/HostAgent/plugins/solo/enableMob", lambda v: v == "0",
-              "esxcli system settings advanced set -o /Config/HostAgent/plugins/solo/enableMob -i 0")
+    man("5.1", "Host firewall must only allow traffic from authorized networks", "high",
+        "esxcli network firewall ruleset allowedip add -r <ruleset> -i <network> for every enabled ruleset.",
+        lambda d: "enabled rulesets open to all IP addresses: " + _names(open_rulesets(d)), sections=["FIREWALL"])
+    man("5.2", "Host must block network traffic by default", "high",
+        "esxcli network firewall set --default-action=false --enabled=true",
+        lambda d: (f"default action = {firewall(d)[0].get('Default Action')}, "
+                   f"enabled = {firewall(d)[0].get('Enabled')}"), sections=["FIREWALL"])
+    man("5.3", "Host must restrict use of the dvFilter network API", "medium",
+        "esxcli system settings advanced set -o /Net/DVFilterBindIpAddress -d (unless a dvFilter appliance needs it).",
+        adv_show("/Net/DVFilterBindIpAddress"), sections=["ADVANCED"])
+    man("5.4", "Host must filter Bridge Protocol Data Unit (BPDU) packets", "low",
+        "esxcli system settings advanced set -o /Net/BlockGuestBPDU -i 1",
+        adv_show("/Net/BlockGuestBPDU"), sections=["ADVANCED"])
+    man("5.5", "Host should deactivate virtual hardware management network interfaces", "medium",
+        "Remove the vmk interface that hardware management controllers use when it is not needed.", level="L2")
+    _policy_rule(r, "5.6", "Host should reject forged transmits on standard virtual switches and port groups",
+                 "Allow Forged Transmits",
+                 "esxcli network vswitch standard policy security set -v <vSwitch> --allow-forged-transmits=false")
+    _policy_rule(r, "5.7", "Host should reject MAC address changes on standard virtual switches and port groups",
+                 "Allow MAC Address Changes",
+                 "esxcli network vswitch standard policy security set -v <vSwitch> --allow-mac-change=false")
+    _policy_rule(r, "5.8", "Host should reject promiscuous mode requests on standard virtual switches and port groups",
+                 "Allow Promiscuous",
+                 "esxcli network vswitch standard policy security set -v <vSwitch> --allow-promiscuous=false")
 
-    def snmp(d):
-        return kv_section(d, "SNMP")
-    _rule(r, "2.5", "Ensure SNMP is configured properly (disabled, or v3 only)", "medium",
-          lambda d: not _true(snmp(d).get("Enable")) or not snmp(d).get("Communities"),
-          lambda d: f"SNMP enabled = {snmp(d).get('Enable')}, v1/v2c communities = {snmp(d).get('Communities') or 'none'}",
-          "esxcli system snmp set --enable=false (or configure SNMPv3 users only)", ["SNMP"])
-    _adv_rule(r, "2.6", "Ensure dvfilter API is not configured if not used", "medium", "/Net/DVFilterBindIpAddress",
-              lambda v: not str(v).strip(), "esxcli system settings advanced set -o /Net/DVFilterBindIpAddress -d")
-    _manual(r, "2.7", "Ensure the default self-signed certificate for ESXi communication is not used", "medium",
-            "Replace the host certificate with one issued by your CA (or VMCA in vCenter).")
-    _manual(r, "2.8", "Ensure CIM access is limited", "medium",
-            "Give CIM-based tools a dedicated limited account; stop sfcbd-watchdog where CIM is not used.",
-            lambda d: f"sfcbd-watchdog: {service_text(d, 'sfcbd-watchdog')}", sections=["SERVICES"])
-    _rule(r, "2.9", "Ensure the SLP service is disabled", "high", lambda d: service_off(d, "slpd"),
-          lambda d: f"slpd: {service_text(d, 'slpd')}",
-          "/etc/init.d/slpd stop; chkconfig slpd off; esxcli network firewall ruleset set -r CIMSLP -e 0", ["SERVICES"])
-    _adv_rule(r, "2.10", "Ensure BPDU filter is enabled on the host", "low", "/Net/BlockGuestBPDU", lambda v: v == "1",
-              "esxcli system settings advanced set -o /Net/BlockGuestBPDU -i 1")
+    def vlan_groups(d, bad):
+        return [f"{name} (VLAN {vlan})" for kind, name, _p, vlan in vswitch_policies(d)
+                if kind == "port group" and vlan is not None and bad(vlan)]
+    auto("5.9", "Host must restrict access to a default or native VLAN on standard virtual switches", "medium",
+         lambda d: not vlan_groups(d, lambda v: v == 1),
+         lambda d: "port groups on VLAN 1: " + _names(vlan_groups(d, lambda v: v == 1)),
+         "Move port groups off the native VLAN.", sections=["VSWITCH"])
+    auto("5.10", "Host must restrict the use of Virtual Guest Tagging (VGT) on standard virtual switches", "medium",
+         lambda d: not vlan_groups(d, lambda v: v == 4095),
+         lambda d: "port groups on VLAN 4095: " + _names(vlan_groups(d, lambda v: v == 4095)),
+         "Give each port group its own VLAN unless the guest does the tagging.", sections=["VSWITCH"])
+    man("5.11", "Host must isolate management communications", "high",
+        "Put management traffic on its own vSwitch and VLAN, separate from VM and storage traffic.")
 
-    def fips(d):
-        return _kv(ln.replace("=", ":", 1) for ln in section(d, "FIPS").splitlines())
-    _rule(r, "2.11", "Ensure SSH uses FIPS 140-2 validated cryptography", "medium",
-          lambda d: _true(fips(d).get("ssh")), lambda d: f"fips140 ssh = {fips(d).get('ssh')}",
-          "esxcli system security fips140 ssh set -e true", ["FIPS"])
-    _rule(r, "2.12", "Ensure the reverse HTTP proxy uses FIPS 140-2 validated cryptography", "medium",
-          lambda d: _true(fips(d).get("rhttpproxy")), lambda d: f"fips140 rhttpproxy = {fips(d).get('rhttpproxy')}",
-          "esxcli system security fips140 rhttpproxy set -e true (restart rhttpproxy)", ["FIPS"])
+    # 6 Services and daemons ──────────────────────────────────────────────
+    man("6.1.1", "Host CIM services, if enabled, must limit access", "medium",
+        "Give CIM-based tools a dedicated limited account; stop sfcbd-watchdog where CIM is not used.",
+        lambda d: f"sfcbd-watchdog: {service_text(d, 'sfcbd-watchdog')}", sections=["SERVICES"])
+    man("6.2.1", "Host must isolate storage communications", "high",
+        "Put iSCSI/NFS traffic on dedicated vmk interfaces and separate VLANs.")
+    man("6.2.2", "Host must ensure all datastores have unique names", "low",
+        "Rename datastores so each name is unique across the environment.")
 
-    # 3 Logging ───────────────────────────────────────────────────────────
-    _rule(r, "3.1", "Ensure a centralized location is configured to collect ESXi host core dumps", "medium",
-          lambda d: _true(kv_section(d, "COREDUMP").get("Enabled")),
-          lambda d: (f"network core dump enabled = {kv_section(d, 'COREDUMP').get('Enabled')}, "
-                     f"server = {kv_section(d, 'COREDUMP').get('Network Server IP') or 'none'}"),
-          "esxcli system coredump network set -v vmk0 -i <collector> -o 6500; esxcli system coredump network set -e true",
-          ["COREDUMP"])
-    _rule(r, "3.2", "Ensure persistent logging is configured for all ESXi hosts", "medium",
-          lambda d: _true(kv_section(d, "SYSLOG").get("Local Log Output Is Persistent")),
-          lambda d: (f"log directory = {kv_section(d, 'SYSLOG').get('Local Log Output')}, persistent = "
-                     f"{kv_section(d, 'SYSLOG').get('Local Log Output Is Persistent')}"),
-          "Point Syslog.global.logDir to a persistent datastore.", ["SYSLOG"])
-    def loghost(d):
-        v = (adv(d, "/Syslog/global/logHost") or kv_section(d, "SYSLOG").get("Remote Host") or "").strip()
-        return "" if v.lower() in ("<none>", "none") else v
-    _rule(r, "3.3", "Ensure remote logging is configured for ESXi hosts", "high",
-          lambda d: bool(loghost(d)), lambda d: f"remote syslog host = {loghost(d) or 'none'}",
-          "esxcli system syslog config set --loghost=ssl://<collector>:1514; esxcli system syslog reload",
-          ["ADVANCED", "SYSLOG"])
-    _adv_rule(r, "3.4", "Ensure audit records are stored on the host", "medium",
-              "/Syslog/global/auditRecord/storageEnable", lambda v: v == "1", "esxcli system auditrecords local enable",
-              level="L2")
-    _adv_rule(r, "3.5", "Ensure audit records are sent to the remote log collector", "medium",
-              "/Syslog/global/auditRecord/remoteEnable", lambda v: v == "1", "esxcli system auditrecords remote enable",
-              level="L2")
-    _adv_rule(r, "3.6", "Ensure log filtering is disabled", "low", "/Syslog/global/logFilteringEnabled",
-              lambda v: v == "0", "esxcli system settings advanced set -o /Syslog/global/logFilteringEnabled -i 0")
-    _adv_rule(r, "3.7", "Ensure the host agent logs at info level", "low", "/Config/HostAgent/log/level",
-              lambda v: str(v).lower() == "info", "esxcli system settings advanced set -o /Config/HostAgent/log/level -s info")
-    _adv_rule(r, "3.8", "Ensure the remote log collector's certificate is checked", "medium",
-              "/Syslog/global/certificate/checkSSLCerts", lambda v: v == "1",
-              "esxcli system settings advanced set -o /Syslog/global/certificate/checkSSLCerts -i 1")
-
-    # 4 Access ────────────────────────────────────────────────────────────
-    _manual(r, "4.1", "Ensure a non-root user account exists for local admin access", "medium",
-            "Create named administrator accounts and use root only for break-glass access.",
-            lambda d: "local accounts: " + _names(section(d, "ACCOUNTS").split()), sections=["ACCOUNTS"])
-    _adv_rule(r, "4.2", "Ensure passwords are required to be complex", "high", "/Security/PasswordQualityControl",
-              lambda v: PASSWORD_POLICY in str(v),
-              f"esxcli system settings advanced set -o /Security/PasswordQualityControl -s 'retry=3 {PASSWORD_POLICY}'")
-    _adv_rule(r, "4.3", "Ensure the maximum failed login attempts is set to 5", "medium", "/Security/AccountLockFailures",
-              _int_between(1, 5), "esxcli system settings advanced set -o /Security/AccountLockFailures -i 5")
-    _adv_rule(r, "4.4", "Ensure account lockout is set to 15 minutes", "medium", "/Security/AccountUnlockTime",
-              _int_between(900, 10 ** 9), "esxcli system settings advanced set -o /Security/AccountUnlockTime -i 900")
-    _adv_rule(r, "4.5", "Ensure previous 5 passwords are prohibited", "medium", "/Security/PasswordHistory",
-              _int_between(5, 10 ** 6), "esxcli system settings advanced set -o /Security/PasswordHistory -i 5")
-    _adv_rule(r, "4.6", "Ensure passwords expire after 90 days or less", "medium", "/Security/PasswordMaxDays",
-              _int_between(1, 90), "esxcli system settings advanced set -o /Security/PasswordMaxDays -i 90")
-    _manual(r, "4.7", "Ensure Active Directory is used for local user authentication", "medium",
-            "Join the host to Active Directory (or use vCenter) for named administrator accounts.", level="L2")
-    _manual(r, "4.8", "Ensure only authorized users and groups belong to the esxAdminsGroup group", "high",
-            "Review the AD group named in Config.HostAgent.plugins.hostsvc.esxAdminsGroup.")
-    _manual(r, "4.9", "Ensure the Exception Users list is properly configured", "high",
-            "Keep lockdown-mode exception users to service accounts that need direct access.")
-    _adv_rule(r, "4.10", "Ensure DCUI.Access lists only users allowed to override lockdown mode", "medium",
-              "/DCUI/Access", lambda v: str(v).strip() == "root",
-              "esxcli system settings advanced set -o /DCUI/Access -s root")
-
-    # 5 Console ───────────────────────────────────────────────────────────
-    _adv_rule(r, "5.1", "Ensure the DCUI times out after 600 seconds or less", "low", "/UserVars/DcuiTimeOut",
-              _int_between(1, 600), "esxcli system settings advanced set -o /UserVars/DcuiTimeOut -i 600")
-    _rule(r, "5.2", "Ensure the ESXi shell is disabled", "high", lambda d: service_off(d, "ESXShell"),
-          lambda d: f"ESXi shell: {service_text(d, 'ESXShell')}",
-          "vim-cmd hostsvc/disable_esx_shell; vim-cmd hostsvc/stop_esx_shell", ["SERVICES"])
-    _rule(r, "5.3", "Ensure SSH is disabled", "high", lambda d: service_off(d, "SSH"),
-          lambda d: (f"SSH: {service_text(d, 'SSH')} (this audit connects over SSH; disable it once auditing "
-                     "and hardening are done)"),
-          "vim-cmd hostsvc/disable_ssh; vim-cmd hostsvc/stop_ssh", ["SERVICES"])
-
-    def lockdown(d):
-        m = re.search(r'"([A-Za-z]+)"', section(d, "LOCKDOWN"))
-        return m.group(1) if m else "unknown"
-    _rule(r, "5.4", "Ensure Normal Lockdown Mode is enabled", "high",
-          lambda d: lockdown(d) in ("lockdownNormal", "lockdownStrict"), lambda d: f"lockdown mode = {lockdown(d)}",
-          "Enable lockdown mode from vCenter (host > Configure > Security Profile).", ["LOCKDOWN"])
-    _rule(r, "5.5", "Ensure SSH authorized_keys file is empty", "high",
-          lambda d: section(d, "SSH_KEYS").strip() == "0",
-          lambda d: f"keys in /etc/ssh/keys-root/authorized_keys: {section(d, 'SSH_KEYS').strip()}",
-          "Empty /etc/ssh/keys-root/authorized_keys.", ["SSH_KEYS"])
-    _adv_rule(r, "5.6", "Ensure idle ESXi shell and SSH sessions time out after 300 seconds or less", "medium",
-              "/UserVars/ESXiShellInteractiveTimeOut", _int_between(1, 300),
-              "esxcli system settings advanced set -o /UserVars/ESXiShellInteractiveTimeOut -i 300")
-    _adv_rule(r, "5.7", "Ensure the shell services timeout is set to 1 hour or less", "medium",
-              "/UserVars/ESXiShellTimeOut", _int_between(1, 3600),
-              "esxcli system settings advanced set -o /UserVars/ESXiShellTimeOut -i 3600")
-    _adv_rule(r, "5.8", "Ensure the Host Client session times out after 900 seconds or less", "medium",
-              "/UserVars/HostClientSessionTimeout", _int_between(1, 900),
-              "esxcli system settings advanced set -o /UserVars/HostClientSessionTimeout -i 900")
-    _adv_rule(r, "5.9", "Ensure the DCUI welcome message is configured", "low", "/Annotations/WelcomeMessage",
-              lambda v: bool(str(v).strip()), "esxcli system settings advanced set -o /Annotations/WelcomeMessage -s '<banner>'")
-    _adv_rule(r, "5.10", "Ensure a login banner is configured for SSH connections", "low", "/Config/Etc/issue",
-              lambda v: bool(str(v).strip()), "esxcli system settings advanced set -o /Config/Etc/issue -s '<banner>'")
-    _adv_rule(r, "5.11", "Ensure the ESXi shell warning is not suppressed", "low", "/UserVars/SuppressShellWarning",
-              lambda v: v == "0", "esxcli system settings advanced set -o /UserVars/SuppressShellWarning -i 0")
-    _adv_rule(r, "5.12", "Ensure the hyperthreading warning is not suppressed", "low",
-              "/UserVars/SuppressHyperthreadWarning", lambda v: v == "0",
-              "esxcli system settings advanced set -o /UserVars/SuppressHyperthreadWarning -i 0")
-    _adv_rule(r, "5.13", "Ensure the Host Client does not join the Customer Experience Improvement Program", "low",
-              "/UserVars/HostClientCEIPOptIn", lambda v: v == "2",
-              "esxcli system settings advanced set -o /UserVars/HostClientCEIPOptIn -i 2", level="L2")
-
-    # 6 Storage ───────────────────────────────────────────────────────────
     def chap(d):
         """iSCSI adapters without mutual CHAP."""
         out = []
@@ -415,90 +499,142 @@ def build_rules() -> List[BenchmarkRule]:
             if info.get("Mutual Level", "prohibited").lower() not in ("required",):
                 out.append(f"{adapter} (uni {info.get('Level')}, mutual {info.get('Mutual Level')})")
         return out
-    _rule(r, "6.1", "Ensure bidirectional CHAP authentication for iSCSI traffic is enabled", "high",
-          lambda d: not chap(d), lambda d: "iSCSI adapters without mutual CHAP: " + _names(chap(d))
-          + ("" if _blocks(d, "ISCSI") else " (no iSCSI adapters)"),
-          "esxcli iscsi adapter auth chap set -A <vmhba> -d mutual -l required -N <name> -S <secret>", ["ISCSI"])
-    _manual(r, "6.2", "Ensure the uniqueness of CHAP authentication secrets for iSCSI traffic", "medium",
-            "Use a different CHAP secret on each host and target.")
-    _manual(r, "6.3", "Ensure storage area network (SAN) resources are segregated properly", "medium",
-            "Zone and mask LUNs so each host sees only its storage.")
+    auto("6.3.1", "Host iSCSI client, if enabled, must employ bidirectional/mutual CHAP authentication", "high",
+         lambda d: not chap(d),
+         lambda d: "iSCSI adapters without mutual CHAP: " + _names(chap(d))
+         + ("" if _blocks(d, "ISCSI") else " (no iSCSI adapters)"),
+         "esxcli iscsi adapter auth chap set -A <vmhba> -d mutual -l required -N <name> -S <secret>",
+         sections=["ISCSI"])
+    man("6.3.2", "Host iSCSI client, if enabled, must employ unique CHAP authentication secrets", "medium",
+        "Use a different CHAP secret on each host and target.")
+    man("6.4.1", "Host SNMP services, if enabled, must limit access", "medium",
+        "Restrict SNMP to the monitoring network and prefer SNMPv3 users.",
+        lambda d: f"SNMP enabled = {kv_section(d, 'SNMP').get('Enable')}, communities = "
+                  f"{kv_section(d, 'SNMP').get('Communities') or 'none'}", sections=["SNMP"])
 
-    # 7 Network ───────────────────────────────────────────────────────────
-    _policy_rule(r, "7.1", "Ensure the vSwitch Forged Transmits policy is set to reject", "Allow Forged Transmits",
-                 "esxcli network vswitch standard policy security set -v <vSwitch> --allow-forged-transmits=false")
-    _policy_rule(r, "7.2", "Ensure the vSwitch MAC Address Change policy is set to reject", "Allow MAC Address Changes",
-                 "esxcli network vswitch standard policy security set -v <vSwitch> --allow-mac-change=false")
-    _policy_rule(r, "7.3", "Ensure the vSwitch Promiscuous Mode policy is set to reject", "Allow Promiscuous",
-                 "esxcli network vswitch standard policy security set -v <vSwitch> --allow-promiscuous=false")
+    ssh_daemon = (
+        ("6.5.1", "must use FIPS 140-2/140-3 validated ciphers", "Set FipsModeCiphers in /etc/ssh/sshd_config."),
+        ("6.5.2", "must use FIPS 140-2/140-3 validated cryptographic modules", "esxcli system security fips140 ssh set -e true"),
+        ("6.5.3", "must not allow use of gateway ports", "Set GatewayPorts no in /etc/ssh/sshd_config."),
+        ("6.5.4", "must not allow host-based authentication", "Set HostbasedAuthentication no in /etc/ssh/sshd_config."),
+        ("6.5.5", "must set a timeout count on idle sessions", "Set ClientAliveCountMax 3 in /etc/ssh/sshd_config."),
+        ("6.5.6", "must set a timeout interval on idle sessions", "Set ClientAliveInterval 200 in /etc/ssh/sshd_config."),
+        ("6.5.7", "must display the system login banner before granting access", "Set Banner /etc/issue in /etc/ssh/sshd_config."),
+        ("6.5.8", "must ignore .rhosts files", "Set IgnoreRhosts yes in /etc/ssh/sshd_config."),
+        ("6.5.9", "must disable stream local forwarding", "Set AllowStreamLocalForwarding no in /etc/ssh/sshd_config."),
+        ("6.5.10", "must disable TCP forwarding", "Set AllowTcpForwarding no in /etc/ssh/sshd_config."),
+        ("6.5.11", "must not permit tunnels", "Set PermitTunnel no in /etc/ssh/sshd_config."),
+        ("6.5.12", "must not permit user environment settings", "Set PermitUserEnvironment no in /etc/ssh/sshd_config."),
+    )
+    for sec, text, fix in ssh_daemon:
+        man(sec, f"Host SSH daemon, if enabled, {text}", "medium", fix)
 
-    def vlan_groups(d, bad):
-        return [f"{name} (VLAN {vlan})" for kind, name, _p, vlan in vswitch_policies(d)
-                if kind == "port group" and vlan is not None and bad(vlan)]
-    _rule(r, "7.4", "Ensure port groups are not configured to VLAN 4095 except for Virtual Guest Tagging", "medium",
-          lambda d: not vlan_groups(d, lambda v: v == 4095),
-          lambda d: "port groups on VLAN 4095: " + _names(vlan_groups(d, lambda v: v == 4095)),
-          "Give each port group its own VLAN unless the guest does the tagging.", ["VSWITCH"])
-    _rule(r, "7.5", "Ensure port groups are not configured to the value of the native VLAN", "medium",
-          lambda d: not vlan_groups(d, lambda v: v == 1),
-          lambda d: "port groups on VLAN 1: " + _names(vlan_groups(d, lambda v: v == 1)),
-          "Move port groups off the native VLAN.", ["VSWITCH"])
-    _rule(r, "7.6", "Ensure port groups are not configured to VLAN values reserved by upstream physical switches",
-          "low", lambda d: not vlan_groups(d, lambda v: v in RESERVED_VLANS),
-          lambda d: "port groups on reserved VLANs: " + _names(vlan_groups(d, lambda v: v in RESERVED_VLANS)),
-          "Use VLAN IDs the physical switches do not reserve.", ["VSWITCH"], level="L2")
-    _manual(r, "7.7", "Ensure Virtual Distributed Switch Netflow traffic is sent to an authorized collector", "low",
-            "Review NetFlow collectors on distributed switches in vCenter.", level="L2")
-    _adv_rule(r, "7.8", "Ensure inter-VM transparent page sharing is disabled (salting)", "low", "/Mem/ShareForceSalting",
-              lambda v: v == "2", "esxcli system settings advanced set -o /Mem/ShareForceSalting -i 2")
+    # 7 Virtual machines ──────────────────────────────────────────────────
+    def vm_devices(pattern):
+        def offenders(d):
+            return [f"{name} ({k})" for name, keys in vms(d).items() for k, v in keys.items()
+                    if re.match(pattern, k) and _true(v)]
+        return offenders
 
-    # 8 Virtual machines ──────────────────────────────────────────────────
-    _vm_rule(r, "8.1", "Ensure unauthorized copy operations are disabled", "medium", "isolation.tools.copy.disable",
-             _vm_true, True, "Set isolation.tools.copy.disable = TRUE in the VM's advanced settings.")
-    _vm_rule(r, "8.2", "Ensure unauthorized paste operations are disabled", "medium", "isolation.tools.paste.disable",
-             _vm_true, True, "Set isolation.tools.paste.disable = TRUE.")
-    _vm_rule(r, "8.3", "Ensure drag and drop operations are disabled", "medium", "isolation.tools.dnd.disable",
-             _vm_true, True, "Set isolation.tools.dnd.disable = TRUE.")
-    _vm_rule(r, "8.4", "Ensure virtual disk shrinking is disabled", "medium", "isolation.tools.diskShrink.disable",
-             _vm_true, False, "Set isolation.tools.diskShrink.disable = TRUE.")
-    _vm_rule(r, "8.5", "Ensure virtual disk wiping is disabled", "medium", "isolation.tools.diskWiper.disable",
-             _vm_true, False, "Set isolation.tools.diskWiper.disable = TRUE.")
-    _vm_rule(r, "8.6", "Ensure unauthorized modification and disconnection of devices is disabled", "medium",
-             "isolation.device.connectable.disable", _vm_true, False, "Set isolation.device.connectable.disable = TRUE.")
-    _vm_rule(r, "8.7", "Ensure informational messages from the VM to the VMX file are limited", "low",
-             "tools.setInfo.sizeLimit", lambda v: v.isdigit() and int(v) <= 1048576, True,
-             "Set tools.setInfo.sizeLimit = 1048576.")
-    _vm_rule(r, "8.8", "Ensure only one remote console connection is permitted to a VM", "medium",
+    man("7.1", "Virtual machines must enable Secure Boot", "medium",
+        "Enable Secure Boot in the VM's firmware settings (requires an EFI firmware).", level="L2")
+    man("7.2", "Virtual machines must require encryption for vMotion", "medium",
+        "Set vmotion.encryption = required in the VM's advanced settings.")
+    man("7.3", "Virtual machines must require encryption for Fault Tolerance", "medium",
+        "Set ft.encrypt = true in the VM's advanced settings.")
+    _vm_rule(r, "7.4", "Virtual machines should deactivate 3D graphics features when not required", "low",
+             "mks.enable3d", _vm_false, True, "Set mks.enable3d = FALSE.", level="L2")
+    man("7.5", "Virtual machines must be configured to lock when the last console connection is closed", "medium",
+        "Set RemoteDisplay.vnc.enabled = FALSE and lock the console on disconnect.")
+    _vm_rule(r, "7.6", "Virtual machines must limit console sharing", "medium",
              "RemoteDisplay.maxConnections", lambda v: v == "1", False, "Set RemoteDisplay.maxConnections = 1.")
-    _vm_rule(r, "8.9", "Ensure the number of VM log files is configured properly", "low", "log.keepOld",
+
+    def passthrough(d):
+        return [f"{name} ({k})" for name, keys in vms(d).items() for k, v in keys.items()
+                if re.match(r"^pcipassthru\d+\.present$", k) and _true(v)]
+    auto("7.7", "Virtual machines must limit PCI/PCIe device passthrough functionality", "medium",
+         lambda d: not passthrough(d), lambda d: "VMs with passthrough devices: " + _names(passthrough(d)),
+         "Remove passthrough devices that are not needed.", sections=["VMS"])
+    _vm_rule(r, "7.8", "Ensure unauthorized modification and disconnection of devices is disabled", "medium",
+             "isolation.device.edit.disable", _vm_true, False, "Set isolation.device.edit.disable = TRUE.")
+    _vm_rule(r, "7.9", "Virtual machines must prevent unauthorized connection of devices", "medium",
+             "isolation.device.connectable.disable", _vm_true, False,
+             "Set isolation.device.connectable.disable = TRUE.")
+    def device_rule(sec, title, pattern, fix, level="L1"):
+        offenders = vm_devices(pattern)
+        _rule(r, sec, title, "medium", lambda d: not offenders(d),
+              lambda d: f"{len(vms(d))} VMs; devices present: {_names(offenders(d))}", fix, ["VMS"], level=level)
+    man("7.10", "Virtual machines must remove unnecessary audio devices", "low",
+        "Remove sound/audio devices from the VMs unless they are required.")
+    man("7.11", "Virtual machines must remove unnecessary AHCI devices", "low",
+        "Remove AHCI controllers that no disk uses.")
+    device_rule("7.12", "Virtual machines must remove unnecessary USB/XHCI devices",
+                r"^(usb|usb_xhci|ehci)\.present$", "Remove USB/XHCI controllers (usb.present = FALSE).")
+    device_rule("7.13", "Virtual machines must remove unnecessary serial port devices",
+                r"^serial\d*\.present$", "Remove serial ports (serialX.present = FALSE).")
+    device_rule("7.14", "Virtual machines must remove unnecessary parallel port devices",
+                r"^parallel\d*\.present$", "Remove parallel ports (parallelX.present = FALSE).")
+    device_rule("7.15", "Virtual machines must remove unnecessary CD/DVD devices",
+                r"^(ide|sata)\d+:\d+\.present$", "Remove CD/DVD drives (ideX:Y.present = FALSE).", level="L2")
+    device_rule("7.16", "Virtual machines must remove unnecessary floppy devices",
+                r"^floppy\d*\.present$", "Remove floppy drives (floppyX.present = FALSE).")
+    _vm_rule(r, "7.17", "Virtual machines must deactivate console drag and drop operations", "medium",
+             "isolation.tools.dnd.disable", _vm_true, True, "Set isolation.tools.dnd.disable = TRUE.")
+    _vm_rule(r, "7.18", "Virtual machines must deactivate console copy operations", "medium",
+             "isolation.tools.copy.disable", _vm_true, True, "Set isolation.tools.copy.disable = TRUE.")
+    _vm_rule(r, "7.19", "Virtual machines must deactivate console paste operations", "medium",
+             "isolation.tools.paste.disable", _vm_true, True, "Set isolation.tools.paste.disable = TRUE.")
+    man("7.20", "Virtual machines must limit access through the \"dvfilter\" network API", "medium",
+        "Remove dvFilter filters the VM does not need.")
+    _vm_rule(r, "7.21", "Virtual machines must deactivate virtual disk shrinking operations", "medium",
+             "isolation.tools.diskShrink.disable", _vm_true, False, "Set isolation.tools.diskShrink.disable = TRUE.")
+    _vm_rule(r, "7.22", "Virtual machines must deactivate virtual disk wiping operations", "medium",
+             "isolation.tools.diskWiper.disable", _vm_true, False, "Set isolation.tools.diskWiper.disable = TRUE.")
+    man("7.23", "Virtual machines must restrict sharing of memory pages with other VMs", "medium",
+        "Set sched.mem.pshare.enable = FALSE in the VM's advanced settings.")
+    _vm_rule(r, "7.24", "Virtual machines must not be able to obtain host information from the hypervisor", "medium",
+             "tools.guestlib.enableHostInfo", _vm_false, True, "Set tools.guestlib.enableHostInfo = FALSE.")
+    man("7.25", "Virtual machines must enable diagnostic logging", "low",
+        "Keep the VM's diagnostic logging on (logging = TRUE, the default).",
+        lambda d: "VMs with logging disabled: " + _names(
+            name for name, keys in vms(d).items() if "log" in keys and not _true(keys["log"])), sections=["VMS"])
+    _vm_rule(r, "7.26", "Virtual machines must limit the number of retained diagnostic logs", "low", "log.keepOld",
              lambda v: v.isdigit() and 0 < int(v) <= 10, False, "Set log.keepOld = 10.")
-    _vm_rule(r, "8.10", "Ensure VM log file size is limited", "low", "log.rotateSize",
+    _vm_rule(r, "7.27", "Virtual machines must limit the size of diagnostic logs", "low", "log.rotateSize",
              lambda v: v.isdigit() and 0 < int(v) <= 2048000, False, "Set log.rotateSize = 2048000.")
-    _vm_rule(r, "8.11", "Ensure host information is not sent to guests", "medium", "tools.guestlib.enableHostInfo",
-             _vm_false, True, "Set tools.guestlib.enableHostInfo = FALSE.")
-    _vm_rule(r, "8.12", "Ensure 3D features are disabled when not required", "low", "mks.enable3d",
-             _vm_false, True, "Set mks.enable3d = FALSE.", level="L2")
+    man("7.28", "Virtual machines must limit informational messages from the virtual machine to the VMX file", "low",
+        "Set tools.setInfo.sizeLimit = 1048576.",
+        lambda d: "VMs with a larger info limit: " + _names(
+            f"{name} ({keys['tools.setinfo.sizelimit']})" for name, keys in vms(d).items()
+            if keys.get("tools.setinfo.sizelimit", "").isdigit() and int(keys["tools.setinfo.sizelimit"]) > 1048576),
+        sections=["VMS"])
+    man("7.29", "Virtual machines should have virtual machine hardware version 19 or newer", "low",
+        "Upgrade the VM's hardware version (vmx-19 or newer) where the guest supports it.", level="L2")
 
-    def devices(d):
-        return [f"{name} ({k})" for name, keys in vms(d).items() for k, v in keys.items()
-                if re.match(r"^(floppy|serial|parallel|usb)\d*\.present$", k) and _true(v)]
-    _rule(r, "8.13", "Ensure unnecessary virtual hardware (floppy, serial, parallel, USB) is removed", "medium",
-          lambda d: not devices(d), lambda d: "devices present: " + _names(devices(d)),
-          "Remove unused floppy, serial, parallel and USB devices from the VMs.", ["VMS"])
-
-    def nonpersistent(d):
-        return [f"{name} ({k})" for name, keys in vms(d).items() for k, v in keys.items()
-                if re.match(r"^scsi\d+:\d+\.mode$", k) and "nonpersistent" in v.lower()]
-    _rule(r, "8.14", "Ensure independent nonpersistent disks are not used", "medium",
-          lambda d: not nonpersistent(d), lambda d: "independent nonpersistent disks: " + _names(nonpersistent(d)),
-          "Change the disk mode to dependent (or independent persistent).", ["VMS"], level="L2")
-    _manual(r, "8.15", "Ensure PCI and PCIe device passthrough is disabled where not required", "medium",
-            "Remove passthrough devices that are not needed.",
-            lambda d: "VMs with passthrough devices: " + _names(
-                name for name, keys in vms(d).items() if any(re.match(r"^pcipassthru\d+\.present$", k) and _true(v)
-                                                             for k, v in keys.items())), sections=["VMS"])
+    # 8 VMware Tools ──────────────────────────────────────────────────────
+    tools = (
+        ("8.1", "VMware Tools must be a version that has not reached End of General Support status", "high", "L1"),
+        ("8.2", "VMware Tools must have all software updates installed", "high", "L1"),
+        ("8.3", "VMware Tools should configure automatic upgrades as appropriate for the environment", "medium", "L1"),
+        ("8.4", "VMware Tools on deployed virtual machines must prevent being recustomized", "medium", "L2"),
+        ("8.5", "VMware Tools must limit the automatic addition of features", "medium", "L1"),
+        ("8.6", "VMware Tools must limit the automatic removal of features", "medium", "L1"),
+        ("8.7", "VMware Tools must deactivate GlobalConf unless required", "medium", "L1"),
+        ("8.8", "VMware Tools must deactivate ContainerInfo unless required", "medium", "L2"),
+        ("8.9", "VMware Tools must deactivate Appinfo information gathering unless required", "medium", "L2"),
+        ("8.10", "VMware Tools must deactivate Guest Store Upgrade operations unless required", "medium", "L1"),
+        ("8.11", "VMware Tools must deactivate Service Discovery unless required", "medium", "L2"),
+        ("8.12", "VMware Tools must limit the use of MSI transforms when reconfiguring VMware Tools", "low", "L1"),
+        ("8.13", "VMware Tools must enable VMware Tools logging", "medium", "L1"),
+        ("8.14", "VMware Tools must send VMware Tools logs to the system log service", "medium", "L1"),
+        ("8.15", "VMware Tools must deactivate Guest Operations unless required", "medium", "L2"),
+    )
+    for sec, title, sev, lvl in tools:
+        man(sec, title, sev, "Review the VMware Tools configuration inside each guest (tools.conf).", level=lvl)
 
     r.sort(key=lambda x: tuple(int(p) for p in x.section.split(".")))
+    return r
+
     return r
 
 
@@ -514,13 +650,13 @@ def release_of(dump: str) -> tuple:
 
 
 def rules_for(dump: str) -> List[BenchmarkRule]:
-    """The rules for a dump (ESXi 7 or 8); ValueError when the host is not ESXi."""
+    """The rules for a dump (ESXi 8 or 9); ValueError when the host is not ESXi."""
     v = version(dump)
     if not v or v == NOT_ESXI:
         raise ValueError("This host is not VMware ESXi (vmware -v did not answer).")
     m = re.search(r"ESXi (\d+)\.", v)
-    if m and int(m.group(1)) < 7:
-        raise ValueError(f"This benchmark covers ESXi 7 and 8; the host runs {v}.")
+    if m and int(m.group(1)) < 8:
+        raise ValueError(f"This benchmark covers ESXi 8 and 9; the host runs {v}.")
     return build_rules()
 
 

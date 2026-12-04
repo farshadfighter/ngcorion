@@ -14,13 +14,13 @@ from . import collect as C
 from . import rules as R
 from .hardening import TEMPLATES
 
-# The two benchmarks the module knows and the release each one covers. No control
-# delta is declared between them yet: every section the shared set carries is in
-# both documents, and a delta is only added once it has been checked against the
-# edition's own text.
+# The two benchmarks the module knows and the release each one covers. The 8.0
+# and 9.0 documents carry the same 134 controls (checked section by section), so
+# they share one rule set and differ only in the label. The 7.0 document numbers
+# a different 90-control set and is not scored by this module.
 EDITIONS = (
-    Edition("7.0", "CIS VMware ESXi 7.0 Benchmark v1.3.0", major=7, minor=0),
-    Edition("8.0", "CIS VMware ESXi 8.0 Benchmark v1.0.0", major=8, minor=0),
+    Edition("8.0", "CIS VMware ESXi 8.0 Benchmark v1.4.0", major=8, minor=0),
+    Edition("9.0", "CIS VMware ESXi 9.0 Benchmark v1.0.0", major=9, minor=0),
 )
 
 # What a hardening run can change: advanced settings, services, firewall,
@@ -67,7 +67,7 @@ SPEC = ModuleSpec(
     device_type=DeviceType.ESXI,
     log_module="esxi_cis",
     connector="ssh_esxi",
-    benchmark="CIS VMware ESXi 7.0 Benchmark v1.3.0",
+    benchmark="CIS VMware ESXi 9.0 Benchmark v1.0.0",
     editions=EDITIONS,
     release_of=R.release_of,
     collect=C.collect,

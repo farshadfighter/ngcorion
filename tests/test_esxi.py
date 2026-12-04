@@ -58,8 +58,8 @@ def evidence(d, rid):
 class TestRules:
     def test_rule_set(self):
         rules = R.all_rules()
-        assert len({r.id for r in rules}) == len(rules) == 75
-        assert sum(r.manual for r in rules) == 12
+        assert len({r.id for r in rules}) == len(rules) == 134
+        assert sum(r.manual for r in rules) == 96
         assert [r.section for r in rules][:3] == ["1.1", "1.2", "1.3"] and rules[-1].section == "8.15"
 
     def test_sample_dump_is_current(self):
@@ -68,31 +68,35 @@ class TestRules:
     def test_sample(self):
         report, _ = run()
         assert report["summary"]["error_checks"] == 0
-        assert (report["summary"]["passed_scored"], report["summary"]["failed_scored"]) == (28, 35)
+        assert (report["summary"]["passed_scored"], report["summary"]["failed_scored"]) == (15, 23)
         assert R.describe(DUMP) == "VMware ESXi 8.0.2 build-22380479, 3 VMs, 2 standard vSwitches, 4 port groups"
 
     @pytest.mark.parametrize("rid, expected", [
-        ("ESXI-1.2", "pass"), ("ESXI-1.4", "fail"), ("ESXI-1.6", "fail"), ("ESXI-2.1", "fail"), ("ESXI-2.2", "pass"),
-        ("ESXI-2.3", "fail"), ("ESXI-2.4", "pass"), ("ESXI-2.5", "pass"), ("ESXI-2.9", "pass"), ("ESXI-2.10", "fail"),
-        ("ESXI-2.11", "pass"), ("ESXI-3.2", "pass"), ("ESXI-3.3", "fail"), ("ESXI-3.4", "fail"), ("ESXI-4.2", "fail"),
-        ("ESXI-4.3", "pass"), ("ESXI-4.6", "fail"), ("ESXI-4.10", "pass"), ("ESXI-5.1", "pass"), ("ESXI-5.2", "pass"),
-        ("ESXI-5.3", "fail"), ("ESXI-5.4", "fail"), ("ESXI-5.5", "fail"), ("ESXI-5.6", "fail"), ("ESXI-5.13", "fail"),
-        ("ESXI-6.1", "fail"), ("ESXI-7.1", "fail"), ("ESXI-7.3", "fail"), ("ESXI-7.4", "fail"), ("ESXI-7.5", "pass"),
-        ("ESXI-7.8", "pass"), ("ESXI-8.1", "fail"), ("ESXI-8.2", "pass"), ("ESXI-8.4", "fail"), ("ESXI-8.7", "pass"),
-        ("ESXI-8.13", "fail"), ("ESXI-8.14", "fail"), ("ESXI-1.1", "skipped"), ("ESXI-8.15", "skipped"),
+        ("ESXI-2.4", "pass"), ("ESXI-2.6", "fail"), ("ESXI-2.10", "pass"), ("ESXI-3.1", "fail"),
+        ("ESXI-3.2", "pass"), ("ESXI-3.3", "pass"), ("ESXI-3.7", "pass"), ("ESXI-3.8", "fail"),
+        ("ESXI-3.9", "fail"), ("ESXI-3.12", "pass"), ("ESXI-3.13", "pass"), ("ESXI-3.20", "fail"),
+        ("ESXI-3.21", "fail"), ("ESXI-4.2", "fail"), ("ESXI-5.6", "fail"), ("ESXI-5.7", "fail"),
+        ("ESXI-5.8", "fail"), ("ESXI-5.9", "pass"), ("ESXI-5.10", "fail"), ("ESXI-6.3.1", "fail"),
+        ("ESXI-7.4", "pass"), ("ESXI-7.6", "fail"), ("ESXI-7.7", "fail"), ("ESXI-7.8", "fail"),
+        ("ESXI-7.9", "fail"), ("ESXI-7.12", "fail"), ("ESXI-7.13", "fail"), ("ESXI-7.14", "pass"),
+        ("ESXI-7.15", "pass"), ("ESXI-7.16", "pass"), ("ESXI-7.17", "pass"), ("ESXI-7.18", "fail"),
+        ("ESXI-7.19", "pass"), ("ESXI-7.21", "fail"), ("ESXI-7.22", "fail"), ("ESXI-7.24", "pass"),
+        ("ESXI-7.26", "fail"), ("ESXI-7.27", "fail"),
+        ("ESXI-1.1", "skipped"), ("ESXI-2.5", "skipped"), ("ESXI-8.15", "skipped"),
     ])
     def test_verdicts(self, rid, expected):
         assert run()[1][rid] == expected
 
     def test_evidence(self):
-        assert evidence(DUMP, "ESXI-5.3").startswith("SSH: startup policy on, SSH is running (this audit connects over SSH")
-        assert evidence(DUMP, "ESXI-7.1") == ("Allow Forged Transmits allowed on: vSwitch vSwitch1, port group Backup "
-                                               "Network, port group Trunk-Monitor")
-        assert evidence(DUMP, "ESXI-7.4") == "port groups on VLAN 4095: Trunk-Monitor (VLAN 4095)"
-        assert "vSphereClient" in evidence(DUMP, "ESXI-2.3") and "sshServer" not in evidence(DUMP, "ESXI-2.3")
-        assert evidence(DUMP, "ESXI-8.13") == "devices present: lab-nested (usb.present), lab-nested (serial0.present)"
-        assert "web01 (not set)" in evidence(DUMP, "ESXI-8.8") and "db01" not in evidence(DUMP, "ESXI-8.8")
-        assert "net-usbnic" in evidence(DUMP, "ESXI-1.3")
+        assert evidence(DUMP, "ESXI-3.1").startswith("SSH: startup policy on, SSH is running (this audit connects over SSH")
+        assert evidence(DUMP, "ESXI-5.6") == ("Allow Forged Transmits allowed on: vSwitch vSwitch1, port group Backup "
+                                              "Network, port group Trunk-Monitor")
+        assert evidence(DUMP, "ESXI-5.10") == "port groups on VLAN 4095: Trunk-Monitor (VLAN 4095)"
+        assert "vSphereClient" in evidence(DUMP, "ESXI-5.1") and "sshServer" not in evidence(DUMP, "ESXI-5.1")
+        assert evidence(DUMP, "ESXI-7.12") == "3 VMs; devices present: lab-nested (usb.present)"
+        assert evidence(DUMP, "ESXI-7.13") == "3 VMs; devices present: lab-nested (serial0.present)"
+        assert "web01 (not set)" in evidence(DUMP, "ESXI-7.6") and "db01" not in evidence(DUMP, "ESXI-7.6")
+        assert "net-usbnic" in evidence(DUMP, "ESXI-2.5")
 
     def test_hardened_values_pass(self):
         d = dump(ADVANCED=advanced(
@@ -105,23 +109,23 @@ class TestRules:
             SERVICES=SECTIONS["SERVICES"].replace("SSH|on|SSH is running", "SSH|off|SSH is not running"),
             LOCKDOWN='lockdownMode = "lockdownNormal"', SSH_KEYS="0")
         st = run(d)[1]
-        for rid in ("5.6", "5.7", "5.13", "4.5", "4.6", "2.10", "4.2", "3.3", "5.9", "5.10", "5.3", "5.4", "5.5"):
+        for rid in ("3.8", "3.9", "3.12", "3.13", "2.10", "4.2", "3.7", "3.20"):
             assert st[f"ESXI-{rid}"] == "pass", rid
 
     def test_limits(self):
         too_long = dump(ADVANCED=advanced(ints={"/UserVars/ESXiShellInteractiveTimeOut": 900,
                                                 "/Security/AccountLockFailures": 0}))
         st = run(too_long)[1]
-        assert st["ESXI-5.6"] == "fail" and st["ESXI-4.3"] == "fail"  # 0 = never lock
+        assert st["ESXI-3.8"] == "fail" and st["ESXI-3.12"] == "fail"  # 0 = never lock
 
     def test_missing_option_and_failed_section(self):
         lines = [ln for ln in advanced().splitlines()]
         i = lines.index("### /Syslog/global/auditRecord/remoteEnable")
         d = dump(ADVANCED="\n".join(lines[:i + 1] + lines[i + 4:]))
-        assert evidence(d, "ESXI-3.5") == "Syslog.global.auditRecord.remoteEnable = not present on this host"
+        assert "Syslog.global.auditRecord.remoteEnable = not present on this host" in evidence(d, "ESXI-4.9")
         d = dump(NTP="CMD_ERROR: exit 1: Error: Unknown command or namespace system ntp get")
         report, st = run(d)
-        assert st["ESXI-2.1"] == "error" and report["summary"]["error_checks"] == 1
+        assert st["ESXI-2.6"] == "error" and report["summary"]["error_checks"] == 1
 
     def test_firewall_table_parsing(self):
         _head, enabled, allowed = R.firewall(DUMP)
@@ -131,14 +135,14 @@ class TestRules:
 
     def test_remote_host_none(self):
         assert R.adv(DUMP, "/Syslog/global/logHost") == ""
-        assert evidence(DUMP, "ESXI-3.3") == "remote syslog host = none"
+        assert evidence(DUMP, "ESXI-4.2") == "remote syslog host = none"
 
     def test_version_gate(self):
         with pytest.raises(ValueError, match="not VMware ESXi"):
             R.rules_for(dump(ESXI_VERSION="NOT_ESXI"))
-        with pytest.raises(ValueError, match="ESXi 7 and 8"):
+        with pytest.raises(ValueError, match="ESXi 8 and 9"):
             R.rules_for(dump(ESXI_VERSION="VMware ESXi 6.7.0 build-17700523"))
-        assert R.rules_for(dump(ESXI_VERSION="VMware ESXi 7.0.3 build-21930508"))
+        assert R.rules_for(dump(ESXI_VERSION="VMware ESXi 9.0.0 build-24022510"))
 
 
 class TestPrivacy:
@@ -153,38 +157,34 @@ class TestPrivacy:
         text = "   Communities: public, monitor-ro\n   Enable: true"
         assert redact(text) == "   Communities: *** (2)\n   Enable: true"
         assert redact("   Communities: \n   Enable: false") == "   Communities: \n   Enable: false"
-        _, st = run(redact(dump(SNMP=text)))
-        assert st["ESXI-2.5"] == "fail"
+        assert "communities = *** (2)" in evidence(redact(dump(SNMP=text)), "ESXI-3.6")
 
 
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 40
-        for rid in ("ESXI-5.3", "ESXI-5.4", "ESXI-2.3", "ESXI-8.1", "ESXI-7.4"):
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 14
+        for rid in ("ESXI-3.1", "ESXI-3.20", "ESXI-8.1", "ESXI-7.18", "ESXI-5.10"):
             assert TEMPLATES.templates[rid].manual_only, rid
 
     def test_parameters(self):
-        for rid in ("ESXI-1.2", "ESXI-1.4", "ESXI-1.5", "ESXI-1.6", "ESXI-2.2", "ESXI-2.5", "ESXI-2.6", "ESXI-2.9",
-                    "ESXI-4.6", "ESXI-4.10", "ESXI-5.5", "ESXI-5.7", "ESXI-7.1", "ESXI-7.2", "ESXI-7.3"):
+        for rid in ("ESXI-2.4", "ESXI-3.9", "ESXI-5.6", "ESXI-5.7", "ESXI-5.8"):
             assert TEMPLATES.missing(rid, {}) == ["CONFIRM"], rid
-        assert TEMPLATES.missing("ESXI-2.1", {}) == ["NTP_SERVERS"]
-        assert TEMPLATES.missing("ESXI-3.3", {}) == ["SYSLOG_HOST"]
-        assert TEMPLATES.missing("ESXI-5.9", {}) == ["BANNER_TEXT"]
+        assert TEMPLATES.missing("ESXI-2.6", {}) == ["NTP_SERVERS"]
+        assert TEMPLATES.missing("ESXI-4.2", {}) == ["SYSLOG_HOST"]
         for cid, t in TEMPLATES.templates.items():
             leftovers = {m for s in t.statements + t.verify_statements for m in PLACEHOLDER_RE.findall(s)}
             assert leftovers <= {"{" + p + "}" for p in t.parameters}, cid
 
     @pytest.mark.parametrize("cid, name, value", [
-        ("ESXI-2.1", "NTP_SERVERS", "ntp1;reboot"), ("ESXI-2.1", "NTP_SERVERS", "a b"),
-        ("ESXI-3.3", "SYSLOG_HOST", "syslog.corp:514"), ("ESXI-3.3", "SYSLOG_HOST", "ssl://x;reboot"),
-        ("ESXI-5.9", "BANNER_TEXT", "short"), ("ESXI-5.9", "BANNER_TEXT", "It's authorized use only"),
+        ("ESXI-2.6", "NTP_SERVERS", "ntp1;reboot"), ("ESXI-2.6", "NTP_SERVERS", "a b"),
+        ("ESXI-4.2", "SYSLOG_HOST", "syslog.corp:514"), ("ESXI-4.2", "SYSLOG_HOST", "ssl://x;reboot"),
     ])
     def test_unsafe_values_rejected(self, cid, name, value):
         assert TEMPLATES.validate(cid, {name: value})
 
     def test_safe_values_accepted(self):
-        for cid in ("ESXI-2.1", "ESXI-3.3", "ESXI-5.9"):
+        for cid in ("ESXI-2.6", "ESXI-4.2"):
             assert TEMPLATES.validate(cid, PARAMS) is None
 
     def test_scripts_parse(self):
@@ -239,35 +239,38 @@ class TestEmulator:
         before = run(collect(emulated))[1]
         results = {cid: run_template(SPEC, emulated, cid, PARAMS) for cid, t in TEMPLATES.templates.items()
                    if not t.manual_only}
-        # 1.2: esxcli refuses PartnerSupported while a community VIB is installed.
-        assert not results.pop("ESXI-1.2")["success"]
+        # 2.4: esxcli refuses PartnerSupported while a community VIB is installed.
+        assert not results.pop("ESXI-2.4")["success"]
         assert all(r["success"] for r in results.values()), {k: r for k, r in results.items() if not r["success"]}
         after = run(collect(emulated))[1]
-        assert all(after[cid] == "pass" for cid in results), [cid for cid in results if after[cid] != "pass"]
-        assert after["ESXI-1.2"] == before["ESXI-1.2"] == "pass"
+        # A control the document calls Manual stays reported for review, so only
+        # the automated ones can flip to pass.
+        automated = {r.id for r in R.all_rules() if not r.manual} & set(results)
+        assert all(after[cid] == "pass" for cid in automated), [cid for cid in automated if after[cid] != "pass"]
+        assert after["ESXI-2.4"] == before["ESXI-2.4"] == "pass"
         assert sorted(cid for cid, s in after.items() if s == "fail") == sorted(
-            ["ESXI-2.3", "ESXI-3.1", "ESXI-5.3", "ESXI-5.4", "ESXI-6.1", "ESXI-7.4", "ESXI-8.1", "ESXI-8.4", "ESXI-8.5",
-             "ESXI-8.6", "ESXI-8.8", "ESXI-8.9", "ESXI-8.10", "ESXI-8.13", "ESXI-8.14"])
+            ["ESXI-3.1", "ESXI-3.20", "ESXI-3.21", "ESXI-5.10", "ESXI-6.3.1", "ESXI-7.6", "ESXI-7.7", "ESXI-7.8",
+             "ESXI-7.9", "ESXI-7.12", "ESXI-7.13", "ESXI-7.18", "ESXI-7.21", "ESXI-7.22", "ESXI-7.26", "ESXI-7.27"])
         # A second run changes nothing and still verifies.
         again = {cid: run_template(SPEC, emulated, cid, PARAMS)["success"] for cid in results}
         assert all(again.values())
 
     def test_values_read_back(self, emulated):
-        run_template(SPEC, emulated, "ESXI-2.1", PARAMS)
-        run_template(SPEC, emulated, "ESXI-3.3", PARAMS)
-        run_template(SPEC, emulated, "ESXI-5.10", PARAMS)
+        run_template(SPEC, emulated, "ESXI-2.6", PARAMS)
+        run_template(SPEC, emulated, "ESXI-4.2", PARAMS)
+        run_template(SPEC, emulated, "ESXI-3.9", PARAMS)
         d = collect(emulated)
         assert "Server: ntp1.corp.example.com, 10.10.0.5" in section(d, "NTP")
         assert R.adv(d, "/Syslog/global/logHost") == "ssl://syslog.corp.example.com:1514"
-        assert R.adv(d, "/Config/Etc/issue") == "Authorized use only. Activity is monitored."
+        assert R.adv(d, "/UserVars/ESXiShellTimeOut") == "3600"
 
     def test_verification_catches_a_switch_left_open(self, emulated):
         # Port group set fails for one group: the fix is not confirmed.
         emulated.execute("esxcli network vswitch standard portgroup policy security set -p 'Trunk-Monitor' "
                          "--allow-forged-transmits=false")
-        verify = TEMPLATES.verify_statements("ESXI-7.1", PARAMS)[0]
+        verify = TEMPLATES.verify_statements("ESXI-5.6", PARAMS)[0]
         assert "FAIL" in emulated.run(verify)  # vSwitch1 and Backup Network still accept forged transmits
-        assert run_template(SPEC, emulated, "ESXI-7.1", PARAMS)["success"]
+        assert run_template(SPEC, emulated, "ESXI-5.6", PARAMS)["success"]
         assert emulated.run(verify).strip() == "PASS"
 
     def test_backup_snapshot(self, emulated):
@@ -387,15 +390,15 @@ def test_audit_then_fix(ctx):
     db, user, asset, host = ctx
     session = BenchmarkAuditService(SPEC).execute(db, asset.id, user.id, dict(CREDS))
     assert session.status == "completed" and session.device_type == DeviceType.ESXI
-    assert session.passed_checks == 28 and session.failed_checks == 35
+    assert session.passed_checks == 15 and session.failed_checks == 23
     out = BenchmarkHardeningService(SPEC).batch_execute_selected(db, session.id, asset.id, dict(CREDS), [
-        {"check_id": "ESXI-5.6", "parameters": {}}, {"check_id": "ESXI-2.1", "parameters": {"NTP_SERVERS": "10.10.0.5"}},
-        {"check_id": "ESXI-7.1", "parameters": {"CONFIRM": "yes"}}, {"check_id": "ESXI-5.3", "parameters": {}}],
+        {"check_id": "ESXI-3.8", "parameters": {}}, {"check_id": "ESXI-2.6", "parameters": {"NTP_SERVERS": "10.10.0.5"}},
+        {"check_id": "ESXI-5.6", "parameters": {"CONFIRM": "yes"}}, {"check_id": "ESXI-3.1", "parameters": {}}],
         allow_without_auto_revert=True)
     assert out["successful"] == 3 and out["failed"] == 1
     rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
-    assert rows["ESXI-5.6"] == rows["ESXI-2.1"] == rows["ESXI-7.1"] == CheckStatus.PASS
-    assert rows["ESXI-5.3"] == CheckStatus.FAIL
+    assert rows["ESXI-3.8"] == rows["ESXI-2.6"] == rows["ESXI-5.6"] == CheckStatus.PASS
+    assert rows["ESXI-3.1"] == CheckStatus.FAIL
 
 
 def test_wrong_password_is_reported(ctx):

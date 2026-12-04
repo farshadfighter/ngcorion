@@ -55,10 +55,13 @@ ISCSI = (
 )
 
 # Only these .vmx keys are read.
-VMX_KEYS = ("isolation\\.tools\\.(copy|paste|dnd|diskShrink|diskWiper)\\.disable|isolation\\.device\\.connectable\\.disable|"
+VMX_KEYS = ("isolation\\.tools\\.(copy|paste|dnd|diskShrink|diskWiper)\\.disable|"
+            "isolation\\.device\\.(connectable|edit)\\.disable|"
             "tools\\.setInfo\\.sizeLimit|tools\\.guestlib\\.enableHostInfo|RemoteDisplay\\.maxConnections|log\\.keepOld|"
-            "log\\.rotateSize|mks\\.enable3d|(floppy|serial|parallel|usb)[0-9]*\\.present|scsi[0-9]+:[0-9]+\\.mode|"
-            "pciPassthru[0-9]+\\.present")
+            "log\\.rotateSize|log|mks\\.enable3d|virtualHW\\.version|"
+            "(floppy|serial|parallel|usb)[0-9]*\\.present|(usb_xhci|ehci|ahci|sound|ide[0-9]+:[0-9]+|sata[0-9]+:[0-9]+)\\.present|"
+            "ide[0-9]+:[0-9]+\\.deviceType|sata[0-9]+:[0-9]+\\.deviceType|"
+            "scsi[0-9]+:[0-9]+\\.mode|pciPassthru[0-9]+\\.present")
 VMS = (
     "vim-cmd vmsvc/getallvms 2>/dev/null | tail -n +2 | "
     "sed -n 's/^\\([0-9][0-9]*\\) *\\(.*[^ ]\\) *\\[\\([^]]*\\)\\] \\([^ ]*\\.vmx\\).*/\\2|\\3|\\4/p' | "
