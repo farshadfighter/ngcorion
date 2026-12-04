@@ -130,7 +130,6 @@ def _vty_acl(dump: str) -> bool:
 
 def _boot_matches(dump: str) -> bool:
     """The boot image named in the boot configuration is the one that runs."""
-    boot = P.text(dump, "NXOS_BOOT")
     version = _release(dump)
     image = P.first_value(dump, "NXOS_BOOT", r"NXOS image file is:\s*(\S+)") or ""
     configured = P.first_value(dump, "NXOS_BOOT", r"boot nxos\s+(\S+)") or ""
