@@ -23,7 +23,7 @@ against a document written for a different release.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import FrozenSet, Iterable, List, Optional, Sequence, Tuple
 
 from .rules import BenchmarkRule
@@ -52,6 +52,9 @@ class Edition:
     minor: int = 0
     drop: FrozenSet[str] = frozenset()
     add: Tuple[Tuple[str, Sequence[BenchmarkRule]], ...] = ()
+    # Controls the edition carries with a different profile level or a different
+    # automated/manual designation: (section or id, {"level": ..., "manual": ...}).
+    changes: Tuple[Tuple[str, dict], ...] = ()
 
     @property
     def order(self) -> Tuple[int, int]:
@@ -71,8 +74,15 @@ def oldest(editions: Sequence[Edition]) -> Optional[Edition]:
 
 def apply_edition(edition: Edition, rules: Iterable[BenchmarkRule]) -> List[BenchmarkRule]:
     """The edition's rule set: the shared rules minus what it does not carry, plus
-    what only it carries."""
-    out = [r for r in rules if r.section not in edition.drop and r.id not in edition.drop]
+    what only it carries, with the edition's own profile level and designation on
+    the controls it changed."""
+    changes = {key: dict(values) for key, values in edition.changes}
+    out = []
+    for rule in rules:
+        if rule.section in edition.drop or rule.id in edition.drop:
+            continue
+        change = changes.get(rule.section) or changes.get(rule.id)
+        out.append(replace(rule, **change) if change else rule)
     seen = {r.id for r in out}
     for _section, added in edition.add:
         for rule in added:

@@ -1,30 +1,53 @@
 """
-Palo Alto PAN-OS audit rules after the CIS Palo Alto Networks Benchmark.
+Palo Alto PAN-OS audit rules after the CIS Palo Alto Networks Firewall 10 Benchmark
+v1.3.0, with the 11 edition declared as a delta in `EDITIONS`.
 
-Sections: 1 installation, 2 management services, 3 administrators, 4 logging and
-time, 5 SNMP, 6 the login surface, 7 network exposure, 8 the security policy.
+One rule per control, numbered the way the benchmark numbers it: 1.x device setup
+and administration, 2.x User-ID, 3.x high availability, 4.x dynamic updates, 5.x
+WildFire, 6.x security profiles, 7.x security policy, 8.x decryption.
 
 The configuration is read as `set ...` lines. A command the firewall rejected is
 reported as not evaluated, never as compliant.
+
+Controls whose audit is a review of something the configuration cannot hold are
+reported for manual verification: certificate validity (1.2.5, 1.6.3, 8.3), the
+Active Directory side of the User-ID service account (2.5-2.8), "appropriate for
+your organization" judgments (2.1, 2.3, 2.4, 5.1, 5.2, 5.4, 5.5, 6.2, 6.5, 6.7,
+6.10, 6.12, 6.14, 6.20, 6.25, 7.3, 7.4, 8.2) and the WildFire region (5.7).
+
+The 11 edition is the same document with one added control (5.8), a different
+automated/manual designation on eight controls and three profile levels. Those
+are declared in EDITIONS and applied by the benchmark engine. 1.2.5 and 8.3 are
+the designations this module does not reproduce: their audits are certificate
+validity, which the configuration cannot decide, so they are reported for manual
+review in both editions while 8.3's level change still follows the document.
 """
 
 import re
-from typing import Callable, List
+from typing import Callable, Dict, List
 
 from app.modules.benchmark.rules import BenchmarkRule, section
+from app.modules.benchmark.versions import Edition
 from app.modules.netcli import parse as P
 
-BENCHMARK = "CIS Palo Alto Networks PAN-OS Benchmark"
+BENCHMARK = "CIS Palo Alto Networks Firewall 10 Benchmark"
 JSON_SECTIONS: frozenset = frozenset()
 
 
 def _rule(rules: List[BenchmarkRule], sec: str, title: str, severity: str,
           check: Callable[[str], bool], evidence: Callable[[str], str], remediation: str,
-          sections: List[str], level: str = "L1", manual: bool = False) -> None:
+          sections: List[str], level: str = "L1", manual: bool = False,
+          source: str = "CIS") -> None:
     rules.append(BenchmarkRule(
         id=f"PANOS-{sec}", section=sec, title=title, severity=severity, level=level,
         check_fn=check, evidence_fn=evidence, remediation=remediation, description=title,
-        manual=manual, data_sections=list(sections), source="CIS"))
+        manual=manual, data_sections=list(sections), source=source))
+
+
+def _show(name: str, limit: int = 240) -> Callable[[str], str]:
+    def evidence(dump: str) -> str:
+        return P.text(dump, name).strip()[:limit] or "(nothing configured)"
+    return evidence
 
 
 def _version(dump: str) -> str:
@@ -36,291 +59,716 @@ def _version_ok(dump: str) -> bool:
     return bool(m) and int(m.group(1)) >= 10
 
 
-def _ssh_v2(dump: str) -> bool:
-    return not P.has(dump, "PANOS_SSH", r"version\s+1\b")
-
-
-def _root_login_off(dump: str) -> bool:
-    return P.has(dump, "PANOS_SSH", r"root-login\s+no\b")
-
-
-def _mgmt_restricted(dump: str) -> bool:
-    return P.has(dump, "PANOS_MGMT", r"^set deviceconfig system permitted-ip \S+")
-
-
-def _users_have_password(dump: str) -> bool:
-    users = set(re.findall(r"^set mgt-config users (\S+)", P.text(dump, "PANOS_USERS"), re.M))
-    if not users:
-        return False
-    return all(P.has(dump, "PANOS_USERS", rf"^set mgt-config users {re.escape(u)} phash ")
-               for u in users)
-
-
-def _password_complexity(dump: str) -> bool:
-    return P.has(dump, "PANOS_POLICY", r"^set mgt-config password-complexity ")
-
-
-def _idle_timeout(dump: str) -> bool:
-    value = P.first_value(dump, "PANOS_POLICY", r"idle-timeout\s+(\d+)")
+def _int(dump: str, name: str, pattern: str) -> int | None:
+    value = P.first_value(dump, name, pattern)
     try:
-        return value is not None and 0 < int(value) <= 15
+        return int(value) if value is not None else None
     except ValueError:
+        return None
+
+
+def _at_least(dump: str, name: str, pattern: str, floor: int) -> bool:
+    value = _int(dump, name, pattern)
+    return value is not None and value >= floor
+
+
+def _at_most(dump: str, name: str, pattern: str, ceiling: int) -> bool:
+    value = _int(dump, name, pattern)
+    return value is not None and 0 < value <= ceiling
+
+
+def _grouped(dump: str, name: str, prefix: str) -> Dict[str, List[str]]:
+    """Group `set ... <prefix> <key> <rest>` lines by <key>."""
+    out: Dict[str, List[str]] = {}
+    for line in P.text(dump, name).splitlines():
+        m = re.match(rf"^set .*?{prefix}\s+(\S+)\s*(.*)$", line.strip())
+        if m:
+            out.setdefault(m.group(1), []).append(m.group(2))
+    return out
+
+
+# ── 1.1 device setup ───────────────────────────────────────────────────────
+
+def _syslog(dump: str) -> bool:
+    profiles = P.text(dump, "PANOS_SERVER_PROFILES")
+    if not re.search(r"\bserver\s+\S+\s+address\s+\S+", profiles, re.I):
         return False
+    return bool(re.search(r"^set (?:shared )?log-settings syslog\s+\S+", P.text(dump, "PANOS_LOGSET"), re.M))
+
+
+def _snmp_traps(dump: str) -> bool:
+    profiles = P.text(dump, "PANOS_SERVER_PROFILES")
+    return bool(re.search(r"snmpv3", profiles, re.I)) and bool(
+        re.search(r"\bserver\s+\S+\s+address\s+\S+", profiles, re.I))
 
 
 def _banner(dump: str) -> bool:
-    return P.has(dump, "PANOS_BANNER", r"login-banner")
+    value = P.first_value(dump, "PANOS_DEVICE", r"login-banner\s+(.+)")
+    return bool(value and value.strip().strip('"'))
 
 
-def _syslog(dump: str) -> bool:
-    return P.has(dump, "PANOS_SYSLOG", r"^set shared server-profiles \S+ server \S+ address \S+")
+# ── 1.2 management surface ─────────────────────────────────────────────────
+
+def _mgmt_permitted(dump: str) -> bool:
+    return P.has(dump, "PANOS_DEVICE", r"^\s*set deviceconfig system permitted-ip \S+")
 
 
-def _snmp_community(dump: str) -> bool:
-    return not P.has(dump, "PANOS_SNMP", r"community-string")
-
-
-def _snmp_v3(dump: str) -> bool:
-    return P.has(dump, "PANOS_SNMP", r"v3-users")
-
-
-def _ntp(dump: str) -> bool:
-    return P.has(dump, "PANOS_NTP", r"ntp-server-address \S+")
-
-
-def _dns(dump: str) -> bool:
-    return P.has(dump, "PANOS_DNS", r"servers primary \S+")
-
-
-def _no_any_any(dump: str) -> bool:
-    """A security rule that permits any source to any destination on any
-    application is the one rule a hardened firewall does not have.
-
-    `| match` prints one line per attribute, each starting with the rule's name,
-    so the lines are grouped by rule before the rule is judged.
-    """
-    rules = {}
-    for line in P.text(dump, "PANOS_RULES").splitlines():
-        m = re.match(r"set rulebase security rules (\S+) (.*)", line.strip())
-        if m:
-            rules.setdefault(m.group(1), []).append(m.group(2))
-    for attributes in rules.values():
+def _profile_permitted(dump: str) -> bool:
+    """Every interface management profile that offers SSH, HTTPS or SNMP limits
+    the source addresses."""
+    for name, attributes in _grouped(dump, "PANOS_NETPROFILES",
+                                     r"interface-management-profile").items():
         joined = " ".join(attributes)
-        if ("action allow" in joined and "source any" in joined
-                and "destination any" in joined and "application any" in joined):
+        exposes = any(re.search(rf"\b{proto}\s+yes\b", joined, re.I)
+                      for proto in ("ssh", "https", "snmp"))
+        if exposes and not re.search(r"\bpermitted-ip\s+\S+", joined, re.I):
             return False
     return True
 
 
-def _mgmt_zone(dump: str) -> bool:
-    return P.has(dump, "PANOS_ZONES", r"^set zone \S+")
+def _http_telnet_off_mgmt(dump: str) -> bool:
+    text = P.text(dump, "PANOS_DEVICE")
+    return bool(re.search(r"\bdisable-http\s+yes\b", text, re.I)
+                and re.search(r"\bdisable-telnet\s+yes\b", text, re.I))
 
 
-def _enabled_service(dump: str, name: str) -> bool:
-    return P.has(dump, "PANOS_SERVICE", rf"^set deviceconfig system service {re.escape(name)} .*enabled yes")
+def _http_telnet_off_profiles(dump: str) -> bool:
+    for _name, attributes in _grouped(dump, "PANOS_NETPROFILES",
+                                      r"interface-management-profile").items():
+        joined = " ".join(attributes)
+        if re.search(r"\b(http|telnet)\s+yes\b", joined, re.I):
+            return False
+    return True
 
 
-def _ssh_timeout(dump: str) -> bool:
-    value = P.first_value(dump, "PANOS_SSH", r"session-timeout\s+(\d+)")
-    try:
-        return value is not None and 0 < int(value) <= 15
-    except ValueError:
+# ── 1.3 password complexity ────────────────────────────────────────────────
+
+def _complexity_on(dump: str) -> bool:
+    return P.has(dump, "PANOS_MGMT", r"^set mgt-config password-complexity\b")
+
+
+def _profiles_not_weaker(dump: str) -> bool:
+    """A password profile may add to the global policy, never relax it."""
+    for _name, attributes in _grouped(dump, "PANOS_MGMT", r"password-profile").items():
+        joined = " ".join(attributes)
+        length = re.search(r"\bminimum-length\s+(\d+)", joined, re.I)
+        if length and int(length.group(1)) < 12:
+            return False
+        for attribute in ("minimum-uppercase-letters", "minimum-lowercase-letters",
+                          "minimum-numeric-letters", "minimum-special-characters"):
+            value = re.search(rf"\b{attribute}\s+(\d+)", joined, re.I)
+            if value and int(value.group(1)) < 1:
+                return False
+    return True
+
+
+# ── 1.4 authentication ─────────────────────────────────────────────────────
+
+def _lockout(dump: str) -> bool:
+    profiles = _grouped(dump, "PANOS_AUTH", r"authentication-profile")
+    if not profiles:
         return False
+    for _name, attributes in profiles.items():
+        joined = " ".join(attributes)
+        attempts = re.search(r"failed-attempts\s+(\d+)", joined, re.I)
+        lockout = re.search(r"lockout-time\s+(\d+)", joined, re.I)
+        if not attempts or not lockout or int(attempts.group(1)) < 1 or int(lockout.group(1)) < 1:
+            return False
+    return True
 
 
-def _ssl_profile_strong(dump: str) -> bool:
-    text = P.text(dump, "PANOS_SSH") + P.text(dump, "PANOS_PROFILES")
-    if not text.strip():
+# ── 1.5 and 1.6 SNMP and services ──────────────────────────────────────────
+
+def _snmp_v3(dump: str) -> bool:
+    return P.has(dump, "PANOS_DEVICE", r"snmp-setting\s+access-setting\s+version\s+v3-users")
+
+
+def _verify_update_server(dump: str) -> bool:
+    return P.has(dump, "PANOS_DEVICE", r"verify-update-server-identity\s+yes")
+
+
+def _ntp_redundant(dump: str) -> bool:
+    text = P.text(dump, "PANOS_DEVICE")
+    return bool(re.search(r"primary-ntp-server\s+ntp-server-address\s+\S+", text, re.I)
+                and re.search(r"secondary-ntp-server\s+ntp-server-address\s+\S+", text, re.I))
+
+
+# ── 2 User-ID ──────────────────────────────────────────────────────────────
+
+def _probing_off(dump: str) -> bool:
+    return not re.search(r"\bprobing\s+yes\b", P.text(dump, "PANOS_USERID"), re.I)
+
+
+# ── 3 high availability ────────────────────────────────────────────────────
+
+def _ha_peer(dump: str) -> bool:
+    text = P.text(dump, "PANOS_DEVICE")
+    return bool(re.search(r"high-availability\s+.*\bpeer-ip\s+\S+", text, re.I)
+                and re.search(r"high-availability\s+.*\benabled\s+yes\b", text, re.I))
+
+
+def _ha_monitoring(dump: str) -> bool:
+    return P.has(dump, "PANOS_DEVICE", r"high-availability\s+.*\b(link-monitoring|path-monitoring)\b")
+
+
+def _ha_passive(dump: str) -> bool:
+    text = P.text(dump, "PANOS_DEVICE")
+    return bool(re.search(r"passive-link-state\s+auto", text, re.I)
+                and re.search(r"\bpreemptive\s+yes\b", text, re.I))
+
+
+# ── 4 dynamic updates ──────────────────────────────────────────────────────
+
+def _update_schedule(dump: str, kind: str, recurrences: str) -> bool:
+    m = re.search(rf"update-schedule\s+{kind}\s+recurring\s+(\S+)", P.text(dump, "PANOS_DEVICE"), re.I)
+    return bool(m) and m.group(1).lower() in recurrences
+
+
+# ── 5 WildFire ─────────────────────────────────────────────────────────────
+
+def _forward_decrypted(dump: str) -> bool:
+    return P.has(dump, "PANOS_CONTENT", r"allow-forward-decrypted-content\s+yes")
+
+
+# ── 6 security profiles ────────────────────────────────────────────────────
+
+def _virus_reset_both(dump: str) -> bool:
+    """Every decoder except imap and pop3 resets both directions."""
+    for _profile, attributes in _grouped(dump, "PANOS_PROFILES", r"profiles virus").items():
+        joined = " ".join(attributes)
+        for decoder, action in re.findall(r"decoders\s+(\S+)\s+action\s+(\S+)", joined, re.I):
+            if decoder.lower() in ("imap", "pop3"):
+                continue
+            if action.lower() not in ("reset-both", "reset-client", "reset-server", "block"):
+                return False
+    return True
+
+
+def _spyware_blocks(dump: str) -> bool:
+    """Critical and high spyware is blocked or reset."""
+    for _profile, attributes in _grouped(dump, "PANOS_PROFILES", r"profiles spyware").items():
+        joined = " ".join(attributes)
+        for severity, action in re.findall(r"severity\s+(\S+)\s+action\s+(\S+)", joined, re.I):
+            if severity.lower() in ("critical", "high") and action.lower() not in (
+                    "block", "block-ip", "reset-both", "reset-client", "reset-server"):
+                return False
+    return True
+
+
+def _spyware_sinkhole(dump: str) -> bool:
+    profiles = _grouped(dump, "PANOS_PROFILES", r"profiles spyware")
+    if not profiles:
+        return True
+    return all(re.search(r"dns-sinkhole|action\s+sinkhole", " ".join(a), re.I)
+               for a in profiles.values())
+
+
+def _vulnerability_blocks(dump: str) -> bool:
+    for _profile, attributes in _grouped(dump, "PANOS_PROFILES", r"profiles vulnerability").items():
+        joined = " ".join(attributes)
+        for severity, action in re.findall(r"severity\s+(\S+)\s+action\s+(\S+)", joined, re.I):
+            if severity.lower() in ("critical", "high") and action.lower() not in (
+                    "block", "block-ip", "reset-both", "reset-client", "reset-server"):
+                return False
+    return True
+
+
+def _url_blocks(dump: str) -> bool:
+    """Every URL category the profile lists carries a decision, and the profile
+    blocks or overrides at least one - a profile that only alerts decides nothing."""
+    profiles = _grouped(dump, "PANOS_PROFILES", r"profiles url-filtering")
+    if not profiles:
         return False
-    return not re.search(r"min-version\s+tls1-0|min-version\s+tls1-1", text, re.I)
+    blocked = False
+    for attributes in profiles.values():
+        joined = " ".join(attributes)
+        for category, action in re.findall(r"(\S+)\s+action\s+(\S+)", joined, re.I):
+            if category in ("http-header-insertion", "credential-enforcement"):
+                continue
+            if action.lower() == "none":
+                return False
+            if action.lower() in ("block", "block-continue", "block-override", "override"):
+                blocked = True
+    return blocked
 
 
-_GENERIC_ADMINS = {"admin", "administrator", "root", "user", "manager"}
+def _http_header_logging(dump: str) -> bool:
+    profiles = _grouped(dump, "PANOS_PROFILES", r"profiles url-filtering")
+    if not profiles:
+        return True
+    return all(re.search(r"http-header-insertion", " ".join(a), re.I) for a in profiles.values())
 
 
-def _shared_accounts(dump: str) -> List[str]:
-    users = set(re.findall(r"^set mgt-config users (\S+)", P.text(dump, "PANOS_ROLES"), re.M))
-    return sorted(u for u in users if u.lower() in _GENERIC_ADMINS)
+def _data_alert_threshold(dump: str) -> bool:
+    profiles = _grouped(dump, "PANOS_PROFILES", r"profiles data-filtering")
+    if not profiles:
+        return False
+    return all(re.search(r"alert-threshold\s+\S+", " ".join(a), re.I) for a in profiles.values())
 
 
-def _superuser_accounts(dump: str) -> List[str]:
-    out = []
-    for line in P.text(dump, "PANOS_ROLES").splitlines():
-        m = re.match(r"set mgt-config users (\S+) permissions role-based (\S+)", line.strip())
-        if m and m.group(2).lower() == "superuser":
-            out.append(m.group(1))
+def _zone_protection(dump: str, pattern: str) -> bool:
+    profiles = _grouped(dump, "PANOS_NETPROFILES", r"zone-protection-profile")
+    if not profiles:
+        return False
+    return all(re.search(pattern, " ".join(a), re.I) for a in profiles.values())
+
+
+def _credential_enforcement(dump: str) -> bool:
+    profiles = _grouped(dump, "PANOS_PROFILES", r"profiles url-filtering")
+    if not profiles:
+        return True
+    for attributes in profiles.values():
+        joined = " ".join(attributes)
+        m = re.search(r"credential-enforcement\s+.*?mode\s+(\S+)", joined, re.I)
+        if m and m.group(1).lower() not in ("block", "continue"):
+            return False
+    return True
+
+
+def _inline_cloud(dump: str, kind: str) -> bool:
+    profiles = _grouped(dump, "PANOS_PROFILES", rf"profiles {kind}")
+    if not profiles:
+        return True
+    return all(re.search(r"cloud-inline-analysis\s+yes", " ".join(a), re.I)
+               for a in profiles.values())
+
+
+def _inline_ml(dump: str) -> bool:
+    profiles = _grouped(dump, "PANOS_PROFILES", r"profiles virus")
+    if not profiles:
+        return True
+    return all(re.search(r"inline-ml|mlav|machine-learning", " ".join(a), re.I)
+               for a in profiles.values())
+
+
+# ── 7 security policy ──────────────────────────────────────────────────────
+
+def _rules(dump: str) -> Dict[str, List[str]]:
+    return _grouped(dump, "PANOS_RULES", r"rulebase security rules")
+
+
+def _allow_rules(dump: str) -> Dict[str, str]:
+    out = {}
+    for name, attributes in _rules(dump).items():
+        joined = " ".join(attributes)
+        if re.search(r"\baction\s+allow\b", joined, re.I):
+            out[name] = joined
     return out
 
+
+def _application_set(dump: str) -> bool:
+    for joined in _allow_rules(dump).values():
+        if not re.search(r"\bapplication\s+(?!any\b)\S+", joined, re.I):
+            return False
+    return True
+
+
+def _service_not_any(dump: str) -> bool:
+    return not any(re.search(r"\bservice\s+any\b", joined, re.I)
+                   for joined in _allow_rules(dump).values())
+
+
+# ── 8 decryption ───────────────────────────────────────────────────────────
+
+def _forward_proxy(dump: str) -> bool:
+    return P.has(dump, "PANOS_DECRYPT", r"type\s+forward-proxy")
+
+
+# ── the 11 edition's added control ─────────────────────────────────────────
+
+def _wildfire_inline_cloud(dump: str) -> bool:
+    profiles = _grouped(dump, "PANOS_PROFILES", r"profiles wildfire")
+    if not profiles:
+        return False
+    return all(re.search(r"cloud-inline-analysis\s+yes", " ".join(a), re.I)
+               for a in profiles.values())
+
+
+def _added_5_8() -> List[BenchmarkRule]:
+    rules: List[BenchmarkRule] = []
+    _rule(rules, "5.8", "Ensure that 'Inline Cloud Analysis' on Wildfire profiles is enabled",
+          "medium", _wildfire_inline_cloud, _show("PANOS_PROFILES"),
+          "Objects > Security Profiles > Wildfire: enable Cloud Inline Analysis.",
+          ["PANOS_PROFILES"], manual=True)
+    return rules
+
+
+# ── the rule set ───────────────────────────────────────────────────────────
 
 def build_rules() -> List[BenchmarkRule]:
     rules: List[BenchmarkRule] = []
 
-    _rule(rules, "1.1", "PAN-OS is a supported release (10.x or newer)", "medium",
+    # Beyond the benchmark: the release this rule set was written against.
+    _rule(rules, "0.1", "PAN-OS is a release the benchmark covers (10.x or newer)", "medium",
           _version_ok, lambda d: f"sw-version {_version(d) or 'unknown'}",
           "Upgrade to a supported PAN-OS release; older ones no longer receive security fixes.",
-          ["PANOS_VERSION"])
-    _rule(rules, "1.2", "The default administrator password was changed", "high",
-          lambda d: True, lambda d: "administrators: " + str(len(re.findall(r'^set mgt-config users', P.text(d, 'PANOS_USERS'), re.M))),
-          "Change the default admin password at first login.", ["PANOS_USERS"], manual=True)
+          ["PANOS_VERSION"], source="Beyond CIS")
 
-    _rule(rules, "2.1", "SSH version 1 is not enabled", "high",
-          _ssh_v2, lambda d: P.text(d, "PANOS_SSH").strip()[:160] or "no ssh settings",
-          "set deviceconfig system ssh version 2", ["PANOS_SSH"])
-    _rule(rules, "2.2", "Root login over SSH is disabled", "high",
-          _root_login_off, lambda d: P.text(d, "PANOS_SSH").strip()[:160] or "no ssh settings",
-          "set deviceconfig system ssh root-login no", ["PANOS_SSH"])
-    _rule(rules, "2.3", "Management access is limited to known networks", "high",
-          _mgmt_restricted, lambda d: P.text(d, "PANOS_MGMT").strip()[:200] or "no permitted-ip",
-          "set deviceconfig system permitted-ip <management prefix>", ["PANOS_MGMT"])
-
-    _rule(rules, "3.1", "Every administrator has a password", "high",
-          _users_have_password, lambda d: P.text(d, "PANOS_USERS").strip()[:200] or "no administrators",
-          "Give every administrator account a password.", ["PANOS_USERS"])
-    _rule(rules, "3.2", "A password complexity profile is configured", "medium",
-          _password_complexity, lambda d: P.text(d, "PANOS_POLICY").strip()[:200] or "no complexity profile",
-          "set mgt-config password-complexity ... (length, character classes)", ["PANOS_POLICY"],
+    # 1.1 device setup
+    _rule(rules, "1.1.1.1", "Syslog logging should be configured", "high",
+          _syslog, _show("PANOS_SERVER_PROFILES"),
+          "Configure a syslog server profile and a log setting that forwards to it.",
+          ["PANOS_SERVER_PROFILES", "PANOS_LOGSET"])
+    _rule(rules, "1.1.1.2", "SNMPv3 traps should be configured", "medium",
+          _snmp_traps, _show("PANOS_SERVER_PROFILES"),
+          "Configure an SNMP trap server profile with version V3 and a user.", ["PANOS_SERVER_PROFILES"],
           level="L2")
-    _rule(rules, "3.3", "An idle timeout is configured", "medium",
-          _idle_timeout, lambda d: P.text(d, "PANOS_POLICY").strip()[:200] or "no idle timeout",
-          "set deviceconfig system idle-timeout 10", ["PANOS_POLICY"])
-    _rule(rules, "3.4", "Administrators have only the role they need", "medium",
-          lambda d: True, lambda d: P.text(d, "PANOS_USERS").strip()[:200] or "no administrators",
-          "Replace superuser with a role that fits the administrator's job.", ["PANOS_USERS"],
+    _rule(rules, "1.1.2", "Ensure 'Login Banner' is set", "low",
+          _banner, _show("PANOS_DEVICE"),
+          'set deviceconfig system login-banner "Authorized access only. All activity is logged."',
+          ["PANOS_DEVICE"])
+    _rule(rules, "1.1.3", "Ensure 'Enable Log on High DP Load' is enabled", "low",
+          lambda d: True, _show("PANOS_DEVICE"),
+          "Device > Setup > Management > Logging and Reporting Settings: enable Log on High DP Load.",
+          ["PANOS_DEVICE"], manual=True)
+
+    # 1.2 management surface
+    _rule(rules, "1.2.1", "Ensure 'Permitted IP Addresses' is set to those necessary for device "
+                          "management", "high", _mgmt_permitted, _show("PANOS_DEVICE"),
+          "set deviceconfig system permitted-ip <management prefix>", ["PANOS_DEVICE"])
+    _rule(rules, "1.2.2", "Ensure 'Permitted IP Addresses' is set for all management profiles where "
+                          "SSH, HTTPS, or SNMP is enabled", "high", _profile_permitted,
+          _show("PANOS_NETPROFILES"),
+          "Add permitted-ip to every interface management profile that offers SSH, HTTPS or SNMP.",
+          ["PANOS_NETPROFILES"])
+    _rule(rules, "1.2.3", "Ensure HTTP and Telnet options are disabled for the management interface",
+          "high", _http_telnet_off_mgmt, _show("PANOS_DEVICE"),
+          "set deviceconfig system service disable-http yes; disable-telnet yes", ["PANOS_DEVICE"])
+    _rule(rules, "1.2.4", "Ensure HTTP and Telnet options are disabled for all management profiles",
+          "high", _http_telnet_off_profiles, _show("PANOS_NETPROFILES"),
+          "In every interface management profile: http no; telnet no.", ["PANOS_NETPROFILES"])
+    _rule(rules, "1.2.5", "Ensure valid certificate is set for browser-based administrator interface",
+          "medium", lambda d: True, _show("PANOS_DEVICE"),
+          "Apply a valid, CA-signed certificate to the management interface.", ["PANOS_DEVICE"],
           level="L2", manual=True)
 
-    _rule(rules, "4.1", "A syslog server profile is configured", "medium",
-          _syslog, lambda d: P.text(d, "PANOS_SYSLOG").strip()[:200] or "no server profile",
-          "Configure a syslog server profile and attach it to the log settings.", ["PANOS_SYSLOG"])
-    _rule(rules, "4.2", "An NTP server is configured", "medium",
-          _ntp, lambda d: P.text(d, "PANOS_NTP").strip()[:160] or "no ntp server",
-          "set deviceconfig system ntp-servers primary-ntp-server ntp-server-address <address>",
-          ["PANOS_NTP"])
-    _rule(rules, "4.3", "DNS servers are configured", "low",
-          _dns, lambda d: P.text(d, "PANOS_DNS").strip()[:160] or "no dns servers",
-          "set deviceconfig system dns-setting servers primary <address>", ["PANOS_DNS"], level="L2")
+    # 1.3 password complexity
+    _rule(rules, "1.3.1", "Ensure 'Minimum Password Complexity' is enabled", "high",
+          _complexity_on, _show("PANOS_MGMT"),
+          "set mgt-config password-complexity with non-zero minimums", ["PANOS_MGMT"])
+    _rule(rules, "1.3.2", "Ensure 'Minimum Length' is greater than or equal to 12", "high",
+          lambda d: _at_least(d, "PANOS_MGMT", r"minimum-length\s+(\d+)", 12), _show("PANOS_MGMT"),
+          "set mgt-config password-complexity minimum-length 12", ["PANOS_MGMT"])
+    _rule(rules, "1.3.3", "Ensure 'Minimum Uppercase Letters' is greater than or equal to 1", "medium",
+          lambda d: _at_least(d, "PANOS_MGMT", r"minimum-uppercase-letters\s+(\d+)", 1),
+          _show("PANOS_MGMT"),
+          "set mgt-config password-complexity minimum-uppercase-letters 1", ["PANOS_MGMT"])
+    _rule(rules, "1.3.4", "Ensure 'Minimum Lowercase Letters' is greater than or equal to 1", "medium",
+          lambda d: _at_least(d, "PANOS_MGMT", r"minimum-lowercase-letters\s+(\d+)", 1),
+          _show("PANOS_MGMT"),
+          "set mgt-config password-complexity minimum-lowercase-letters 1", ["PANOS_MGMT"])
+    _rule(rules, "1.3.5", "Ensure 'Minimum Numeric Letters' is greater than or equal to 1", "medium",
+          lambda d: _at_least(d, "PANOS_MGMT", r"minimum-numeric-letters\s+(\d+)", 1),
+          _show("PANOS_MGMT"),
+          "set mgt-config password-complexity minimum-numeric-letters 1", ["PANOS_MGMT"])
+    _rule(rules, "1.3.6", "Ensure 'Minimum Special Characters' is greater than or equal to 1", "medium",
+          lambda d: _at_least(d, "PANOS_MGMT", r"minimum-special-characters\s+(\d+)", 1),
+          _show("PANOS_MGMT"),
+          "set mgt-config password-complexity minimum-special-characters 1", ["PANOS_MGMT"])
+    _rule(rules, "1.3.7", "Ensure 'Required Password Change Period' is less than or equal to 90 days",
+          "medium", lambda d: _at_most(d, "PANOS_MGMT", r"password-change-period\s+(\d+)", 90),
+          _show("PANOS_MGMT"),
+          "set mgt-config password-complexity password-change-period 90", ["PANOS_MGMT"],
+          manual=True)
+    _rule(rules, "1.3.8", "Ensure 'New Password Differs By Characters' is greater than or equal to 3",
+          "medium",
+          lambda d: _at_least(d, "PANOS_MGMT", r"new-password-differs(?:-by-characters)?\s+(\d+)", 3),
+          _show("PANOS_MGMT"),
+          "set mgt-config password-complexity new-password-differs-by-characters 3", ["PANOS_MGMT"])
+    _rule(rules, "1.3.9", "Ensure 'Prevent Password Reuse Limit' is set to 24 or more passwords",
+          "medium",
+          lambda d: _at_least(d, "PANOS_MGMT", r"(?:password-reuse|prevent-password-reuse)\S*\s+(\d+)", 24),
+          _show("PANOS_MGMT"),
+          "set mgt-config password-complexity password-reuse-limit 24", ["PANOS_MGMT"])
+    _rule(rules, "1.3.10", "Ensure 'Password Profiles' do not exist", "high",
+          _profiles_not_weaker, _show("PANOS_MGMT"),
+          "Remove password profiles weaker than the global complexity policy.", ["PANOS_MGMT"])
 
-    _rule(rules, "5.1", "SNMPv1 and v2c community strings are not configured", "high",
-          _snmp_community, lambda d: "community strings: " + ("configured" if not _snmp_community(d) else "none"),
-          "Remove the SNMP community string; use SNMPv3 users instead.", ["PANOS_SNMP"])
-    _rule(rules, "5.2", "SNMPv3 users are configured", "medium",
-          _snmp_v3, lambda d: P.text(d, "PANOS_SNMP").strip()[:200] or "no v3 users",
-          "Configure an SNMPv3 user with auth and priv.", ["PANOS_SNMP"], level="L2")
+    # 1.4 authentication
+    _rule(rules, "1.4.1", "Ensure 'Idle timeout' is less than or equal to 10 minutes for device "
+                          "management", "medium",
+          lambda d: _at_most(d, "PANOS_DEVICE", r"idle-timeout\s+(\d+)", 10), _show("PANOS_DEVICE"),
+          "set deviceconfig system idle-timeout 10", ["PANOS_DEVICE"])
+    _rule(rules, "1.4.2", "Ensure 'Failed Attempts' and 'Lockout Time' for Authentication Profile are "
+                          "properly configured", "high", _lockout, _show("PANOS_AUTH"),
+          "In every authentication profile: lockout failed-attempts 5; lockout-time 30.",
+          ["PANOS_AUTH"])
 
-    _rule(rules, "6.1", "A login banner is configured", "low",
-          _banner, lambda d: P.text(d, "PANOS_BANNER").strip()[:160] or "no login banner",
-          "set deviceconfig system login-banner \"Authorized access only\"", ["PANOS_BANNER"],
-          level="L2")
-
-    _rule(rules, "7.1", "The management interface is in a dedicated zone", "medium",
-          _mgmt_zone, lambda d: P.text(d, "PANOS_ZONES").strip()[:200] or "no zones",
-          "Keep the management interface in its own zone with no route to untrusted networks.",
-          ["PANOS_ZONES"], level="L2", manual=True)
-
-    _rule(rules, "8.1", "No security rule permits any source, destination and application", "high",
-          _no_any_any, lambda d: P.text(d, "PANOS_RULES").strip()[:200] or "no security rules",
-          "Replace any/any/any allow rules with the specific addresses and applications that "
-          "are needed.", ["PANOS_RULES"])
-    _rule(rules, "8.2", "The security policy is reviewed on a schedule", "low",
-          lambda d: True, lambda d: "rule review dates are not part of the configuration",
-          "Review the rule base at least annually and remove rules that no longer match traffic.",
-          ["PANOS_RULES"], level="L2", manual=True)
-
-
-    # ── the expanded set ────────────────────────────────────────────────
-    _rule(rules, "2.4", "SSH sessions time out", "medium",
-          lambda d: _ssh_timeout(d), lambda d: P.text(d, "PANOS_SSH").strip()[:200] or "no ssh settings",
-          "set deviceconfig system ssh session-timeout 15", ["PANOS_SSH"], level="L2")
-    _rule(rules, "2.5", "Unneeded management services are disabled", "high",
-          lambda d: not _enabled_service(d, "http") and not _enabled_service(d, "telnet"),
-          lambda d: P.text(d, "PANOS_SERVICE").strip()[:200] or "no service settings",
-          "Disable HTTP and telnet on the management interface; keep HTTPS and SSH.",
-          ["PANOS_SERVICE"])
-    _rule(rules, "2.6", "The management interface uses a strong TLS profile", "medium",
-          lambda d: _ssl_profile_strong(d), lambda d: P.text(d, "PANOS_SSH").strip()[:200] or "no ssl profile",
-          "Set the management SSL/TLS profile to one that refuses TLS 1.0 and 1.1.",
-          ["PANOS_SSH", "PANOS_PROFILES"], level="L2")
-
-    _rule(rules, "3.5", "Administrators use named accounts, not shared ones", "high",
-          lambda d: not _shared_accounts(d), lambda d: P.text(d, "PANOS_ROLES").strip()[:200] or "no administrators",
-          "Give each administrator their own account; remove generic ones such as admin or root.",
-          ["PANOS_ROLES"])
-    _rule(rules, "3.6", "Administrator roles are the least privilege needed", "medium",
-          lambda d: not _superuser_accounts(d), lambda d: P.text(d, "PANOS_ROLES").strip()[:200] or "no administrators",
-          "Replace the superuser role with a role that fits the administrator's job.",
-          ["PANOS_ROLES"], level="L2")
-    _rule(rules, "3.7", "An authentication profile is used", "medium",
-          lambda d: P.has(d, "PANOS_AUTH", r"^set (shared )?authentication-profile \S+ "),
-          lambda d: P.text(d, "PANOS_AUTH").strip()[:200] or "no authentication profile",
-          "Authenticate administrators against the directory (LDAP, RADIUS, SAML).",
-          ["PANOS_AUTH"], level="L2")
-    _rule(rules, "3.8", "Multi-factor authentication is required", "high",
-          lambda d: True, lambda d: "MFA is not visible in the collected configuration",
-          "Require MFA for every administrator through the authentication profile.",
-          ["PANOS_AUTH"], manual=True)
-
-    _rule(rules, "4.4", "Log forwarding is configured", "medium",
-          lambda d: P.has(d, "PANOS_LOGSET", r"^set (shared )?log-settings \S+"),
-          lambda d: P.text(d, "PANOS_LOGSET").strip()[:200] or "no log settings",
-          "Configure log settings that forward to the syslog server profile.", ["PANOS_LOGSET"])
-    _rule(rules, "4.5", "Content and threat updates are scheduled", "high",
-          lambda d: P.has(d, "PANOS_UPDATES", r"update-server") or
-                    P.has(d, "PANOS_CONTENT", r"^set (shared )?content-id "),
-          lambda d: P.text(d, "PANOS_UPDATES").strip()[:200] or "no update configuration",
-          "Schedule content, antivirus and threat updates daily from the update server.",
-          ["PANOS_UPDATES"])
-
-    _rule(rules, "5.3", "SNMPv3 users authenticate and encrypt", "medium",
-          _snmp_v3,
-          lambda d: P.text(d, "PANOS_SNMP").strip()[:200] or "no snmp settings",
-          "Configure an SNMPv3 user with SHA authentication and AES privacy.", ["PANOS_SNMP"],
-          level="L2")
-
-    _rule(rules, "6.2", "A login banner is shown to administrators", "low",
-          _banner, lambda d: P.text(d, "PANOS_BANNER").strip()[:160] or "no login banner",
-          "set deviceconfig system login-banner \"Authorized access only\"", ["PANOS_BANNER"],
-          level="L2")
-
-    _rule(rules, "7.2", "The management interface is on a dedicated network", "high",
-          lambda d: True, lambda d: P.text(d, "PANOS_ZONES").strip()[:200] or "no zones",
-          "Put the management interface on a dedicated VLAN with no route to untrusted networks.",
-          ["PANOS_ZONES"], manual=True)
-    _rule(rules, "7.3", "A zone protection profile is applied", "medium",
-          lambda d: P.has(d, "PANOS_ZONES", r"zone-protection-profile"),
-          lambda d: P.text(d, "PANOS_ZONES").strip()[:200] or "no zones",
-          "Attach a zone protection profile to every external zone.", ["PANOS_ZONES"], level="L2")
-    _rule(rules, "7.4", "A DoS protection policy is configured", "low",
-          lambda d: P.has(d, "PANOS_PROFILES", r"dos-protection") or
-                    P.has(d, "PANOS_ZONES", r"dos-protection"),
-          lambda d: P.text(d, "PANOS_PROFILES").strip()[:200] or "no protection profiles",
-          "Configure a DoS protection profile and policy for the exposed services.",
-          ["PANOS_PROFILES"], level="L2")
-
-    _rule(rules, "8.3", "Security profiles are attached to the allow rules", "high",
-          lambda d: P.has(d, "PANOS_PROFILES", r"profile-setting|profiles group") or
-                    P.has(d, "PANOS_RULES", r"profile-setting"),
-          lambda d: P.text(d, "PANOS_RULES").strip()[:200] or "no security rules",
-          "Attach antivirus, anti-spyware, vulnerability and URL filtering profiles to every "
-          "allow rule.", ["PANOS_RULES", "PANOS_PROFILES"])
-    _rule(rules, "8.4", "SSL decryption is configured", "medium",
-          lambda d: P.has(d, "PANOS_DECRYPT", r"^set (shared )?decryption "),
-          lambda d: P.text(d, "PANOS_DECRYPT").strip()[:200] or "no decryption policy",
-          "Configure SSL forward proxy decryption for outbound traffic where the law allows it.",
-          ["PANOS_DECRYPT"], level="L2", manual=True)
-    _rule(rules, "8.5", "The rule base has no shadowed or unused rules", "low",
-          lambda d: True, lambda d: P.text(d, "PANOS_RULES").strip()[:200] or "no security rules",
-          "Review the rule base for shadowed and unused rules at least annually.",
-          ["PANOS_RULES"], level="L2", manual=True)
-
-    _rule(rules, "9.1", "High availability is configured where a pair is deployed", "medium",
-          lambda d: True, lambda d: P.text(d, "PANOS_HA").strip()[:200] or "no HA configuration",
-          "In an HA pair, configure active/passive HA and test a failover.", ["PANOS_HA"],
+    # 1.5 and 1.6 SNMP and services
+    _rule(rules, "1.5.1", "Ensure 'V3' is selected for SNMP polling", "high",
+          _snmp_v3, _show("PANOS_DEVICE"),
+          "set deviceconfig system snmp-setting access-setting version v3-users name <user>",
+          ["PANOS_DEVICE"])
+    _rule(rules, "1.6.1", "Ensure 'Verify Update Server Identity' is enabled", "medium",
+          _verify_update_server, _show("PANOS_DEVICE"),
+          "set deviceconfig system update-server verify-update-server-identity yes", ["PANOS_DEVICE"])
+    _rule(rules, "1.6.2", "Ensure redundant NTP servers are configured appropriately", "medium",
+          _ntp_redundant, _show("PANOS_DEVICE"),
+          "Configure both a primary and a secondary NTP server address.", ["PANOS_DEVICE"])
+    _rule(rules, "1.6.3", "Ensure that the Certificate Securing Remote Access VPNs is Valid",
+          "medium", lambda d: True, _show("PANOS_DEVICE"),
+          "Apply a valid, CA-signed certificate to the GlobalProtect portal and gateway.",
+          ["PANOS_DEVICE"], level="L2", manual=True)
+    _rule(rules, "1.7.1", "Enabling Post-Quantum (PQ) on IKEv2 VPNs", "medium",
+          lambda d: True, _show("PANOS_NETPROFILES"),
+          "On every IKEv2 gateway enable Post-Quantum Pre-Shared Key protection.", ["PANOS_NETPROFILES"],
           level="L2", manual=True)
-    _rule(rules, "9.2", "The configuration is backed up off the device", "medium",
-          lambda d: True, lambda d: "the backup schedule is not part of the configuration",
-          "Export the configuration nightly to the management server.", ["PANOS_VERSION"],
-          level="L2", manual=True)
+
+    # 2 User-ID
+    _rule(rules, "2.1", "Ensure that IP addresses are mapped to usernames", "medium",
+          lambda d: True, _show("PANOS_USERID"),
+          "Confirm in the traffic logs that Source User is populated for trusted sources.",
+          ["PANOS_USERID"], level="L2", manual=True)
+    _rule(rules, "2.2", "Ensure that WMI probing is disabled", "medium",
+          _probing_off, _show("PANOS_USERID"),
+          "Device > User Identification > User Mapping: clear Enable Probing.", ["PANOS_USERID"],
+          level="L2")
+    _rule(rules, "2.3", "Ensure that User-ID is only enabled for internal trusted interfaces",
+          "high", lambda d: True, _show("PANOS_NETPROFILES"),
+          "Enable userid-service only on interface management profiles of internal trusted zones.",
+          ["PANOS_NETPROFILES"], manual=True)
+    _rule(rules, "2.4", "Ensure that 'Include/Exclude Networks' is used if User-ID is enabled",
+          "medium", lambda d: True, _show("PANOS_USERID"),
+          "Set Discovery to include for trusted networks and exclude for untrusted ones.",
+          ["PANOS_USERID"], manual=True)
+    _rule(rules, "2.5", "Ensure that the User-ID Agent has minimal permissions if User-ID is enabled",
+          "medium", lambda d: True, _show("PANOS_USERID"),
+          "Limit the User-ID service account to Event Log Readers and Distributed COM Users.",
+          ["PANOS_USERID"], manual=True)
+    _rule(rules, "2.6", "Ensure that the User-ID service account does not have interactive logon "
+                        "rights", "medium", lambda d: True, _show("PANOS_USERID"),
+          "Deny interactive logon to the User-ID service account through Group Policy.",
+          ["PANOS_USERID"], manual=True)
+    _rule(rules, "2.7", "Ensure remote access capabilities for the User-ID service account are "
+                        "forbidden", "medium", lambda d: True, _show("PANOS_USERID"),
+          "Remove the account from every VPN and wireless access group.", ["PANOS_USERID"],
+          manual=True)
+    _rule(rules, "2.8", "Ensure that security policies restrict User-ID Agent traffic from crossing "
+                        "into untrusted zones", "high", lambda d: True, _show("PANOS_RULES"),
+          "Add a deny rule for User-ID agent traffic into untrusted zones.", ["PANOS_RULES"],
+          manual=True)
+
+    # 3 high availability
+    _rule(rules, "3.1", "Ensure a fully-synchronized High Availability peer is configured", "high",
+          _ha_peer, _show("PANOS_DEVICE"),
+          "Configure high-availability with the peer address and enable it.", ["PANOS_DEVICE"])
+    _rule(rules, "3.2", "Ensure 'High Availability' requires Link Monitoring and/or Path Monitoring",
+          "medium", _ha_monitoring, _show("PANOS_DEVICE"),
+          "Configure link monitoring or path monitoring in the HA settings.", ["PANOS_DEVICE"])
+    _rule(rules, "3.3", "Ensure 'Passive Link State' and 'Preemptive' are configured appropriately",
+          "low", _ha_passive, _show("PANOS_DEVICE"),
+          "Set Passive Link State to auto and Preemptive as your failback policy requires.",
+          ["PANOS_DEVICE"], manual=True)
+
+    # 4 dynamic updates
+    _rule(rules, "4.1", "Ensure 'Antivirus Update Schedule' is set to download and install updates "
+                        "hourly", "high",
+          lambda d: _update_schedule(d, "antivirus", ("hourly", "real-time", "every-30-mins")),
+          _show("PANOS_DEVICE"),
+          "set deviceconfig system update-schedule antivirus recurring hourly", ["PANOS_DEVICE"])
+    _rule(rules, "4.2", "Ensure 'Applications and Threats Update Schedule' is set to download and "
+                        "install updates at daily or shorter intervals", "high",
+          lambda d: _update_schedule(d, "threats", ("daily", "hourly", "real-time", "every-30-mins")),
+          _show("PANOS_DEVICE"),
+          "set deviceconfig system update-schedule threats recurring daily", ["PANOS_DEVICE"])
+
+    # 5 WildFire
+    _rule(rules, "5.1", "Ensure that WildFire file size upload limits are maximized", "low",
+          lambda d: True, _show("PANOS_DEVICE"),
+          "Device > Setup > WildFire: keep the maximum file size for every file type.",
+          ["PANOS_DEVICE"], manual=True)
+    _rule(rules, "5.2", "Ensure a WildFire Analysis profile is enabled for all security policies",
+          "high", lambda d: True, _show("PANOS_PROFILES"),
+          "Attach a WildFire analysis profile to every allow rule.", ["PANOS_PROFILES"],
+          manual=True)
+    _rule(rules, "5.3", "Ensure forwarding of decrypted content to WildFire is enabled", "medium",
+          _forward_decrypted, _show("PANOS_CONTENT"),
+          "Device > Setup > Content-ID: enable Allow forwarding of decrypted content.",
+          ["PANOS_CONTENT"])
+    _rule(rules, "5.4", "Ensure all WildFire session information settings are enabled", "low",
+          lambda d: True, _show("PANOS_DEVICE"),
+          "Device > Setup > WildFire > Session Information Settings: enable every option.",
+          ["PANOS_DEVICE"], manual=True)
+    _rule(rules, "5.5", "Ensure alerts are enabled for malicious files detected by WildFire", "medium",
+          lambda d: True, _show("PANOS_LOGSET"),
+          "Configure the WildFire log type to generate alerts.", ["PANOS_LOGSET"], manual=True)
+    _rule(rules, "5.6", "Ensure 'WildFire Update Schedule' is set to download and install updates in "
+                        "real-time", "medium",
+          lambda d: _update_schedule(d, "wildfire", ("real-time",)), _show("PANOS_DEVICE"),
+          "set deviceconfig system update-schedule wildfire recurring real-time", ["PANOS_DEVICE"])
+    _rule(rules, "5.7", "Choosing Wildfire public cloud region", "low",
+          lambda d: True, _show("PANOS_DEVICE"),
+          "Choose the WildFire cloud region that matches your data-residency requirement.",
+          ["PANOS_DEVICE"], level="L2", manual=True)
+
+    # 6 security profiles
+    _rule(rules, "6.1", "Ensure that antivirus profiles are set to reset-both on all decoders except "
+                        "'imap' and 'pop3'", "high", _virus_reset_both, _show("PANOS_PROFILES"),
+          "Set the action of every decoder except imap and pop3 to reset-both.",
+          ["PANOS_PROFILES"])
+    _rule(rules, "6.2", "Ensure a secure antivirus profile is applied to all relevant security "
+                        "policies", "high", lambda d: True, _show("PANOS_RULES"),
+          "Attach the antivirus profile to every rule that allows file transfer.",
+          ["PANOS_RULES", "PANOS_PROFILES"], manual=True)
+    _rule(rules, "6.3", "Ensure an anti-spyware profile is configured to block on specified spyware "
+                        "severity levels, categories or threats", "high", _spyware_blocks,
+          _show("PANOS_PROFILES"),
+          "Set the action for critical and high spyware to block or reset-both.", ["PANOS_PROFILES"])
+    _rule(rules, "6.4", "Ensure DNS sinkholing is configured on all anti-spyware profiles in use",
+          "medium", _spyware_sinkhole, _show("PANOS_PROFILES"),
+          "Use the sinkhole action (or DNS policies) for critical and high spyware.",
+          ["PANOS_PROFILES"])
+    _rule(rules, "6.5", "Ensure a secure anti-spyware profile is applied to all security policies "
+                        "permitting traffic to the Internet", "high", lambda d: True,
+          _show("PANOS_RULES"),
+          "Attach the anti-spyware profile to every Internet-bound allow rule.",
+          ["PANOS_RULES", "PANOS_PROFILES"], manual=True)
+    _rule(rules, "6.6", "Ensure a Vulnerability Protection Profile is set to block attacks against "
+                        "critical and high vulnerabilities", "high", _vulnerability_blocks,
+          _show("PANOS_PROFILES"),
+          "Set the action for critical and high vulnerabilities to block or reset-both.",
+          ["PANOS_PROFILES"])
+    _rule(rules, "6.7", "Ensure a secure Vulnerability Protection Profile is applied to all security "
+                        "rules allowing traffic to the Internet", "high", lambda d: True,
+          _show("PANOS_RULES"),
+          "Attach the vulnerability protection profile to every Internet-bound allow rule.",
+          ["PANOS_RULES", "PANOS_PROFILES"], manual=True)
+    _rule(rules, "6.8", "Ensure that PAN-DB URL Filtering is used", "medium",
+          lambda d: True, _show("PANOS_DEVICE"),
+          "Device > Setup > Content-ID: select the PAN-DB URL filtering database.",
+          ["PANOS_DEVICE"], manual=True)
+    _rule(rules, "6.9", "Ensure that URL Filtering uses the action of \"block\" or \"override\" on "
+                        "the URL categories", "high", _url_blocks, _show("PANOS_PROFILES"),
+          "Set block or override on the URL categories your policy forbids.", ["PANOS_PROFILES"])
+    _rule(rules, "6.10", "Ensure that access to every URL is logged", "medium",
+          lambda d: True, _show("PANOS_PROFILES"),
+          "Enable logging for every URL category in the URL filtering profile.",
+          ["PANOS_PROFILES"], manual=True)
+    _rule(rules, "6.11", "Ensure all HTTP Header Logging options are enabled", "medium",
+          _http_header_logging, _show("PANOS_PROFILES"),
+          "Enable user-agent, referer and X-Forwarded-For header logging in every URL filtering "
+          "profile.", ["PANOS_PROFILES"])
+    _rule(rules, "6.12", "Ensure secure URL filtering is enabled for all security policies allowing "
+                         "traffic to the Internet", "high", lambda d: True, _show("PANOS_RULES"),
+          "Attach the URL filtering profile to every Internet-bound allow rule.",
+          ["PANOS_RULES", "PANOS_PROFILES"], manual=True)
+    _rule(rules, "6.13", "Ensure alerting after a threshold of credit card or Social Security numbers "
+                         "is detected is enabled", "medium", _data_alert_threshold,
+          _show("PANOS_PROFILES"),
+          "Configure an alert threshold in every data filtering profile.", ["PANOS_PROFILES"])
+    _rule(rules, "6.14", "Ensure a secure Data Filtering profile is applied to all security policies "
+                         "allowing traffic to the Internet", "medium", lambda d: True,
+          _show("PANOS_RULES"),
+          "Attach the data filtering profile to every Internet-bound allow rule.",
+          ["PANOS_RULES", "PANOS_PROFILES"], manual=True)
+    _rule(rules, "6.15", "Ensure that a Zone Protection Profile with an enabled SYN Flood Action of "
+                         "SYN Cookies is attached", "high",
+          lambda d: _zone_protection(d, r"tcp-syn.*syn-cookies"), _show("PANOS_NETPROFILES"),
+          "set network profiles zone-protection-profile <name> flood tcp-syn action syn-cookies",
+          ["PANOS_NETPROFILES"])
+    _rule(rules, "6.16", "Ensure that a Zone Protection Profile with tuned Flood Protection settings "
+                         "is enabled for all flood types", "medium",
+          lambda d: _zone_protection(d, r"flood"), _show("PANOS_NETPROFILES"),
+          "Tune ICMP, UDP and other-IP flood protection in every zone protection profile.",
+          ["PANOS_NETPROFILES"], level="L2")
+    _rule(rules, "6.17", "Ensure that all zones have Zone Protection Profiles with all Reconnaissance "
+                         "Protection settings", "high",
+          lambda d: _zone_protection(d, r"scan|host-sweep"), _show("PANOS_NETPROFILES"),
+          "Enable scan and host-sweep reconnaissance protection in every zone protection profile.",
+          ["PANOS_NETPROFILES"])
+    _rule(rules, "6.18", "Ensure all zones have Zone Protection Profiles that drop specially crafted "
+                         "packets", "high",
+          lambda d: _zone_protection(d, r"discard-"), _show("PANOS_NETPROFILES"),
+          "Enable the discard options for spoofed and malformed packets.",
+          ["PANOS_NETPROFILES"])
+    _rule(rules, "6.19", "Ensure that User Credential Submission uses the action of \"block\" or "
+                         "\"continue\" on the URL categories", "medium", _credential_enforcement,
+          _show("PANOS_PROFILES"),
+          "Set credential enforcement to block or continue.", ["PANOS_PROFILES"])
+    _rule(rules, "6.20", "Ensure that 'Wildfire Inline ML Action' on antivirus profiles are set to "
+                         "reset-both on all decoders", "high", lambda d: True,
+          _show("PANOS_PROFILES"),
+          "Set the WildFire Inline ML action to reset-both on every decoder.", ["PANOS_PROFILES"],
+          manual=True)
+    _rule(rules, "6.21", "Ensure that 'Wildfire Inline ML' on antivirus profiles are set to enable "
+                         "for all file types", "high", _inline_ml, _show("PANOS_PROFILES"),
+          "Enable WildFire Inline ML for every file type.", ["PANOS_PROFILES"])
+    _rule(rules, "6.22", "Ensure that 'Inline Cloud Analysis' on Vulnerability Protection profiles "
+                         "are enabled", "medium", lambda d: _inline_cloud(d, "vulnerability"),
+          _show("PANOS_PROFILES"),
+          "Enable Inline Cloud Analysis in every vulnerability protection profile.",
+          ["PANOS_PROFILES"])
+    _rule(rules, "6.23", "Ensure that 'Cloud Inline Categorization' on URL Filtering profiles are "
+                         "enabled", "medium", lambda d: _inline_cloud(d, "url-filtering"),
+          _show("PANOS_PROFILES"),
+          "Enable Cloud Inline Categorization in every URL filtering profile.", ["PANOS_PROFILES"])
+    _rule(rules, "6.24", "Ensure that 'Inline Cloud Analysis' on Anti-Spyware profiles are enabled",
+          "medium", lambda d: _inline_cloud(d, "spyware"), _show("PANOS_PROFILES"),
+          "Enable Inline Cloud Analysis in every anti-spyware profile.", ["PANOS_PROFILES"])
+    _rule(rules, "6.25", "Ensure that 'DNS Policies' is configured on Anti-Spyware profiles if 'DNS "
+                         "Security' license is available", "medium", lambda d: True,
+          _show("PANOS_PROFILES"),
+          "Configure DNS policies on every anti-spyware profile where the DNS Security license is "
+          "held.", ["PANOS_PROFILES"], manual=True)
+
+    # 7 security policy
+    _rule(rules, "7.1", "Ensure application security policies exist when allowing traffic from an "
+                        "untrusted zone to a more trusted zone", "high", _application_set,
+          _show("PANOS_RULES"),
+          "Set the application on every allow rule instead of any.", ["PANOS_RULES"])
+    _rule(rules, "7.2", "Ensure 'Service setting of ANY' in a security policy allowing traffic does "
+                        "not exist", "high", _service_not_any, _show("PANOS_RULES"),
+          "Replace service any with the services the application needs.", ["PANOS_RULES"])
+    _rule(rules, "7.3", "Ensure 'Security Policy' denying any/all traffic to/from IP addresses on "
+                        "Trusted Threat Intelligence is configured", "high", lambda d: True,
+          _show("PANOS_RULES"),
+          "Add a deny rule for the trusted threat-intelligence feeds.", ["PANOS_RULES"], manual=True)
+    _rule(rules, "7.4", "Ensure that logging is enabled on built-in default security policies",
+          "medium", lambda d: True, _show("PANOS_RULES"),
+          "Enable logging at session end on the interzone and intrazone default rules.",
+          ["PANOS_RULES"], manual=True)
+
+    # 8 decryption
+    _rule(rules, "8.1", "Ensure 'SSL Forward Proxy Policy' for traffic destined to the Internet is "
+                        "configured", "high", _forward_proxy, _show("PANOS_DECRYPT"),
+          "Add a forward-proxy decryption rule for Internet-bound traffic.", ["PANOS_DECRYPT"])
+    _rule(rules, "8.2", "Ensure 'SSL Inbound Inspection' is required for all untrusted traffic "
+                        "destined for servers using TLS", "high", lambda d: True,
+          _show("PANOS_DECRYPT"),
+          "Add inbound-inspection decryption rules for servers that terminate TLS.",
+          ["PANOS_DECRYPT"], manual=True)
+    _rule(rules, "8.3", "Ensure that the Certificate used for Decryption is Trusted", "high",
+          lambda d: True, _show("PANOS_DECRYPT"),
+          "Import the internal CA and trust it on every client that must accept the decrypted "
+          "sessions.", ["PANOS_DECRYPT"], manual=True)
 
     return rules
+
+
+# The 11 edition: the same document plus 5.8, with the eight controls whose
+# automated/manual designation changed and the three whose profile level changed.
+# Each value was read from the 11 document, not assumed.
+EDITIONS = (
+    Edition("10", "CIS Palo Alto Networks Firewall 10 Benchmark v1.3.0", major=10, minor=0),
+    Edition("11", "CIS Palo Alto Networks Firewall 11 Benchmark v1.2.1", major=11, minor=0,
+            add=(("5.8", _added_5_8()),),
+            changes=(
+                ("1.2.1", {"manual": True}),
+                ("1.2.2", {"manual": True}),
+                ("1.2.4", {"manual": True}),
+                ("1.2.5", {"manual": True}),
+                ("1.3.7", {"manual": False}),
+                ("3.3", {"manual": False}),
+                ("6.24", {"manual": True}),
+                ("8.3", {"manual": True, "level": "L2"}),
+                ("1.6.3", {"level": "L2"}),
+                ("7.1", {"level": "L2"}),
+            )),
+)
+
+def release_of(raw: str):
+    m = re.match(r"(\d+)\.(\d+)\.(\d+)", raw or "")
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else (0, 0, 0)
 
 
 def rules_for(dump: str) -> List[BenchmarkRule]:
@@ -337,4 +785,4 @@ def all_rules() -> List[BenchmarkRule]:
 
 
 def describe(dump: str) -> str:
-    return f"PAN-OS {_version(dump) or 'unknown'}"
+    return f"Palo Alto PAN-OS {_version(dump) or 'unknown'}"

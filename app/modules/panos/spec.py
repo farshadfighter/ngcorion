@@ -15,16 +15,20 @@ from .hardening import TEMPLATES
 def _backup(conn) -> str:
     """The configuration slices a hardening run would change, as they are now."""
     conn.run("set cli config-output-format set")
+    config = C.redact(conn.run(C.CONFIG_COMMAND))
     parts = ["##### Configuration before hardening #####"]
-    for name, command in C.COMMANDS.items():
-        if name in ("PANOS_VERSION",):
-            continue
-        parts.append(f"# {command}\n" + C.redact(conn.run(command)))
+    for name, prefixes in C.SECTIONS.items():
+        parts.append(f"# {name}\n" + C.slice_config(config, prefixes))
     return "\n".join(parts) + "\n"
 
 
+def _release_line(dump: str) -> str:
+    major = R._version(dump).split(".")[0]
+    return major if major.isdigit() else "10"
+
+
 def collect_software(conn) -> Optional[dict]:
-    raw = conn.run(C.COMMANDS["PANOS_VERSION"])
+    raw = conn.run("show system info")
     m = re.search(r"sw-version:\s*(\S+)", raw)
     if not m:
         return None
@@ -44,6 +48,9 @@ SPEC = ModuleSpec(
     log_module="panos_cis",
     connector="ssh_panos",
     benchmark=R.BENCHMARK,
+    benchmark_for=lambda d: f"CIS Palo Alto Networks Firewall {_release_line(d)} Benchmark",
+    editions=R.EDITIONS,
+    release_of=R.release_of,
     collect=C.collect,
     rules_for=R.rules_for,
     all_rules=R.all_rules,

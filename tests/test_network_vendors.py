@@ -27,6 +27,64 @@ MODULES = {
     "mikrotik": "app.modules.mikrotik",
 }
 
+def _panos_device(**changes):
+    """The deviceconfig slice, with one setting changed or dropped (None)."""
+    lines = {
+        "banner": 'set deviceconfig system login-banner "Authorized access only"',
+        "permitted-ip": "set deviceconfig system permitted-ip 10.0.0.0/8",
+        "disable-http": "set deviceconfig system service disable-http yes",
+        "disable-telnet": "set deviceconfig system service disable-telnet yes",
+        "idle": "set deviceconfig system idle-timeout 10",
+        "ssh": "set deviceconfig system ssh version 2\n"
+               "set deviceconfig system ssh root-login no",
+        "update-server": "set deviceconfig system update-server "
+                         "verify-update-server-identity yes",
+        "ntp": "set deviceconfig system ntp-servers primary-ntp-server "
+               "ntp-server-address 10.0.0.5\n"
+               "set deviceconfig system ntp-servers secondary-ntp-server "
+               "ntp-server-address 10.0.0.6",
+        "antivirus": "set deviceconfig system update-schedule antivirus recurring hourly",
+        "threats": "set deviceconfig system update-schedule threats recurring daily",
+        "wildfire": "set deviceconfig system update-schedule wildfire recurring real-time",
+        "snmp": "set deviceconfig system snmp-setting access-setting version v3-users name monitor",
+        "ha": "set deviceconfig high-availability enabled yes\n"
+              "set deviceconfig high-availability peer-ip 10.0.0.2\n"
+              "set deviceconfig high-availability link-monitoring",
+    }
+    for key, value in changes.items():
+        if value is None:
+            lines.pop(key, None)
+        else:
+            lines[key] = value
+    return "\n".join(lines.values())
+
+
+def _panos_profiles(**changes):
+    lines = {
+        "virus": "set shared profiles virus strict decoders ftp action reset-both",
+        "ml": "set shared profiles virus strict inline-ml enabled",
+        "spyware": "set shared profiles spyware strict rules simple-critical severity critical "
+                   "action block\n"
+                   "set shared profiles spyware strict rules simple-critical dns-sinkhole yes\n"
+                   "set shared profiles spyware strict cloud-inline-analysis yes",
+        "vulnerability": "set shared profiles vulnerability strict rules crit severity critical "
+                         "action reset-both\n"
+                         "set shared profiles vulnerability strict cloud-inline-analysis yes",
+        "url": "set shared profiles url-filtering strict adult action block\n"
+               "set shared profiles url-filtering strict http-header-insertion user-agent\n"
+               "set shared profiles url-filtering strict cloud-inline-analysis yes\n"
+               "set shared profiles url-filtering strict credential-enforcement mode block",
+        "data": "set shared profiles data-filtering strict alert-threshold 1",
+        "wildfire": "set shared profiles wildfire strict cloud-inline-analysis yes",
+    }
+    for key, value in changes.items():
+        if value is None:
+            lines.pop(key, None)
+        else:
+            lines[key] = value
+    return "\n".join(lines.values())
+
+
 GOOD = {
     "junos": dict(
         JUNOS_VERSION="Junos: 21.4R3.15",
@@ -61,34 +119,44 @@ GOOD = {
     ),
     "panos": dict(
         PANOS_VERSION="sw-version: 10.2.4\nmodel: PA-3220",
-        PANOS_SSH="set deviceconfig system ssh version 2\nset deviceconfig system ssh root-login no\n"
-                 "set deviceconfig system ssh session-timeout 15",
-        PANOS_MGMT="set deviceconfig system permitted-ip 10.0.0.0/8",
-        PANOS_USERS="set mgt-config users jdoe phash <configured>",
-        PANOS_POLICY="set mgt-config password-complexity minimum-length 12\n"
-                     "set deviceconfig system idle-timeout 10",
-        PANOS_BANNER='set deviceconfig system login-banner "Authorized access only"',
-        PANOS_SYSLOG="set shared server-profiles syslog server 10.0.0.5 address 10.0.0.5",
-        PANOS_SNMP="set deviceconfig system snmp-setting access-setting version v3-users name monitor",
-        PANOS_NTP="set deviceconfig system ntp-servers primary-ntp-server ntp-server-address 10.0.0.5",
-        PANOS_DNS="set deviceconfig system dns-setting servers primary 10.0.0.53",
+        PANOS_DEVICE=_panos_device(),
+        PANOS_MGMT="set mgt-config users jdoe phash <configured>\n"
+                   "set mgt-config password-complexity minimum-length 12\n"
+                   "set mgt-config password-complexity minimum-uppercase-letters 1\n"
+                   "set mgt-config password-complexity minimum-lowercase-letters 1\n"
+                   "set mgt-config password-complexity minimum-numeric-letters 1\n"
+                   "set mgt-config password-complexity minimum-special-characters 1\n"
+                   "set mgt-config password-complexity password-change-period 90\n"
+                   "set mgt-config password-complexity new-password-differs-by-characters 3\n"
+                   "set mgt-config password-complexity password-reuse-limit 24",
+        PANOS_NETPROFILES="set network profiles interface-management-profile mgmt "
+                          "permitted-ip 10.0.0.0/8\n"
+                          "set network profiles interface-management-profile mgmt ssh yes\n"
+                          "set network profiles interface-management-profile mgmt https yes\n"
+                          "set network profiles zone-protection-profile zp flood tcp-syn "
+                          "action syn-cookies\n"
+                          "set network profiles zone-protection-profile zp flood icmp\n"
+                          "set network profiles zone-protection-profile zp scan-20 action block-ip\n"
+                          "set network profiles zone-protection-profile zp discard-ip-spoof yes",
         PANOS_RULES="set rulebase security rules allow-web source 10.0.0.0/8\n"
-                    "set rulebase security rules allow-web destination 192.168.1.10\n"
-                    "set rulebase security rules allow-web application ssl\n"
-                    "set rulebase security rules allow-web action allow",
-        PANOS_ZONES="set zone trust network layer3 ethernet1/1\n"
-                    "set zone trust zone-protection-profile zpp",
-        PANOS_ROLES="set mgt-config users jdoe phash <configured>\n"
-                    "set mgt-config users jdoe permissions role-based superreader",
-        PANOS_AUTH="set shared authentication-profile corp method ldap",
-        PANOS_PROFILES="set shared profiles group strict\nset shared dos-protection profile flood",
-        PANOS_DECRYPT="set shared decryption forward-proxy ssl-fwd",
-        PANOS_HA="(no output)",
-        PANOS_UPDATES="set deviceconfig system update-server updates.paloaltonetworks.com",
-        PANOS_LOGSET="set shared log-settings profiles syslog",
-        PANOS_SERVICE="set deviceconfig system service https enabled yes\n"
-                      "set deviceconfig system service ssh enabled yes",
-        PANOS_CONTENT="set shared content-id setting",
+                    "set rulebase security rules allow-web destination any\n"
+                    "set rulebase security rules allow-web application web-browsing\n"
+                    "set rulebase security rules allow-web service application-default\n"
+                    "set rulebase security rules allow-web action allow\n"
+                    "set rulebase security rules allow-web profile-setting group strict",
+        PANOS_DECRYPT="set rulebase decryption rules ssl type forward-proxy",
+        PANOS_PROFILES=_panos_profiles(),
+        PANOS_SERVER_PROFILES="set shared server-profiles syslog server s1 address 10.0.0.5 "
+                              "port 514\n"
+                              "set shared server-profiles snmp server s1 address 10.0.0.6 "
+                              "port 162\n"
+                              "set shared server-profiles snmp snmpv3 users monitor",
+        PANOS_LOGSET="set shared log-settings syslog to-syslog servers syslog",
+        PANOS_CONTENT="set deviceconfig system content-id allow-forward-decrypted-content yes",
+        PANOS_AUTH="set shared authentication-profile corp method ldap\n"
+                   "set shared authentication-profile corp lockout failed-attempts 5\n"
+                   "set shared authentication-profile corp lockout lockout-time 30",
+        PANOS_USERID="set deviceconfig system user-id-agent enable-probing no",
     ),
     "bigip": dict(
         BIGIP_VERSION="Version 17.1.0",
@@ -211,16 +279,31 @@ WEAK = {
               ({"JUNOS_RADIUS": "(no output)"}, "JUNOS-3.5"),
               ({"JUNOS_SNMP": "set snmp community public authorization read-only"}, "JUNOS-5.1"),
               ({"JUNOS_LOGIN": "set system login user ops authentication encrypted-password x"}, "JUNOS-3.3")],
-    "panos": [({"PANOS_SSH": "set deviceconfig system ssh version 1"}, "PANOS-2.1"),
-              ({"PANOS_SERVICE": "set deviceconfig system service http enabled yes"}, "PANOS-2.5"),
-              ({"PANOS_ROLES": "set mgt-config users admin phash <configured>"}, "PANOS-3.5"),
-              ({"PANOS_UPDATES": "(no output)"}, "PANOS-4.5"),
-              ({"PANOS_ROLES": "set mgt-config users jdoe permissions role-based superuser"}, "PANOS-3.6"),
-              ({"PANOS_MGMT": "(no output)"}, "PANOS-2.3"),
+    "panos": [({"PANOS_DEVICE": _panos_device(banner=None)}, "PANOS-1.1.2"),
+              ({"PANOS_DEVICE": _panos_device(**{"permitted-ip": None})}, "PANOS-1.2.1"),
+              ({"PANOS_DEVICE": _panos_device(**{"disable-http": None})}, "PANOS-1.2.3"),
+              ({"PANOS_DEVICE": _panos_device(**{"disable-telnet": None})}, "PANOS-1.2.3"),
+              ({"PANOS_MGMT": "set mgt-config password-complexity minimum-length 8"}, "PANOS-1.3.2"),
+              ({"PANOS_DEVICE": _panos_device(idle="set deviceconfig system idle-timeout 30")},
+               "PANOS-1.4.1"),
+              ({"PANOS_DEVICE": _panos_device(snmp="set deviceconfig system snmp-setting "
+                                                   "access-setting version v2c")}, "PANOS-1.5.1"),
+              ({"PANOS_DEVICE": _panos_device(ntp="set deviceconfig system ntp-servers "
+                                                   "primary-ntp-server ntp-server-address 10.0.0.5")},
+               "PANOS-1.6.2"),
+              ({"PANOS_DEVICE": _panos_device(antivirus="set deviceconfig system update-schedule "
+                                                         "antivirus recurring daily")}, "PANOS-4.1"),
+              ({"PANOS_PROFILES": _panos_profiles(virus="set shared profiles virus strict "
+                                                         "decoders ftp action alert")}, "PANOS-6.1"),
               ({"PANOS_RULES": "set rulebase security rules allow-all source any\n"
                                "set rulebase security rules allow-all destination any\n"
                                "set rulebase security rules allow-all application any\n"
-                               "set rulebase security rules allow-all action allow"}, "PANOS-8.1")],
+                               "set rulebase security rules allow-all action allow"}, "PANOS-7.1"),
+              ({"PANOS_RULES": "set rulebase security rules allow-all source 10.0.0.0/8\n"
+                               "set rulebase security rules allow-all destination any\n"
+                               "set rulebase security rules allow-all application web-browsing\n"
+                               "set rulebase security rules allow-all service any\n"
+                               "set rulebase security rules allow-all action allow"}, "PANOS-7.2")],
     "bigip": [({"BIGIP_HTTPD": "sys httpd {\n    redirect-http-to-https disabled\n}"}, "BIGIP-2.2"),
               ({"BIGIP_USERS": "auth user admin {\n    encrypted-password x\n}"}, "BIGIP-3.4"),
               ({"BIGIP_AUTH": "(no output)"}, "BIGIP-3.5"),
@@ -306,7 +389,7 @@ def test_a_rejected_command_is_not_scored(key):
     collect, not an empty device."""
     rules = _module(key)
     collect = import_module(f"{MODULES[key]}.collect")
-    version_section = next(iter(collect.COMMANDS))
+    version_section = getattr(collect, "VERSION_SECTION", None) or next(iter(collect.COMMANDS))
     with pytest.raises(ValueError):
         rules.rules_for(assemble({version_section: "CMD_ERROR: % Invalid input"}))
 
