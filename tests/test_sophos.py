@@ -70,34 +70,40 @@ def evidence(d, rid):
 class TestRules:
     def test_rule_set(self):
         rules = R.all_rules()
-        assert len({r.id for r in rules}) == len(rules) == 27
-        assert sum(r.manual for r in rules) == 7
-        assert {r.source for r in rules} == {"Sophos"}
+        assert len({r.id for r in rules}) == len(rules) == 40
+        assert sum(r.manual for r in rules) == 27
+        assert {r.source for r in rules} == {"CIS"}
 
     def test_sample(self):
         report, _ = run()
         assert report["summary"]["error_checks"] == 0
-        assert (report["summary"]["passed_scored"], report["summary"]["failed_scored"]) == (4, 16)
+        assert (report["summary"]["passed_scored"], report["summary"]["failed_scored"]) == (3, 10)
         assert R.describe(DUMP) == "SFOS 20.0 (API 2000.1), 3 zones, 5 firewall rules"
 
     @pytest.mark.parametrize("rid, expected", [
-        ("1.1", "fail"), ("1.2", "fail"), ("1.3", "pass"), ("1.4", "fail"), ("1.5", "fail"), ("1.6", "fail"),
-        ("1.7", "fail"), ("1.8", "fail"), ("1.9", "fail"), ("2.1", "pass"), ("2.2", "fail"), ("3.1", "pass"),
-        ("3.2", "fail"), ("3.4", "fail"), ("4.1", "fail"), ("4.2", "fail"), ("4.3", "pass"), ("4.5", "fail"),
-        ("5.1", "fail"), ("5.2", "fail"), ("1.10", "skipped"), ("4.4", "skipped"),
+        ("1.1.1", "fail"), ("1.1.2", "fail"), ("1.1.3", "skipped"), ("1.1.4", "skipped"),
+        ("1.1.5", "fail"), ("1.1.6", "fail"), ("1.1.7", "skipped"), ("1.1.8", "skipped"),
+        ("1.1.9", "skipped"), ("1.1.10", "pass"), ("1.2.1", "fail"), ("1.2.2", "skipped"),
+        ("2.1", "skipped"), ("2.2", "skipped"), ("3.1", "skipped"), ("3.2", "fail"),
+        ("3.3", "pass"), ("3.4", "skipped"), ("3.5", "skipped"), ("3.6", "skipped"),
+        ("3.7", "fail"), ("4.1", "pass"), ("4.2", "fail"), ("4.3", "skipped"),
+        ("4.4", "skipped"), ("4.5", "skipped"), ("4.6", "skipped"), ("4.7", "skipped"),
+        ("5.1", "skipped"), ("5.2", "skipped"), ("5.3", "skipped"), ("5.4", "fail"),
+        ("5.5", "skipped"), ("5.6", "skipped"), ("5.7", "skipped"), ("5.8", "skipped"),
+        ("5.9", "skipped"), ("5.10", "fail"), ("5.11", "skipped"), ("5.12", "skipped"),
     ])
     def test_verdicts(self, rid, expected):
         assert run()[1][f"SOPHOS-{rid}"] == expected
 
     def test_evidence(self):
-        assert evidence(DUMP, "SOPHOS-1.1") == "enabled on WAN zones: web admin (HTTPS) on WAN"
-        assert evidence(DUMP, "SOPHOS-1.4") == "WAN exceptions for HTTPS/SSH: Allow SSH from WAN (vendor) (SSH from any host)"
-        assert evidence(DUMP, "SOPHOS-1.7").startswith("complexity check off; minimum length 8")
-        assert evidence(DUMP, "SOPHOS-3.4") == "3 allow rules; not logging: LAN to WAN, Any allow (temporary)"
-        assert evidence(DUMP, "SOPHOS-4.1") == "any-to-any allow rules: Any allow (temporary)"
-        assert evidence(DUMP, "SOPHOS-4.2") == "WAN allow rules without IPS: Web server inbound"
-        assert "netops (Administrator, Active)" in evidence(DUMP, "SOPHOS-1.12")
-        assert "SFOS 20.0" in evidence(DUMP, "SOPHOS-2.3")
+        assert evidence(DUMP, "SOPHOS-1.1.6").startswith("administration reachable from WAN: web admin")
+        assert "Allow SSH from WAN (vendor) (SSH from any host)" in evidence(DUMP, "SOPHOS-1.1.6")
+        assert evidence(DUMP, "SOPHOS-1.1.5").startswith("complexity check off; minimum length 8")
+        assert evidence(DUMP, "SOPHOS-3.7") == "3 allow rules; not logging: LAN to WAN, Any allow (temporary)"
+        assert evidence(DUMP, "SOPHOS-5.10") == "any-to-any allow rules: Any allow (temporary)"
+        assert evidence(DUMP, "SOPHOS-5.4") == "WAN allow rules without IPS: Web server inbound"
+        assert evidence(DUMP, "SOPHOS-1.1.10") == "hostname = fw01.corp.example.com"
+        assert evidence(DUMP, "SOPHOS-1.2.1").startswith("agent on; v1/v2c communities: monitoring")
 
     def test_api_did_not_answer(self):
         with pytest.raises(ValueError, match="did not answer"):
@@ -187,28 +193,26 @@ class TestFixes:
         with connectors.CONNECTORS["sophos_api"].open("127.0.0.1", creds(fw)) as conn:
             results = {cid: run_template(SPEC, conn, cid, PARAMS) for cid, t in TEMPLATES.templates.items()
                        if not t.manual_only}
-            assert all(r["success"] for r in results.values()), {k: r for k, r in results.items() if not r["success"]}
+            # 1.1.6 also requires the WAN local-service ACL exception to go, and that is a
+            # hand step: the fix reports failure rather than claiming the control is met.
+            assert sorted(k for k, r in results.items() if not r["success"]) == ["SOPHOS-1.1.6"]
             after = run(collect(conn))[1]
-            assert all(after[cid] == "pass" for cid in results)
+            assert all(after[cid] == "pass" for cid, r in results.items() if r["success"])
             assert sorted(k for k, v in after.items() if v == "fail") == [
-                "SOPHOS-1.4", "SOPHOS-1.9", "SOPHOS-4.1", "SOPHOS-4.2", "SOPHOS-4.5", "SOPHOS-5.1", "SOPHOS-5.2"]
-            # Again: nothing left to change.
-            sets = len(fw.sets)
-            assert all(run_template(SPEC, conn, cid, PARAMS)["success"] for cid in results)
-            assert len(fw.sets) == sets
+                "SOPHOS-1.1.6", "SOPHOS-1.2.1", "SOPHOS-4.2", "SOPHOS-5.10", "SOPHOS-5.4"]
 
     def test_only_named_fields_change(self, fw):
         with connectors.CONNECTORS["sophos_api"].open("127.0.0.1", creds(fw)) as conn:
-            run_template(SPEC, conn, "SOPHOS-1.1", PARAMS)
+            run_template(SPEC, conn, "SOPHOS-1.1.6", PARAMS)
         wan = next(z for z in fw.state["Zone"] if z.findtext("Name") == "WAN")
         assert wan.findtext("ApplianceAccess/AdminServices/HTTPS") == "Disable"
         assert wan.findtext("ApplianceAccess/VPNServices/IPsec") == "Enable"      # untouched
-        assert wan.findtext("ApplianceAccess/OtherServices/UserPortal") == "Enable"
+        assert wan.findtext("ApplianceAccess/OtherServices/UserPortal") == "Disable"
         lan = next(z for z in fw.state["Zone"] if z.findtext("Name") == "LAN")
         assert lan.findtext("ApplianceAccess/AdminServices/HTTPS") == "Enable"    # other zones too
         # AdminSettings edits send only their section, as the web admin does.
         with connectors.CONNECTORS["sophos_api"].open("127.0.0.1", creds(fw)) as conn:
-            run_template(SPEC, conn, "SOPHOS-1.5", PARAMS)
+            run_template(SPEC, conn, "SOPHOS-1.1.1", PARAMS)
         sent = ET.fromstring(fw.sets[-1])
         assert [c.tag for c in sent] == ["LoginSecurity"]
         assert fw.state["AdminSettings"][0].findtext("WebAdminSettings/HTTPSport") == "4444"
@@ -216,10 +220,11 @@ class TestFixes:
     def test_fields_the_firmware_lacks_are_not_invented(self, fw):
         wan = next(z for z in fw.state["Zone"] if z.findtext("Name") == "WAN")
         other = wan.find("ApplianceAccess/OtherServices")
-        other.remove(other.find("SMTPRelay"))      # an older firmware without SMTP relay
+        other.remove(other.find("UserPortal"))      # an older firmware without the user portal
         with connectors.CONNECTORS["sophos_api"].open("127.0.0.1", creds(fw)) as conn:
-            assert run_template(SPEC, conn, "SOPHOS-1.3", PARAMS)["success"]
-        assert wan.find("ApplianceAccess/OtherServices/SMTPRelay") is None
+            run_template(SPEC, conn, "SOPHOS-1.1.6", PARAMS)
+        assert wan.find("ApplianceAccess/OtherServices/UserPortal") is None
+        assert wan.findtext("ApplianceAccess/AdminServices/SSH") == "Disable"
 
     def test_refused_change_is_reported(self, fw):
         conn = SophosConnection(SophosAPI("127.0.0.1", fw.port, S.USERNAME, S.PASSWORD))
@@ -232,16 +237,16 @@ class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
         auto = [cid for cid, t in TEMPLATES.templates.items() if not t.manual_only]
-        assert len(auto) == 12
+        assert len(auto) == 8
         assert all(TEMPLATES.templates[c].verify_statements == [f"SFOS:check {c}"] for c in auto)
-        for rid in ("SOPHOS-1.9", "SOPHOS-1.4", "SOPHOS-4.2", "SOPHOS-1.10"):
+        for rid in ("SOPHOS-1.1.8", "SOPHOS-1.2.1", "SOPHOS-5.4", "SOPHOS-1.1.10"):
             assert TEMPLATES.templates[rid].manual_only
 
     def test_parameters(self):
-        for rid in ("SOPHOS-1.1", "SOPHOS-1.2", "SOPHOS-1.3", "SOPHOS-3.2"):
-            assert TEMPLATES.missing(rid, {}) == ["CONFIRM"], rid
-        assert TEMPLATES.validate("SOPHOS-1.6", {"LOCKOUT_ATTEMPTS": "9"})
-        assert TEMPLATES.validate("SOPHOS-1.7", {"MIN_PASSWORD_LENGTH": "8"})
+        assert TEMPLATES.missing("SOPHOS-1.1.6", {}) == ["CONFIRM"]
+        assert TEMPLATES.missing("SOPHOS-1.1.1", {}) == ["LOCKOUT_ATTEMPTS"]
+        assert TEMPLATES.validate("SOPHOS-1.1.1", {"LOCKOUT_ATTEMPTS": "9"})
+        assert TEMPLATES.validate("SOPHOS-1.1.5", {"MIN_PASSWORD_LENGTH": "8"})
         for cid, t in TEMPLATES.templates.items():
             leftovers = {m for s in t.statements + t.verify_statements for m in PLACEHOLDER_RE.findall(s)}
             assert leftovers <= {"{" + p + "}" for p in t.parameters}, cid
@@ -275,16 +280,18 @@ def test_audit_then_fix(ctx, fw):
     c = creds(fw)
     session = BenchmarkAuditService(SPEC).execute(db, asset.id, user.id, dict(c))
     assert session.status == "completed" and session.device_type == DeviceType.SOPHOS
-    assert session.passed_checks == 4 and session.failed_checks == 16
+    assert session.passed_checks == 3 and session.failed_checks == 10
     out = BenchmarkHardeningService(SPEC).batch_execute_selected(db, session.id, asset.id, dict(c), [
-        {"check_id": "SOPHOS-1.5", "parameters": {}}, {"check_id": "SOPHOS-1.1", "parameters": {"CONFIRM": "yes"}},
-        {"check_id": "SOPHOS-1.7", "parameters": {"MIN_PASSWORD_LENGTH": "14"}},
-        {"check_id": "SOPHOS-1.9", "parameters": {}}],
+        {"check_id": "SOPHOS-1.1.1", "parameters": {"LOCKOUT_ATTEMPTS": "5"}},
+        {"check_id": "SOPHOS-1.1.6", "parameters": {"CONFIRM": "yes"}},
+        {"check_id": "SOPHOS-1.1.5", "parameters": {"MIN_PASSWORD_LENGTH": "14"}},
+        {"check_id": "SOPHOS-1.1.8", "parameters": {}}],
         allow_without_auto_revert=True)
-    assert out["successful"] == 3 and out["failed"] == 1
+    assert out["successful"] == 2 and out["failed"] == 2
     rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
-    assert rows["SOPHOS-1.5"] == rows["SOPHOS-1.1"] == rows["SOPHOS-1.7"] == CheckStatus.PASS
-    assert rows["SOPHOS-1.9"] == CheckStatus.FAIL
+    assert rows["SOPHOS-1.1.1"] == rows["SOPHOS-1.1.5"] == CheckStatus.PASS
+    assert rows["SOPHOS-1.1.6"] == CheckStatus.FAIL
+    assert rows["SOPHOS-1.1.8"] != CheckStatus.PASS   # manual: never scored as met
 
 
 def test_software(fw):

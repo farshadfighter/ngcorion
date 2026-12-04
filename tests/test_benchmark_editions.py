@@ -73,7 +73,7 @@ def test_a_newer_host_is_named_in_the_label():
 
 def test_the_families_that_declare_editions():
     assert set(WITH_EDITIONS) == {"mysql", "mariadb", "postgresql", "redis", "oracle", "esxi",
-                                  "panos"}
+                                  "panos", "sophos"}
 
 
 @pytest.mark.parametrize("key", WITH_EDITIONS)

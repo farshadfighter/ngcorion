@@ -39,54 +39,71 @@ def _add(sec, description, statements, warning=None, params=()):
         verify_statements=[f"SFOS:check SOPHOS-{sec}"], parameters=list(params), warning=warning))
 
 
-_add("1.1", "Turn off web admin (HTTPS) and SSH on the WAN zone",
-     [WAN + "ApplianceAccess/AdminServices/HTTPS=Disable ApplianceAccess/AdminServices/SSH=Disable"],
-     warning="Administrators can no longer manage the firewall from the internet. " + _ACCESS_WARNING,
-     params=["CONFIRM"])
-_add("1.2", "Turn off the user portal on the WAN zone", [WAN + "ApplianceAccess/OtherServices/UserPortal=Disable"],
-     warning="Remote users can no longer reach the user portal (VPN client downloads, password changes) from the "
-             "internet.", params=["CONFIRM"])
-_add("1.3", "Turn off SNMP, DNS, web proxy, routing, SMTP relay and captive portal on the WAN zone",
-     [WAN + "ApplianceAccess/OtherServices/SNMP=Disable ApplianceAccess/NetworkServices/DNS=Disable "
-            "ApplianceAccess/OtherServices/WebProxy=Disable ApplianceAccess/OtherServices/DynamicRouting=Disable "
-            "ApplianceAccess/OtherServices/SMTPRelay=Disable ApplianceAccess/AuthenticationServices/CaptivePortal=Disable"],
-     warning="Monitoring, routing peers or mail relays that use these services from the WAN stop working.",
-     params=["CONFIRM"])
-_add("1.5", "Log out idle administrator sessions after 10 minutes",
-     ["SFOS:set AdminSettings LoginSecurity LogoutSession=10"])
-_add("1.6", "Block administrator logins after repeated failures",
-     ["SFOS:set AdminSettings LoginSecurity BlockLogin=Enable BlockLoginSettings/UnsucccessfulAttempt={LOCKOUT_ATTEMPTS} "
-      "BlockLoginSettings/Duration=10 BlockLoginSettings/ForMinutes=15"],
+_add("1.1.1", "Log out idle administrator sessions after 10 minutes and block repeated failures",
+     ["SFOS:set AdminSettings LoginSecurity LogoutSession=10 BlockLogin=Enable "
+      "BlockLoginSettings/UnsucccessfulAttempt={LOCKOUT_ATTEMPTS} BlockLoginSettings/Duration=10 "
+      "BlockLoginSettings/ForMinutes=15"],
      warning="An address with too many failed logins within 10 minutes is blocked for 15 minutes.",
      params=["LOCKOUT_ATTEMPTS"])
-_add("1.7", "Require complex administrator passwords",
+_add("1.1.2", "Show the login disclaimer", ["SFOS:set AdminSettings LoginDisclaimer .=Enable"])
+_add("1.1.6", "Turn off web admin (HTTPS), SSH and the user portal on the WAN zone",
+     [WAN + "ApplianceAccess/AdminServices/HTTPS=Disable ApplianceAccess/AdminServices/SSH=Disable "
+            "ApplianceAccess/OtherServices/UserPortal=Disable"],
+     warning="Administrators can no longer manage the firewall from the internet. Remove any WAN "
+             "local-service ACL exception for HTTPS/SSH by hand as well. " + _ACCESS_WARNING,
+     params=["CONFIRM"])
+_add("1.1.5", "Require complex administrator passwords",
      ["SFOS:set AdminSettings PasswordComplexitySettings PasswordComplexityCheck=Enable "
       "PasswordComplexity/MinimumPasswordLength=Enable PasswordComplexity/MinimumPasswordLengthValue={MIN_PASSWORD_LENGTH} "
       "PasswordComplexity/IncludeAlphabeticCharacters=Enable PasswordComplexity/IncludeNumericCharacter=Enable "
       "PasswordComplexity/IncludeSpecialCharacter=Enable"],
      warning="Applies to new and changed administrator passwords; existing passwords keep working.",
      params=["MIN_PASSWORD_LENGTH"])
-_add("1.8", "Show the login disclaimer", ["SFOS:set AdminSettings LoginDisclaimer .=Enable"])
-_add("2.1", "Install hotfixes automatically", ["SFOS:set Hotfix - AllowAutoInstallOfHotFixes=Enable"])
-_add("2.2", "Update protection patterns automatically every 15 minutes",
+_add("3.2", "Update protection patterns automatically every 15 minutes",
      ["SFOS:set PatternDownload - AutoUpdate=On 'Interval=Every 15 minutes'"])
-_add("3.2", "Send syslog over TLS", ["SFOS:each SyslogServers EnableSecureConnection=Enable"],
-     warning="Every syslog collector must accept TLS on its port; collectors that do not stop receiving logs.",
-     params=["CONFIRM"])
-_add("3.4", "Log traffic on every allow rule", ["SFOS:rules-log"],
+_add("3.3", "Install hotfixes automatically", ["SFOS:set Hotfix - AllowAutoInstallOfHotFixes=Enable"])
+_add("3.7", "Log traffic on every allow rule", ["SFOS:rules-log"],
      warning="Log volume grows with the traffic those rules allow.")
-_add("4.3", "Turn on Advanced Threat Protection", ["SFOS:set ATP - ThreatProtectionStatus=Enable"])
+_add("4.1", "Turn on Advanced Threat Protection", ["SFOS:set ATP - ThreatProtectionStatus=Enable"])
 
 _GUIDANCE = {
-    "1.4": "Administration > Device access > Local service ACL exception: remove WAN rules for HTTPS/SSH or limit "
-           "them to fixed management hosts.",
-    "1.9": "Authentication > One-time password: enable OTP for web admin after issuing tokens to every administrator.",
-    "3.1": "System services > Log settings: add a syslog server (TLS, port 6514 where the collector supports it).",
-    "4.1": "Replace any-to-any allow rules with rules naming zones, networks and services.",
-    "4.2": "Select an IPS policy on each rule that allows traffic from the WAN.",
-    "4.5": "Administration > SNMP: remove v1/v2c communities; add SNMPv3 users with SHA and AES.",
-    "5.1": "Backup & firmware > Backup and restore: schedule backups with an encryption password.",
-    "5.2": "Send scheduled backups by FTP or email to storage outside the firewall.",
+    "1.1.3": "Administration > Time: synchronise with at least two NTP servers.",
+    "1.1.4": "Remote access > SSL VPN: select a CA-signed certificate, not the appliance default.",
+    "1.1.6": "Administration > Device access: clear HTTPS, SSH and the user portal for the WAN zone, and remove "
+             "WAN local-service ACL exceptions.",
+    "1.1.7": "Admin and user settings: select a certificate issued by your CA instead of the appliance "
+             "certificate.",
+    "1.1.8": "Authentication > One-time password: enable OTP for web admin and SSL VPN after issuing tokens to "
+             "every administrator.",
+    "1.1.9": "Give the built-in admin account a token, or disable it and use named accounts with MFA.",
+    "1.1.10": "Admin and user settings: set a host name that describes the device's role.",
+    "1.2.1": "Administration > SNMP: remove v1/v2c communities; add SNMPv3 users with SHA and AES.",
+    "1.2.2": "Administration > Notification settings: configure the mail server and administrator address.",
+    "2.1": "Rules and policies: put a user or group match on the rules that grant access to sensitive networks.",
+    "2.2": "Authentication > Servers: use LDAPS (636) or StartTLS, never plain LDAP.",
+    "3.1": "Administration > High availability: pair the firewall and confirm the peer is fully synchronised.",
+    "3.4": "Backup & firmware > Backup and restore: schedule an encrypted backup to a remote destination.",
+    "3.5": "Administration > Licensing: renew or remove every expired subscription.",
+    "3.6": "Site-to-site VPN > IPsec connections: use main mode / IKEv2, never aggressive mode.",
+    "4.2": "Rules and policies: select a zero-day protection policy on every rule that allows traffic.",
+    "4.3": "Email > General settings: enable zero-day protection in MTA mode.",
+    "4.4": "Rules and policies: require the Security Heartbeat on the rules that protect endpoints.",
+    "4.5": "Active threat response: enable the MDR threat feeds where the subscription provides them.",
+    "4.6": "Active threat response > Third-party feeds: enable the feeds your intelligence provider supplies.",
+    "4.7": "Network > NDR: enable NDR Essentials and review its detections.",
+    "5.1": "Web > General settings: block the malware, phishing and inappropriate content categories.",
+    "5.2": "Rules and policies > SSL/TLS inspection: attach an inspection rule to every policy that carries web "
+           "traffic.",
+    "5.3": "Applications > Application filter: block risk level 4 and 5 categories.",
+    "5.4": "Select an IPS policy on each rule that allows traffic from the WAN.",
+    "5.5": "Web > Protection: publish the servers behind a WAF policy.",
+    "5.6": "Email > Policies: enable antivirus, spam and zero-day protection for the mail flow.",
+    "5.7": "Intrusion prevention > DoS and spoof protection: enable it on the WAN zone.",
+    "5.8": "Rules and policies: remove or restrict rules that allow SMB, NetBIOS and RDP across zones.",
+    "5.9": "Wireless > Protection: enable WPA2/WPA3 and the wireless protection policies.",
+    "5.10": "Replace any-to-any allow rules with rules naming zones, networks and services.",
+    "5.11": "Administration > Firewall health: clear every warning the appliance reports.",
+    "5.12": "Network > DNS: enable DNS protection and the DNS request policy.",
 }
 for _r in R.all_rules():
     if _r.id not in TEMPLATES.templates:
