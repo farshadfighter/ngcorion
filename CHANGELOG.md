@@ -129,6 +129,14 @@
 
 ### Fixed
 
+- **Windows Server 2008 R2 is scored against its own benchmark.** The archived v3.3.0
+  document was uploaded but the host was scored against the 2016 set (and its build,
+  7601, was treated as unknown). It now has its own 336-control inventory with the
+  document's DC/MS split, 207 registry-backed checks, the 31 audit subcategories, the
+  26 firewall settings and 12 explicit manual entries (rename account, logon banner,
+  optional subsystems, LAPS, Hardened UNC Paths, EMET). A caption-only dump is also
+  read correctly now: "Windows Server 2012 R2" used to resolve to 2012 because the
+  space between "2012" and "R2" broke the match.
 - **Windows Server 2012 R2 is scored against its own benchmark, and the four newer
   inventories match their documents control for control.** 2012 R2 had no document of its
   own and was scored against the 2016 set; it now has 318 controls in v2.2.0's numbering

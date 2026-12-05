@@ -30,20 +30,22 @@ def test_build_17763_resolves_to_2019_not_2022():
     assert R._detect_gate(_dump("17763")) == "win_2019"
 
 
-@pytest.mark.parametrize("build,gate", [("9200", "win_2012"), ("9600", "win_2012R2"),
-                                        ("14393", "win_2016"), ("17763", "win_2019"),
-                                        ("20348", "win_2022"), ("26100", "win_2025")])
+@pytest.mark.parametrize("build,gate", [("7601", "win_2008R2"), ("9200", "win_2012"),
+                                        ("9600", "win_2012R2"), ("14393", "win_2016"),
+                                        ("17763", "win_2019"), ("20348", "win_2022"),
+                                        ("26100", "win_2025")])
 def test_each_supported_build_has_its_own_gate(build, gate):
     assert R._detect_gate(_dump(build)) == gate
 
 
 def test_an_unknown_build_is_not_silently_the_newest_version():
-    """2008 R2 has no shipped benchmark; the session must say which one it actually used
-    instead of implying it was the host's own."""
-    assert R._detect_gate(_dump("7601")) == "win_unknown"
+    """A build with no shipped benchmark must say which set was actually used instead of
+    implying it was the host's own."""
+    assert R._detect_gate(_dump("10240")) == "win_unknown"
 
 
-@pytest.mark.parametrize("gate,prefix", [("win_2012", "WIN-2012-"), ("win_2012R2", "WIN-2012R2-"),
+@pytest.mark.parametrize("gate,prefix", [("win_2008R2", "WIN-2008R2-"),
+                                         ("win_2012", "WIN-2012-"), ("win_2012R2", "WIN-2012R2-"),
                                          ("win_2016", "WIN-2016-"), ("win_2019", "WIN-2019-"),
                                          ("win_2022", "WIN-2022-"), ("win_2025", "WIN-2025-")])
 def test_each_rule_set_carries_its_own_version_in_the_ids(gate, prefix):
@@ -60,6 +62,7 @@ def test_each_edition_carries_its_own_document_control_count():
     assert len(R.build_win2016_cis_rules()) == 422
     assert len(R.build_win2025_cis_rules()) == 428
     assert len(R.build_win2012r2_cis_rules()) == 318
+    assert len(R.build_win2008r2_cis_rules()) == 336
 
 
 def test_2019_is_a_full_rule_set_not_a_relabel_of_2022():
@@ -96,7 +99,7 @@ def test_a_versioned_check_finds_its_hardening_template():
     """Every edition's account-policy template is registered under its own id."""
     from app.modules.windows.hardening.command_templates import get_windows_hardening_template
 
-    for year in ("2012", "2012R2", "2016", "2019", "2022", "2025"):
+    for year in ("2008R2", "2012", "2012R2", "2016", "2019", "2022", "2025"):
         t = get_windows_hardening_template(f"WIN-{year}-1.1.1")
         assert t is not None and not t.manual_only, year
         assert "net accounts /uniquepw:24" in t.statements[0]

@@ -10,6 +10,7 @@ does the same here — nothing is hand-numbered.
 Version gate keys (the equivalent of the Linux ``rhel_10`` profile / MSSQL
 ``mssql_2022``) select the document:
 
+    win_2008R2 -> CIS Microsoft Windows Server 2008 R2 Benchmark v3.3.0 (336)
     win_2012R2 -> CIS Microsoft Windows Server 2012 R2 Benchmark v2.2.0 (318)
     win_2016  -> CIS Microsoft Windows Server 2016 Benchmark v4.0.0 (422 controls)
     win_2019  -> CIS Microsoft Windows Server 2019 Benchmark v4.0.0 (363)
@@ -178,6 +179,7 @@ def rule_data_failure(dump: str, rule: "WindowsCISRule") -> Optional[str]:
 # ============================================================ #
 
 _BUILD_TO_GATE = {
+    "7601": "win_2008R2",
     "9200": "win_2012",
     "9600": "win_2012R2",
     "14393": "win_2016",
@@ -187,8 +189,12 @@ _BUILD_TO_GATE = {
 }
 
 
+# Longest token first: "Windows Server 2012 R2" must not read as 2012.
+_CAPTION_ORDER = ("2025", "2022", "2019", "2016", "2012R2", "2008R2", "2012")
+
+
 def _detect_version(dump: str) -> str:
-    """Return the human version year ('2016'/'2019'/'2022'/'2025'/'unknown')."""
+    """Return the human version year ('2008R2' … '2025' / 'unknown')."""
     data = _json_section(dump, "OS_VERSION")
     if isinstance(data, dict):
         build = str(data.get("BuildNumber", ""))
@@ -196,11 +202,11 @@ def _detect_version(dump: str) -> str:
         if gate:
             return gate.replace("win_", "")
         caption = str(data.get("Caption", ""))
-        for year in ("2025", "2022", "2019", "2016", "2012R2", "2012"):
-            if year in caption:
+        for year in _CAPTION_ORDER:
+            if year in caption.replace(" ", ""):
                 return year
-    raw = _section(dump, "OS_VERSION")
-    for year in ("2025", "2022", "2019", "2016", "2012R2", "2012"):
+    raw = _section(dump, "OS_VERSION").replace(" ", "")
+    for year in _CAPTION_ORDER:
         if year in raw:
             return year
     return "unknown"
@@ -221,8 +227,9 @@ def _detect_gate(dump: str) -> str:
         if gate:
             return gate
     year = _detect_version(dump)
-    return {"2012": "win_2012", "2012R2": "win_2012R2", "2016": "win_2016",
-            "2019": "win_2019", "2022": "win_2022", "2025": "win_2025"}.get(year, "win_unknown")
+    return {"2008R2": "win_2008R2", "2012": "win_2012", "2012R2": "win_2012R2",
+            "2016": "win_2016", "2019": "win_2019", "2022": "win_2022",
+            "2025": "win_2025"}.get(year, "win_unknown")
 
 
 def is_domain_controller(dump: str) -> bool:
@@ -452,7 +459,7 @@ def _pred(value: Any, op: str, target: Any) -> bool:
             return False
         got = value if isinstance(value, (list, tuple)) else str(value).split(",")
         norm = lambda items: {re.sub(r"\s+", "", str(i)).lower() for i in items if str(i).strip()}
-        return norm(got) == set(target)
+        return norm(got) == norm(target)
     if value is None:
         return False
     if op == "in":
@@ -588,9 +595,10 @@ def _guest_disabled(dump: str) -> bool:
 # checks; nothing is hand-numbered any more, so a control that the document
 # moves or drops moves or drops here too.
 
-from . import cis_2012r2, cis_2016, cis_2019, cis_2022, cis_2025
+from . import cis_2008r2, cis_2012r2, cis_2016, cis_2019, cis_2022, cis_2025
 
 INVENTORIES = {
+    "win_2008R2": cis_2008r2,
     "win_2012R2": cis_2012r2,
     "win_2016": cis_2016,
     "win_2019": cis_2019,
@@ -762,6 +770,11 @@ def _right_check(privilege, mode, principals):
     mapped, unmapped = _mapped_and_unmapped(list(principals))
     if mode == "empty":
         return (lambda d, p=privilege: _rights_empty(d, p)), unmapped
+    if mode == "include":
+        # "to include" / "(when X is installed)" lists: the resolvable
+        # principals must be present; an extra or conditional one is fine.
+        return (lambda d, p=privilege, m=mapped:
+                m.issubset(set(_user_right_sids(d, p)))), unmapped
     if unmapped:
         # A principal the SID table does not know (a service SID). Require the
         # same number of assignees plus every principal we can resolve; the
@@ -769,9 +782,6 @@ def _right_check(privilege, mode, principals):
         return (lambda d, p=privilege, m=mapped, n=len(principals):
                 len(_user_right_sids(d, p)) == n
                 and m.issubset(set(_user_right_sids(d, p)))), unmapped
-    if mode == "include":
-        return (lambda d, p=privilege, m=mapped:
-                m.issubset(set(_user_right_sids(d, p)))), unmapped
     return (lambda d, p=privilege, m=mapped:
             set(_user_right_sids(d, p)) == m), unmapped
 
@@ -920,6 +930,11 @@ def build_win2016_cis_rules() -> List[WindowsCISRule]:
     return _build_from_inventory("2016", cis_2016)
 
 
+def build_win2008r2_cis_rules() -> List[WindowsCISRule]:
+    """CIS Microsoft Windows Server 2008 R2 Benchmark v3.3.0 rule set."""
+    return _build_from_inventory("2008R2", cis_2008r2)
+
+
 def build_win2012r2_cis_rules() -> List[WindowsCISRule]:
     """CIS Microsoft Windows Server 2012 R2 Benchmark v2.2.0 rule set."""
     return _build_from_inventory("2012R2", cis_2012r2)
@@ -931,6 +946,7 @@ def build_win2012_cis_rules() -> List[WindowsCISRule]:
 
 
 _VERSION_BUILDERS = {
+    "win_2008R2": build_win2008r2_cis_rules,
     "win_2012": build_win2012_cis_rules,
     "win_2012R2": build_win2012r2_cis_rules,
     "win_2016": build_win2016_cis_rules,
