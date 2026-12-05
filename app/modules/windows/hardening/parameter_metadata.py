@@ -100,7 +100,18 @@ _PARAM_OVERRIDES: Dict[str, List[str]] = {
     "WIN-2025-1.2.1": ["LOCKOUT_DURATION"],
     "WIN-2025-1.2.2": ["LOCKOUT_THRESHOLD"],
     "WIN-2025-1.2.4": ["LOCKOUT_WINDOW"],
-    "WIN-2016-2.3.1.3": ["NEW_ADMIN_NAME"],
+}
+
+# The built-in administrator rename is the one control whose section number is
+# not shared between documents (2.3.1.4 in 2008 R2 and 2016, 2.3.1.5 in 2012 R2,
+# 2.3.1.3 in 2019 and later), so it is keyed by the full check id.
+_EXACT_OVERRIDES: Dict[str, List[str]] = {
+    f"WIN-{year}-{section}": ["NEW_ADMIN_NAME"]
+    for year, section in (
+        ("2008R2", "2.3.1.4"), ("2012", "2.3.1.5"), ("2012R2", "2.3.1.5"),
+        ("2016", "2.3.1.4"), ("2019", "2.3.1.3"), ("2019_sa", "2.3.1.3"),
+        ("2022", "2.3.1.3"), ("2025", "2.3.1.3"), ("2025_sa", "2.3.1.3"),
+    )
 }
 
 
@@ -115,7 +126,9 @@ def _build_check_parameter_map() -> Dict[str, List[str]]:
             # Manual-only checks are intentionally excluded from the map so
             # categorize() classifies them as not auto-fixable.
             continue
-        mapping[check_id] = list(by_section.get(check_id.split("-", 2)[2], []))
+        mapping[check_id] = list(
+            _EXACT_OVERRIDES.get(check_id)
+            or by_section.get(check_id.split("-", 2)[2], []))
     return mapping
 
 

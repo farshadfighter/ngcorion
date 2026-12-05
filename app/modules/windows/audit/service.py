@@ -35,6 +35,8 @@ from .rules import (
     filter_rules_by_profile,
     filter_rules_by_scope,
     is_domain_controller,
+    is_stand_alone,
+    gate_for_host,
     _detect_gate,
     _detect_version,
     benchmark_version_for,
@@ -252,6 +254,9 @@ class WindowsAuditService:
             #    rule set.
             gate = _detect_gate(clean_dump)
             is_dc = is_domain_controller(clean_dump)
+            # A host outside a domain is scored against its release's Stand-alone
+            # document where one is encoded (2019, 2025).
+            gate = gate_for_host(gate, is_stand_alone(clean_dump) and not is_dc)
             benchmark_version = benchmark_version_for(gate)
             logger.info(
                 f"Resolved Windows dump to {gate} "

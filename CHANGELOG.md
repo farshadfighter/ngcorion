@@ -4,6 +4,31 @@
 
 ### Changed
 
+- **Windows hosts outside a domain are scored against their Stand-alone document.**
+  The uploaded Windows Server 2019 Stand-alone v4.0.0 (349 controls) and 2025
+  Stand-alone v2.0.0 (344) documents were not represented: a standalone server was
+  scored against the domain document, whose domain-controller controls and numbering
+  are not its own. The audit now reads `Win32_ComputerSystem.PartOfDomain` and, for a
+  host that is not a domain controller, selects the Stand-alone set of its release;
+  member servers and domain controllers keep the domain document.
+  - Each Stand-alone control keeps its own number, level and Automated/Manual status
+    and reuses the check of the control it names (the 2025 document drops controls and
+    shifts 61 numbers, so a section number is not a shared key).
+  - Every Stand-alone control is scored for the host it was written for: the five
+    controls the domain document scopes to domain controllers (Print Spooler, the
+    anonymous named-pipe list, three privileges) are no longer filtered out.
+  - Hardening templates for the Stand-alone sets are re-keyed from the control they
+    name, so a renumbered control gets its own fix instead of the domain document's
+    control at that number; the parameter map follows the same rule.
+  - Fixed in passing: the built-in Administrator rename template was registered under
+    2.3.1.3 for every edition, but that number is the blank-password setting in 2008 R2
+    and 2016 (the rename is 2.3.1.4 there and 2.3.1.5 in 2012 R2), so hardening those
+    editions renamed the account instead of setting the audited value.
+  - The result view now reads the section of `WIN-2008R2-…` and `WIN-2019_sa-…` ids
+    (the parser assumed a numeric year).
+
+### Changed
+
 - **Apache 2.2 hosts are scored against their own document.** The module carried the
   Apache 2.4 document only, and its two request-size controls used thresholds from an
   older revision (512/1024 bytes). The uploaded 2.2 v3.6.0 document (82 controls) is now

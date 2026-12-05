@@ -36,7 +36,7 @@ const isWindowsDevice = (dt) => (dt || "").toLowerCase().startsWith("windows");
 // Returns "DC" | "MS" | null for a Windows check number (e.g. "WIN-2025-2.2.2").
 const winScope = (checkNumber) => {
     if (!checkNumber || !checkNumber.startsWith("WIN-")) return null;
-    const section = checkNumber.replace(/^WIN-\d+-/, "");
+    const section = checkNumber.replace(/^WIN-[A-Za-z0-9_]+-/, "");
     if (WIN_DC_SECTIONS.has(section)) return "DC";
     if (WIN_MS_SECTIONS.has(section)) return "MS";
     return null;
@@ -47,7 +47,7 @@ const winScope = (checkNumber) => {
 const isManualCheck = (result) => {
     const status = result?.status?.toString().toUpperCase();
     if (status === "NOT_APPLICABLE" || status === "SKIPPED") return true;
-    return /^WIN-\d+-19\./.test(result?.check_number || "");
+    return /^WIN-[A-Za-z0-9_]+-19\./.test(result?.check_number || "");
 };
 
 const scopeBadgeStyle = (scope) => ({

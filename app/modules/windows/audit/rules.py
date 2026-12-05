@@ -16,6 +16,13 @@ Version gate keys (the equivalent of the Linux ``rhel_10`` profile / MSSQL
     win_2019  -> CIS Microsoft Windows Server 2019 Benchmark v4.0.0 (363)
     win_2022  -> CIS Microsoft Windows Server 2022 Benchmark v2.0.0 (342)
     win_2025  -> CIS Microsoft Windows Server 2025 Benchmark v2.1.1 (428)
+    win_2019_sa -> CIS Microsoft Windows Server 2019 Stand-alone Benchmark v4.0.0 (349)
+    win_2025_sa -> CIS Microsoft Windows Server 2025 Stand-alone Benchmark v2.0.0 (344)
+
+A host outside a domain is scored against its release's Stand-alone document
+where one is encoded (``gate_for_host``); those documents drop the
+domain-controller controls and renumber what remains, so they are separate
+inventories, not a scope filter on the domain set.
 
 The gate key is resolved from the collected ``CurrentBuildNumber`` /
 ``OS_VERSION`` (``_detect_version`` / ``_detect_gate``) so callers never have to
@@ -595,7 +602,8 @@ def _guest_disabled(dump: str) -> bool:
 # checks; nothing is hand-numbered any more, so a control that the document
 # moves or drops moves or drops here too.
 
-from . import cis_2008r2, cis_2012r2, cis_2016, cis_2019, cis_2022, cis_2025
+from . import (cis_2008r2, cis_2012r2, cis_2016, cis_2019, cis_2019_sa, cis_2022, cis_2025,
+               cis_2025_sa)
 
 INVENTORIES = {
     "win_2008R2": cis_2008r2,
@@ -604,7 +612,14 @@ INVENTORIES = {
     "win_2019": cis_2019,
     "win_2022": cis_2022,
     "win_2025": cis_2025,
+    # The Stand-alone documents: a subset of the same release's controls, with
+    # their own section numbers, for a host that is not joined to a domain.
+    "win_2019_sa": cis_2019_sa,
+    "win_2025_sa": cis_2025_sa,
 }
+
+# Releases whose Stand-alone document is encoded (the others have none).
+STAND_ALONE_GATES = {"win_2019": "win_2019_sa", "win_2025": "win_2025_sa"}
 
 # Gates with no encoded inventory of their own. Windows Server 2012 (non-R2)
 # is scored against the 2012 R2 control set; the label says so rather than
@@ -958,13 +973,36 @@ _VERSION_BUILDERS = {
 
 def benchmark_version_for(gate: str) -> str:
     """The CIS benchmark a gate is scored against, for the report and the audit trail."""
-    year = gate.rsplit("_", 1)[-1]
+    year = gate[len("win_"):] if gate.startswith("win_") else gate.rsplit("_", 1)[-1]
     return BENCHMARK_VERSIONS.get(year, BENCHMARK_VERSIONS["2025"])
 
 
+def gate_for_host(gate: str, stand_alone: bool) -> str:
+    """The gate whose document covers this host: a host outside a domain is
+    scored against its release's Stand-alone document where one is encoded."""
+    return STAND_ALONE_GATES.get(gate, gate) if stand_alone else gate
+
+
+def is_stand_alone(dump: str) -> bool:
+    """True when Win32_ComputerSystem reports the host is not part of a domain."""
+    data = _json_section(dump, "DOMAIN_ROLE")
+    if isinstance(data, dict) and "PartOfDomain" in data:
+        return str(data.get("PartOfDomain")).lower() in ("false", "0")
+    role = data.get("DomainRole") if isinstance(data, dict) else data
+    try:
+        return int(role) in (0, 1)
+    except (TypeError, ValueError):
+        return False
+
+
 def build_windows_cis_rules_for_version(gate: str) -> List[WindowsCISRule]:
-    """The rule set for a resolved version gate key."""
-    return _VERSION_BUILDERS.get(gate, build_win2025_cis_rules)()
+    """The rule set for a resolved version gate key (a Stand-alone gate key
+    such as "win_2019_sa" builds that document's set)."""
+    if gate in _VERSION_BUILDERS:
+        return _VERSION_BUILDERS[gate]()
+    if gate in INVENTORIES:
+        return _build_from_inventory(gate[len("win_"):], INVENTORIES[gate])
+    return build_win2025_cis_rules()
 
 
 # Public dispatcher name (parity with linux build_linux_cis_rules / mssql).

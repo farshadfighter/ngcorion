@@ -50,7 +50,8 @@ def _editions_with(section: str):
     Server 2012 (non-R2) has no inventory of its own and mirrors 2012 R2.
     """
     years = [v[len("win_"):] for v, mod in INVENTORIES.items()
-             if any(rec[0] == section for rec in mod.CONTROLS)]
+             if not v.endswith("_sa")
+             and any(rec[0] == section for rec in mod.CONTROLS)]
     if "2012R2" in years and "2012" not in years:
         years.append("2012")
     return years
@@ -247,9 +248,30 @@ _register(WindowsHardeningTemplate(
     ],
 ))
 
-for _year in _editions_with("2.3.1.3"):
+def _editions_with_title(fragment: str):
+    """The (year, section) of every edition whose document names this control.
+
+    Used where a section number is not shared between documents: the built-in
+    administrator rename is 2.3.1.3 in 2019 and later but 2.3.1.4 in 2016 and
+    2008 R2, and 2.3.1.3 there is the blank-password control.
+    """
+    found = []
+    for version, mod in INVENTORIES.items():
+        if version.endswith("_sa"):
+            continue
+        for rec in mod.CONTROLS:
+            if fragment in rec[5]:
+                found.append((version[len("win_"):], rec[0]))
+                break
+    years = [y for y, _ in found]
+    if "2012R2" in years and "2012" not in years:
+        found.append(("2012", dict(found)["2012R2"]))
+    return found
+
+
+for _year, _section in _editions_with_title("Rename administrator account"):
     _register(WindowsHardeningTemplate(
-        check_id=f"WIN-{_year}-2.3.1.3",
+        check_id=f"WIN-{_year}-{_section}",
         description="Rename built-in Administrator account to {NEW_ADMIN_NAME}",
         statements=[
             "Rename-LocalUser -Name (Get-LocalUser | Where-Object { $_.SID -like '*-500' }).Name "
@@ -394,16 +416,57 @@ def _register_manual_gaps() -> None:
     the check's own guidance instead of being automated. Every check is therefore either
     auto-fixable or explicitly manual - never unknown.
     """
-    from ..audit.rules import _VERSION_BUILDERS
+    from ..audit.rules import build_windows_cis_rules_for_version
 
-    for build in _VERSION_BUILDERS.values():
-        for rule in build():
+    for gate in INVENTORIES:
+        for rule in build_windows_cis_rules_for_version(gate):
             if rule.id in WINDOWS_HARDENING_TEMPLATES:
                 continue
             _register(WindowsHardeningTemplate(
                 check_id=rule.id, description=rule.remediation or rule.title,
                 statements=[], manual_only=True))
 
+
+def _register_stand_alone_templates() -> None:
+    """Re-key each Stand-alone document's templates from the control it names.
+
+    The 2019 Stand-alone document numbers its controls exactly as the domain
+    document does, but the 2025 one drops controls and shifts 61 of the
+    remaining numbers, so a section number is not a shared key between the two.
+    A template is therefore taken from the domain edition's control with the
+    same title and registered under the section the Stand-alone document uses;
+    without this, section 2.2.2 would carry the wrong fix.
+    """
+    for sa, dom in _STAND_ALONE_OF.items():
+        sa_year, dom_year = sa[len("win_"):], dom[len("win_"):]
+        by_title: Dict[str, List[str]] = {}
+        for rec in INVENTORIES[dom].CONTROLS:
+            by_title.setdefault(_title_key(rec[5]), []).append(rec[0])
+        for rec in INVENTORIES[sa].CONTROLS:
+            check_id = f"WIN-{sa_year}-{rec[0]}"
+            if check_id in WINDOWS_HARDENING_TEMPLATES:
+                continue
+            for dom_section in by_title.get(_title_key(rec[5]), []):
+                source = WINDOWS_HARDENING_TEMPLATES.get(f"WIN-{dom_year}-{dom_section}")
+                if source is None:
+                    continue
+                _register(WindowsHardeningTemplate(
+                    check_id=check_id, description=source.description,
+                    statements=list(source.statements),
+                    verify_statements=list(source.verify_statements),
+                    requires_restart=source.requires_restart,
+                    manual_only=source.manual_only))
+                break
+
+
+_STAND_ALONE_OF = {"win_2019_sa": "win_2019", "win_2025_sa": "win_2025"}
+
+
+def _title_key(title: str) -> str:
+    return " ".join(title.lower().split())
+
+
+_register_stand_alone_templates()
 
 _register_manual_gaps()
 
