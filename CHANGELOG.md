@@ -76,6 +76,18 @@
   procedure is an attempt to log in with the default admin password, which this product does not
   do.
 
+### Changed
+
+- **MongoDB is scored against the document of the release branch it runs, and with that
+  document's own Automated/Manual split.** The three uploaded documents (6 v1.1.0, 7 v2.0.0,
+  8 v2.0.0) carry the same 23 controls with the same numbering and the same levels, so one
+  rule set serves all three — but the session used to record "CIS MongoDB Benchmark v2.0.0"
+  whatever the server ran, and scored all 23 controls. The documents mark 12 of them Manual
+  (1.1, 3.1–3.5, 4.5, 5.2, 6.2, 6.3, 7.1, 7.2) and leave the other 11 Automated, so the
+  manual ones are now reported with their measured state and the session records the
+  document that matches the server (6 → v1.1.0, 7 → v2.0.0, 8 → v2.0.0; a newer branch is
+  scored against v2.0.0 and the label says the host runs a newer release).
+
 ### New
 
 - **Apache Tomcat is audited and hardened, against the document that matches the release

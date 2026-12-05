@@ -27,6 +27,7 @@ from app.modules.software.hooks import save_single
 from .mongo_client import MongoDBSSHClient, redact_sensitive_mongo_data
 from .rules import (
     MongoDBCISRule,
+    benchmark_for,
     build_all_mongodb_cis_rules,
     evaluate_compliance,
     filter_rules_by_profile,
@@ -118,7 +119,8 @@ class MongoDBSHAuditService:
                 check_title=finding["title"],
                 severity=finding["severity"],
                 level=finding.get("level", "L1"),
-                status=CheckStatus.PASS if finding["compliant"] else CheckStatus.FAIL,
+                status=(CheckStatus.NOT_APPLICABLE if finding.get("manual")
+                        else CheckStatus.PASS if finding["compliant"] else CheckStatus.FAIL),
                 evidence_snippet=finding["evidence"],
                 checked_at=datetime.now(timezone.utc),
             )
@@ -240,7 +242,7 @@ class MongoDBSHAuditService:
 
             # 7. Persist session metrics
             session.status = "completed"
-            session.benchmark_version = "CIS MongoDB Benchmark v2.0.0"
+            session.benchmark_version = benchmark_for(clean_dump)
             session.completed_at = datetime.now(timezone.utc)
             session.total_checks = summary["total_rules_scored"]
             session.passed_checks = summary["passed_scored"]

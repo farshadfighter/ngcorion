@@ -27,6 +27,17 @@ from typing import Callable, List, Dict, Any
 # Oldest MongoDB release branch still supported upstream (CIS 1.1).
 OLDEST_SUPPORTED = (6, 0)
 
+# One document per release branch. The three uploaded documents (6 v1.1.0,
+# 7 v2.0.0, 8 v2.0.0) carry the same 23 controls with the same levels and the
+# same Automated/Manual status, so one rule set serves all three and only the
+# benchmark the session records depends on the server's own release.
+BENCHMARKS = {
+    6: "CIS MongoDB 6 Benchmark v1.1.0",
+    7: "CIS MongoDB 7 Benchmark v2.0.0",
+    8: "CIS MongoDB 8 Benchmark v2.0.0",
+}
+NEWEST_BENCHMARK = BENCHMARKS[8]
+
 # Roles that grant broad or administrative privilege (CIS 3.1 / 3.5).
 SUPERUSER_ROLES = {
     "dbOwner",
@@ -56,6 +67,10 @@ class MongoDBCISRule:
     check_fn: Callable[[str], bool]  # True = compliant
     evidence_fn: Callable[[str], str]
     remediation: str
+    # The document marks this control Manual: the expected state depends on how the
+    # deployment is run, so the measured state is reported and the verdict is the
+    # auditor's.
+    manual: bool = False
 
 
 # ============================================================ #
@@ -342,8 +357,12 @@ def _non_default_port(dump: str) -> bool:
 #  Rule builder                                                 #
 # ============================================================ #
 
+# The controls the 6, 7 and 8 documents mark Manual (the lists are identical).
+MANUAL_SECTIONS = frozenset({"1.1", "3.1", "3.2", "3.3", "3.4", "3.5", "4.5", "5.2", "6.2", "6.3", "7.1", "7.2"})
+
+
 def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
-    """Return all 23 CIS MongoDB Benchmark v2.0.0 controls."""
+    """Return all 23 controls, with the document's own Automated/Manual status."""
 
     rules: List[MongoDBCISRule] = []
 
@@ -888,6 +907,8 @@ def build_all_mongodb_cis_rules() -> List[MongoDBCISRule]:
         ),
     ))
 
+    for rule in rules:
+        rule.manual = rule.section in MANUAL_SECTIONS
     return rules
 
 
@@ -965,6 +986,17 @@ def evaluate_compliance(dump: str, rules: List[MongoDBCISRule]) -> Dict[str, Any
         except Exception:
             evidence = "(evidence extraction failed)"
 
+        if rule.manual:
+            findings.append({
+                "id": rule.id, "title": rule.title, "description": rule.description,
+                "section": rule.section, "severity": rule.severity, "level": rule.level,
+                "compliant": False, "manual": True,
+                "evidence": (f"SKIPPED - manual verification required. {rule.remediation}\n\n"
+                             f"Collected evidence:\n{evidence}")[:1000],
+                "remediation": rule.remediation,
+            })
+            continue
+
         weight = SEVERITY_WEIGHTS.get(rule.severity, 1)
         total_weight += weight
         if compliant:
@@ -978,12 +1010,14 @@ def evaluate_compliance(dump: str, rules: List[MongoDBCISRule]) -> Dict[str, Any
             "severity": rule.severity,
             "level": rule.level,
             "compliant": compliant,
+            "manual": False,
             "evidence": evidence,
             "remediation": rule.remediation,
         })
 
-    total = len(findings)
-    passed = sum(1 for f in findings if f["compliant"])
+    scored = [f for f in findings if not f.get("manual")]
+    total = len(scored)
+    passed = sum(1 for f in scored if f["compliant"])
     failed = total - passed
 
     compliance_pct = round(100.0 * passed / total, 2) if total else 0.0
@@ -994,8 +1028,28 @@ def evaluate_compliance(dump: str, rules: List[MongoDBCISRule]) -> Dict[str, Any
             "total_rules_scored": total,
             "passed_scored": passed,
             "failed_scored": failed,
+            "manual_checks": len(findings) - total,
             "compliance_pct": compliance_pct,
             "weighted_compliance_pct": weighted_pct,
         },
         "findings": findings,
     }
+
+
+def server_release(dump: str) -> tuple:
+    """(major, minor) of the running server, or (0, 0) when it could not be read."""
+    text = _section(dump, "BUILD_INFO")
+    if not _query_ok(text):
+        text = _section(dump, "MONGOD_VERSION")
+    m = _RE.version.search(text or "")
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+def benchmark_for(dump: str) -> str:
+    """The document the server's own release branch is scored against."""
+    major = server_release(dump)[0]
+    if major in BENCHMARKS:
+        return BENCHMARKS[major]
+    if major > max(BENCHMARKS):
+        return (f"{NEWEST_BENCHMARK}; the host runs MongoDB {major}.x, newer than the document")
+    return NEWEST_BENCHMARK

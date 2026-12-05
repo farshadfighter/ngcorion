@@ -70,3 +70,34 @@ def test_least_privilege_reads_the_admin_scoped_roles():
                                   '"roles" : [ { "role" : "userAdminAnyDatabase", "db" : "admin" } ] }]'})
     assert _no_admin_scoped_roles(good) is True
     assert _no_admin_scoped_roles(bad) is False
+
+
+def test_each_control_keeps_the_documents_status():
+    """The documents mark 1.1, 3.1-3.5, 4.5, 5.2, 6.2, 6.3, 7.1 and 7.2 Manual and
+    score the other eleven."""
+    manual = {"1.1", "3.1", "3.2", "3.3", "3.4", "3.5", "4.5", "5.2", "6.2", "6.3", "7.1", "7.2"}
+    for rule in _rules():
+        assert rule.manual == (rule.section in manual), rule.section
+
+
+def test_manual_controls_are_reported_not_scored():
+    from app.modules.benchmark.rules import assemble
+    from app.modules.mongodb.audit.rules import evaluate_compliance
+
+    report = evaluate_compliance(assemble({"BUILD_INFO": "version: 7.0.5\n"}), _rules())
+    assert report["summary"]["total_rules_scored"] == 11
+    assert report["summary"]["manual_checks"] == 12
+    manual = [f for f in report["findings"] if f.get("manual")]
+    assert len(manual) == 12 and all("Collected evidence:" in f["evidence"] for f in manual)
+
+
+def test_the_session_names_the_document_of_the_hosts_release():
+    from app.modules.benchmark.rules import assemble
+    from app.modules.mongodb.audit.rules import benchmark_for
+
+    for version, label in (("6.0.14", "CIS MongoDB 6 Benchmark v1.1.0"),
+                           ("7.0.5", "CIS MongoDB 7 Benchmark v2.0.0"),
+                           ("8.0.3", "CIS MongoDB 8 Benchmark v2.0.0")):
+        assert benchmark_for(assemble({"BUILD_INFO": f"version: {version}\n"})) == label, version
+    newer = benchmark_for(assemble({"BUILD_INFO": "version: 9.0.0\n"}))
+    assert newer.startswith("CIS MongoDB 8 Benchmark v2.0.0") and "newer than the document" in newer
