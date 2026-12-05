@@ -24,6 +24,8 @@ import re
 from typing import List, Dict, Any, Optional, Callable
 from dataclasses import dataclass, field
 
+from .engine import INVENTORIES as _LINUX_INVENTORIES
+
 
 # ========================= RULE DATACLASS =========================
 
@@ -47,8 +49,6 @@ class LinuxCISRule:
 
 
 # ========================= SEVERITY WEIGHTS =========================
-
-from .engine import INVENTORIES as _LINUX_INVENTORIES
 
 _SUPPORTED_PROFILES = set(_LINUX_INVENTORIES)
 
