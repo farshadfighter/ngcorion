@@ -80,7 +80,7 @@ def mysql_vars(**fields):
 class TestRules:
     def test_rule_set(self):
         rules = R.all_rules()
-        assert len({r.id for r in rules}) == len(rules) == 97
+        assert len({r.id for r in rules}) == len(rules) == 109
         assert sum(r.manual for r in rules) == 39
 
     def test_real_capture(self):
@@ -145,6 +145,8 @@ class TestEditions:
     """Each release is scored with its own document's numbering."""
 
     @pytest.mark.parametrize("version,count,manual,marker", [
+        ("5.6.51", 78, 28, "MYSQL-5X-AUDIT-ALL"),
+        ("5.7.44", 81, 30, "MYSQL-5X-PASSWORD"),
         ("8.0.46", 88, 34, "MYSQL-4.7-MEMCACHED"),
         ("8.4.2", 86, 34, "MYSQL-4.7"),
         ("9.7.0", 91, 39, "MYSQL-7.12"),
@@ -175,8 +177,24 @@ class TestEditions:
         rules = R.rules_for(changed(MYSQL_VERSION="9.7.0"))
         assert {r.section for r in rules} >= {"7.8", "7.9", "7.10", "7.11", "7.12"}
 
+    def test_the_5_x_documents_renumber_sections_two_and_seven(self):
+        for version in ("5.6.51", "5.7.44"):
+            sections = {r.section: r for r in R.rules_for(changed(MYSQL_VERSION=version))}
+            # 2.2 in the 5.x documents is the 8.0 document's 2.3 (dedicate the machine).
+            assert sections["2.2"].id == "MYSQL-2.3"
+            assert sections["2.8"].id == "MYSQL-2.11"
+            assert sections["7.5"].id == "MYSQL-7.3"
+        assert {r.section for r in R.rules_for(changed(MYSQL_VERSION="5.7.44"))} >= {"2.7", "7.3", "9.5"}
+
+    def test_the_5_x_only_controls_are_scored_from_the_server(self):
+        for version in ("5.6.51", "5.7.44"):
+            st = run(changed(MYSQL_VERSION=version))[1]
+            for rid in ("MYSQL-5X-PASSWORD", "MYSQL-5X-SQL-MODE", "MYSQL-5X-OLD-PASSWORDS",
+                        "MYSQL-5X-SECURE-AUTH"):
+                assert st[rid] in ("pass", "fail"), (version, rid)
+
     def test_a_release_without_a_document_is_refused(self):
-        with pytest.raises(ValueError, match="8.0, 8.4 and 9.7"):
+        with pytest.raises(ValueError, match="5.6, 5.7, 8.0, 8.4 and 9.7"):
             R.rules_for(changed(MYSQL_VERSION="8.2.0"))
 
 

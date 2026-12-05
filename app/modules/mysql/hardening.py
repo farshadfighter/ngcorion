@@ -195,7 +195,22 @@ _GUIDANCE = {
     "9.4": "REVOKE SUPER ON *.* FROM <replication account>;",
     "10.1": "Set group_replication_ssl_mode = REQUIRED.",
     "10.2": "Set group_replication_ip_allowlist to the cluster's addresses.",
+    # Controls only the 5.6 and 5.7 documents carry.
+    "5X-PASSWORD": "Load the validate_password plugin and SET PERSIST its length (14), policy (STRONG) and "
+                   "character-class counts (1 each).",
+    "5X-SQL-MODE": "Add NO_AUTO_CREATE_USER to sql_mode in [mysqld] and restart.",
+    "5X-LOG-WARNINGS": "Set log_warnings=2 in [mysqld] and restart.",
+    "5X-AUDIT-CONN": "SET PERSIST audit_log_connection_policy='ERRORS' (or ALL).",
+    "5X-AUDIT-EXCLUDE": "SET PERSIST audit_log_exclude_accounts=NULL.",
+    "5X-AUDIT-INCLUDE": "SET PERSIST audit_log_include_accounts=NULL.",
+    "5X-AUDIT-POLICY": "SET PERSIST audit_log_policy='LOGINS' (or ALL).",
+    "5X-AUDIT-ALL": "SET PERSIST audit_log_policy='ALL' so both connections and statements are audited.",
+    "5X-OLD-PASSWORDS": "Set old_passwords=0 in [mysqld] and restart.",
+    "5X-SECURE-AUTH": "Set secure_auth=ON in [mysqld]; accounts still on the old hash cannot log in, so rotate "
+                      "their passwords first.",
+    "5X-HAVE-SSL": "Configure ssl_cert and ssl_key in [mysqld] and restart.",
+    "9.5": "Give each replication account the slave's own address instead of a '%' host.",
 }
 for _r in R.all_rules():
     if _r.id not in TEMPLATES.templates:
-        TEMPLATES.manual(_r.id, _GUIDANCE.get(_r.section, _GUIDANCE.get(_r.id, _r.remediation)))
+        TEMPLATES.manual(_r.id, _GUIDANCE.get(_r.id[len("MYSQL-"):], _GUIDANCE.get(_r.section, _r.remediation)))

@@ -70,7 +70,7 @@ export const roleBenchmark = (dt) => ({
     iis: t("CIS Microsoft IIS 7/8/10"),
     docker: t("CIS Docker Benchmark 1.6.0-1.9.0"),
     kubernetes: t("CIS Kubernetes Benchmark"),
-    mysql: t("CIS MySQL 8.0 Community Server"),
+    mysql: t("CIS Oracle MySQL Enterprise Edition 5.6-9.7"),
     mariadb: t("CIS MariaDB"),
     oracle: t("CIS Oracle Database"),
     postgresql: t("CIS PostgreSQL"),

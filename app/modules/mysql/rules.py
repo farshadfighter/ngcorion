@@ -421,9 +421,17 @@ def _auth_policy_ok(d) -> bool:
 
 
 def build_rules(edition: str = "9.7") -> List[BenchmarkRule]:
-    """The controls of the CIS Oracle MySQL Enterprise Edition benchmark for this
-    edition, numbered as that document numbers them: 8.0 v1.5.0 (88), 8.4 v1.1.0
-    (86) and 9.7 v1.0.0 (91)."""
+    """The rule set of one document: the 8.0/8.4/9.7 set here (88, 86 and 91
+    controls), the 5.6 and 5.7 documents through legacy.py (78 and 81)."""
+    if edition in LEGACY:
+        from .legacy import build_rules as _legacy
+        return _legacy(LEGACY[edition])
+    return base_rules(edition)
+
+
+def base_rules(edition: str = "9.7") -> List[BenchmarkRule]:
+    """The controls of the 8.0, 8.4 and 9.7 documents, numbered as that document
+    numbers them: 8.0 v1.5.0 (88), 8.4 v1.1.0 (86) and 9.7 v1.0.0 (91)."""
     r: List[BenchmarkRule] = []
     V, U, H = ["MYSQL_VARS"], ["MYSQL_USERS"], ["HOST"]
     is80 = edition == "8.0"
@@ -837,12 +845,20 @@ from app.modules.benchmark.versions import Edition, release_numbers  # noqa: E40
 # them to 4.7, 4.8 and 4.9 and drop the daemon_memcached control; 8.0 also has
 # master_info_repository at 9.3.
 EDITIONS = (
+    Edition("5.6", "CIS Oracle MySQL Enterprise Edition 5.6 Benchmark v2.0.0", major=5, minor=6),
+    Edition("5.7", "CIS Oracle MySQL Enterprise Edition 5.7 Benchmark v2.0.0", major=5, minor=7),
     Edition("8.0", "CIS Oracle MySQL Enterprise Edition 8.0 Benchmark v1.5.0", major=8, minor=0),
     Edition("8.4", "CIS Oracle MySQL Enterprise Edition 8.4 Benchmark v1.1.0", major=8, minor=4),
     Edition("9.7", "CIS Oracle MySQL Enterprise Edition 9.7 Benchmark v1.0.0", major=9, minor=7),
 )
 
-_SUPPORTED = {(8, 0): "8.0", (8, 4): "8.4", (9, 7): "9.7"}
+# The two 5.x documents number their own controls and are built by legacy.py;
+# the 8.0/8.4/9.7 documents share one builder (base_rules) with edition flags.
+from .audit import cis_5_6, cis_5_7  # noqa: E402
+
+LEGACY = {"5.6": cis_5_6, "5.7": cis_5_7}
+_SUPPORTED = {(5, 6): "5.6", (5, 7): "5.7",
+              (8, 0): "8.0", (8, 4): "8.4", (9, 7): "9.7"}
 
 
 def release_of(dump: str) -> tuple:
@@ -861,16 +877,16 @@ def rules_for(dump: str) -> List[BenchmarkRule]:
         raise ValueError(f"MySQL could not be queried: {v.splitlines()[0][:200] if v else 'no output'}")
     key = (int(m.group(1)), int(m.group(2)))
     if key not in _SUPPORTED:
-        raise ValueError(f"This benchmark covers MySQL 8.0, 8.4 and 9.7; the server reports "
-                         f"{key[0]}.{key[1]}.")
+        raise ValueError(f"This benchmark covers MySQL 5.6, 5.7, 8.0, 8.4 and 9.7; the server "
+                         f"reports {key[0]}.{key[1]}.")
     return build_rules(_SUPPORTED[key])
 
 
 def all_rules() -> List[BenchmarkRule]:
-    """Every rule any of the three editions carries."""
+    """Every rule any of the five editions carries."""
     out: List[BenchmarkRule] = []
     seen = set()
-    for edition in ("8.0", "8.4", "9.7"):
+    for edition in ("9.7", "8.4", "8.0", "5.7", "5.6"):
         for rule in build_rules(edition):
             if rule.id not in seen:
                 out.append(rule)

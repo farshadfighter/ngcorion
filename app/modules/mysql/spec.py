@@ -42,11 +42,11 @@ def save_software(db, asset_id, raw, *, audit_session_id=None, user_id=None):
 
 SPEC = ModuleSpec(
     key="mysql",
-    label="MySQL 8",
+    label="MySQL",
     device_type=DeviceType.MYSQL,
     log_module="mysql_cis",
     connector="ssh_mysql",
-    benchmark="CIS Oracle MySQL Community Server 8.0 Benchmark v1.1.0",
+    benchmark="CIS Oracle MySQL Enterprise Edition 9.7 Benchmark v1.0.0",
     editions=R.EDITIONS,
     release_of=R.release_of,
     collect=C.collect,
