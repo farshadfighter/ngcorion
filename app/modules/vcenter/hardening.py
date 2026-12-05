@@ -1,68 +1,96 @@
 """
-VMware vCenter Server Appliance remediation.
+VMware vCenter appliance remediation, one entry per control of the CIS VMware
+vSphere vCenter Benchmark.
 
-Every fix is written out as the exact appliance command or VAMI step. None runs
-automatically: this product has no guard that can roll an appliance change back
-yet, and a wrong sshd or firewall change cuts off the administrator.
+The appliance is Photon OS, so a fix is a shell command. The run is wrapped in
+the file guard: sshd_config, ntp.conf, rsyslog.conf and vpxd.cfg are copied
+before the change and a detached timer puts them back if the run fails.
+
+Controls that are a VAMI or vSphere Client setting (SSO policy, certificates,
+backup schedule, lockdown mode) stay manual.
 """
 
-from app.modules.benchmark.templates import TemplateSet
+from app.modules.benchmark.templates import HardeningTemplate, ParamMeta, TemplateSet
 
 TEMPLATES = TemplateSet()
 
+_HOST = r"[A-Za-z0-9.:\[\]-]{1,253}"
+
+TEMPLATES.param(ParamMeta(
+    name="NTP_SERVER_1", input_type="text", label="Primary NTP server",
+    description="Address of the primary NTP server.", validation=_HOST))
+TEMPLATES.param(ParamMeta(
+    name="NTP_SERVER_2", input_type="text", label="Secondary NTP server",
+    description="Address of the secondary NTP server.", validation=_HOST))
+TEMPLATES.param(ParamMeta(
+    name="SYSLOG_HOST", input_type="text", label="Syslog collector",
+    description="Address of the remote syslog server.", validation=_HOST))
+
+
+def _sh(sec, description, script, params=(), warning=None):
+    TEMPLATES.add(HardeningTemplate(
+        check_id=f"VC-{sec}", description=description, statements=[script],
+        parameters=list(params), warning=warning, verify_by_reaudit=True))
+
+
+_sh("2.1", "Deny password root login over SSH",
+    "sed -i -E 's/^#?PermitRootLogin.*/PermitRootLogin prohibit-password/' "
+    "/etc/ssh/sshd_config && systemctl restart sshd",
+    warning="Make sure the root key or another administrator account works before confirming.")
+_sh("2.2", "Accept only key-based SSH",
+    "sed -i -E 's/^#?PasswordAuthentication.*/PasswordAuthentication no/' "
+    "/etc/ssh/sshd_config && systemctl restart sshd",
+    warning="A host with no key installed becomes unreachable over SSH.")
+_sh("3.1", "Use two NTP sources",
+    "sed -i '/^server /d' /etc/ntp.conf && "
+    "printf 'server {NTP_SERVER_1}\\nserver {NTP_SERVER_2}\\n' >> /etc/ntp.conf && "
+    "systemctl restart ntpd 2>/dev/null || true",
+    params=["NTP_SERVER_1", "NTP_SERVER_2"])
+_sh("3.2", "Forward logs to a remote syslog server",
+    "grep -q '^\\*\\.\\* @@{SYSLOG_HOST}' /etc/rsyslog.conf || "
+    "echo '*.* @@{SYSLOG_HOST}:514' >> /etc/rsyslog.conf; systemctl restart rsyslog",
+    params=["SYSLOG_HOST"])
+_sh("4.2", "Make vpxd.cfg unreadable to others",
+    "chmod 640 /etc/vmware-vpx/vpxd.cfg")
+_sh("4.4", "Own vpxd.cfg as root",
+    "chown root:root /etc/vmware-vpx/vpxd.cfg")
+_sh("7.1", "Start every vCenter service",
+    "service-control --start --all")
+
 TEMPLATES.manual("VC-1.1", "Upgrade to a supported vCenter release (7.0 or newer).")
-TEMPLATES.manual("VC-1.2", "Run shell.set --disabled when administration is done; the audit needs "
-                           "the shell only while it runs.")
-TEMPLATES.manual("VC-2.1", "Set PermitRootLogin prohibit-password in /etc/ssh/sshd_config and "
-                           "restart sshd.")
-TEMPLATES.manual("VC-2.2", "Set PasswordAuthentication no and use keys.")
-TEMPLATES.manual("VC-2.3", "Restrict the management interfaces (5480, 443, 22) to the management "
-                           "networks with the appliance's firewall.")
-TEMPLATES.manual("VC-3.1", "Set the NTP servers in VAMI (Time) or in /etc/ntp.conf.")
-TEMPLATES.manual("VC-3.2", "Configure a remote syslog host in VAMI (Syslog).")
-TEMPLATES.manual("VC-4.1", "Read vpxd.cfg as root; a missing file means the audit cannot judge the "
-                           "service.")
-TEMPLATES.manual("VC-4.2", "chmod 640 /etc/vmware-vpx/vpxd.cfg")
-TEMPLATES.manual("VC-4.3", "Set the STS session timeout to 15 minutes or less.")
-TEMPLATES.manual("VC-5.1", "Review the SSO password and lockout policy in the vSphere Client "
-                           "(Administration > Single Sign On > Configuration).")
-TEMPLATES.manual("VC-5.2", "No shared or generic administrator accounts; each administrator has "
-                           "their own.")
+TEMPLATES.manual("VC-1.2", "Disable the appliance shell when administration is done "
+                           "(shell.set --disabled).")
+TEMPLATES.manual("VC-2.3", "Restrict the management interfaces to the management networks with "
+                           "the appliance firewall.")
+TEMPLATES.manual("VC-2.4", "Restrict ports 5480 and 443 to the management networks.")
+TEMPLATES.manual("VC-2.5", "Disable SSH in VAMI when administration is done.")
+TEMPLATES.manual("VC-2.6", "Require root credentials and an out-of-band path for the DCUI.")
+TEMPLATES.manual("VC-3.3", "Configure at least two NTP sources so logs and certificates agree.")
+TEMPLATES.manual("VC-3.4", "Size /storage/log for 30 days of logs, or forward them off the "
+                           "appliance.")
+TEMPLATES.manual("VC-4.1", "Read vpxd.cfg as root; a missing file means the audit cannot judge "
+                           "the service.")
+TEMPLATES.manual("VC-4.3", "Set the SSO session timeout to 15 minutes or less.")
+TEMPLATES.manual("VC-4.5", "Keep the System Configuration Administrators group small and named.")
+TEMPLATES.manual("VC-5.1", "Review the SSO password and lockout policy in the vSphere Client.")
+TEMPLATES.manual("VC-5.2", "Give every administrator a named account.")
+TEMPLATES.manual("VC-5.3", "Set the SSO password length, complexity and lockout policy.")
+TEMPLATES.manual("VC-5.4", "Remove shared or generic SSO accounts.")
+TEMPLATES.manual("VC-5.5", "Add the directory as a second identity source.")
 TEMPLATES.manual("VC-6.1", "Replace the machine SSL certificate before it expires.")
 TEMPLATES.manual("VC-6.2", "Replace the VMware self-signed certificate with one from the "
                            "organisation's CA.")
-TEMPLATES.manual("VC-7.1", "service-control --start --all, then find why a service stopped.")
-TEMPLATES.manual("VC-8.1", "Configure the file-based backup in VAMI (Backup) and keep a copy off "
-                           "the appliance.")
-TEMPLATES.manual("VC-8.2", "Keep the appliance's update level current and review VMware advisories "
-                           "monthly.")
-
-# ── the expanded set ────────────────────────────────────────────────────
-
-TEMPLATES.manual("VC-2.4", "Restrict port 5480 and 443 to the management networks with the appliance "
-                           "firewall.")
-TEMPLATES.manual("VC-2.5", "Disable SSH in VAMI (Access) when administration is done.")
-TEMPLATES.manual("VC-2.6", "Require root credentials and a physical or out-of-band path for the "
-                           "DCUI.")
-TEMPLATES.manual("VC-3.3", "Configure at least two NTP sources in VAMI (Time).")
-TEMPLATES.manual("VC-3.4", "Size /storage/log so at least 30 days of logs are kept, or forward "
-                           "them off the appliance.")
-TEMPLATES.manual("VC-4.4", "chown root:root /etc/vmware-vpx/vpxd.cfg")
-TEMPLATES.manual("VC-4.5", "Keep 'System Configuration Administrators' to the named administrators "
-                           "who need it.")
-TEMPLATES.manual("VC-5.3", "Set the SSO password length, complexity and lockout in the vSphere "
-                           "Client.")
-TEMPLATES.manual("VC-5.4", "No shared or generic SSO accounts; each administrator has their own.")
-TEMPLATES.manual("VC-5.5", "Add the directory as an identity source so administrators sign in with "
-                           "their own accounts and MFA.")
 TEMPLATES.manual("VC-6.3", "Set the TLS protocol list to TLSv1.2 and TLSv1.3 only.")
-TEMPLATES.manual("VC-6.4", "Track the certificate expiry and replace each one a month before it "
-                           "lapses.")
-TEMPLATES.manual("VC-7.2", "Disable SNMP, or configure SNMPv3 users with authentication and privacy.")
+TEMPLATES.manual("VC-6.4", "Track certificate expiry and replace each one a month early.")
+TEMPLATES.manual("VC-7.2", "Disable SNMP, or configure SNMPv3 users with authentication and "
+                           "privacy.")
 TEMPLATES.manual("VC-7.3", "Review /etc/cron.* and remove a task the organisation did not add.")
-TEMPLATES.manual("VC-8.3", "Configure the file-based backup in VAMI (Backup) and keep a copy off "
-                           "the appliance.")
-TEMPLATES.manual("VC-8.4", "Keep the appliance's update level current and review VMware advisories "
+TEMPLATES.manual("VC-8.1", "Configure the file-based backup in VAMI and keep a copy off the "
+                           "appliance.")
+TEMPLATES.manual("VC-8.2", "Keep the appliance's update level current.")
+TEMPLATES.manual("VC-8.3", "Configure the file-based backup in VAMI and keep a copy off the "
+                           "appliance.")
+TEMPLATES.manual("VC-8.4", "Keep the appliance's update level current and review advisories "
                            "monthly.")
 TEMPLATES.manual("VC-8.5", "Enable lockdown mode so a compromised administrator cannot reach the "
                            "hosts directly.")

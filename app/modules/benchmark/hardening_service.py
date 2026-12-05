@@ -135,13 +135,12 @@ def run_template(spec: ModuleSpec, conn, check_id: str, parameters: Optional[Dic
 
 
 # Families this product can put back after a change: their hardening lives in files, in
-# the platform's own configuration, or in a policy this product already knows how to
-# snapshot and restore.
 # Families whose changes can be undone on the device itself: a revert timer, a commit history,
-# a saved configuration, or a guard process on the host.
+# a saved configuration, a snapshot of the service's own objects, or a guard process on the host.
 GUARDED_FAMILIES = frozenset({
     "cisco", "fortinet", "linux", "apache", "mongodb", "nginx", "tomcat", "windows", "mssql",
     "nxos", "iosxr", "junos", "h3c", "huawei", "mikrotik", "panos", "bigip", "gaia", "pfsense",
+    "vcenter", "exchange", "sharepoint",
 })
 
 # Every other benchmark family is refused by default. This is the rule, not a list of
@@ -151,12 +150,12 @@ GUARDED_FAMILIES = frozenset({
 #   iis             - changes appcmd settings and the registry; the security-policy
 #                     snapshot does not cover them, so a guard would restore nothing.
 #   esxi            - a change to the hypervisor can take the host and its VMs with it.
-#   active_directory, dhcp_server, dns_server, docker, exchange, kubernetes, mariadb, mysql,
-#   oracle, postgresql, sophos, vcenter
+#   active_directory, dhcp_server, dns_server, docker, kubernetes, mariadb, mysql,
+#   oracle, postgresql, sophos
 #                   - no guard exists yet.
 BLOCKED_FAMILIES = frozenset({
-    "iis", "esxi", "active_directory", "dhcp_server", "dns_server", "docker", "exchange",
-    "kubernetes", "mariadb", "mysql", "oracle", "postgresql", "sophos", "vcenter",
+    "iis", "esxi", "active_directory", "dhcp_server", "dns_server", "docker",
+    "kubernetes", "mariadb", "mysql", "oracle", "postgresql", "sophos",
 })
 
 

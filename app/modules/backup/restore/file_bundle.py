@@ -62,7 +62,21 @@ FAMILY_SERVICES = {
                     '| awk \'{print $1}\' | grep -i tomcat | head -1); '
                     '[ -n "$u" ] && systemctl restart "$u" 2>/dev/null; true')],
     },
+    "vcenter": {
+        # The VCSA appliance is Photon OS: sshd, rsyslog and ntpd are ordinary units.
+        "validate": [("sshd", "/etc/ssh/sshd_config*", "sshd -t")],
+        "reload": [("sshd", "/etc/ssh/sshd_config*", "systemctl restart sshd"),
+                   ("rsyslog", "/etc/rsyslog.conf", "systemctl restart rsyslog"),
+                   ("ntp", "/etc/ntp.conf", "systemctl restart ntpd 2>/dev/null || true")],
+    },
 }
+
+VCENTER_BACKUP_PATHS = [
+    "/etc/ssh/sshd_config",
+    "/etc/ntp.conf",
+    "/etc/rsyslog.conf",
+    "/etc/vmware-vpx/vpxd.cfg",
+]
 
 # What an nginx server's configuration is made of. Globs, so a site added after this
 # release is covered without a code change.
@@ -95,6 +109,8 @@ def family_paths(family: str) -> List[str]:
     if family == "tomcat":
         from app.modules.tomcat.hardening.ssh_executor import TOMCAT_BACKUP_PATHS
         return TOMCAT_BACKUP_PATHS
+    if family == "vcenter":
+        return VCENTER_BACKUP_PATHS
     raise ValueError(f"Not a file-bundle family: {family}")
 
 

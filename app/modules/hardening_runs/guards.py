@@ -1015,6 +1015,194 @@ class PfSenseGuard(BaseGuard):
             return False
 
 
+class WinRmConfigGuard(BaseGuard):
+    """A Windows service whose settings live in its own application configuration.
+
+    The guard writes a JSON snapshot of the objects the fixes change to a directory on the
+    host, and replays it if the run fails. It is the weaker kind of guard - nothing on the
+    host fires on its own if this process dies - and the run records it as such.
+    """
+
+    family = ""
+    method = "configuration snapshot on the host"
+
+    def __init__(self, creds: Credentials, run_id: int = 0):
+        super().__init__(creds, run_id)
+        self.workdir = rf"C:\ProgramData\Ngcorion\hardening-{int(run_id) or 0}"
+
+    def _open(self):
+        from app.modules.windows.hardening.winrm_executor import WindowsWinRMExecutor
+
+        executor = WindowsWinRMExecutor(
+            ip=self.creds.host, username=self.creds.username, password=self.creds.password,
+            port=self.creds.port or 5985,
+        )
+        executor.connect()
+        return executor
+
+    def capture(self) -> str:
+        raise GuardError(f"{self.family} has no configuration snapshot")
+
+    def restore(self) -> str:
+        raise GuardError(f"{self.family} has no configuration restore")
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        return True, self.method
+
+    def arm(self, executor, minutes: int) -> None:
+        self._minutes = int(minutes)
+        script = (f"$d = '{self.workdir}'\n"
+                  "New-Item -ItemType Directory -Force -Path $d | Out-Null\n"
+                  + self.capture())
+        if executor is not None:
+            out = executor.execute(script)
+        else:
+            with self._open() as own:
+                out = own._execute(script)
+        if "SNAPSHOT-OK" not in (out or ""):
+            raise GuardError(f"The configuration snapshot was not written: {(out or '')[-200:]}")
+
+    def confirm(self) -> None:
+        # The snapshot is only the way back; there is nothing to release.
+        return None
+
+    def revert_now(self) -> bool:
+        try:
+            with self._open() as executor:
+                executor._execute(self.restore())
+            return True
+        except Exception:  # noqa: BLE001 - the caller records the failure and says so
+            logger.exception("[hardening-guard] Restore on %s failed", self.creds.host)
+            return False
+
+    def probe_access(self) -> bool:
+        try:
+            with self._open() as executor:
+                return bool(executor.is_connected())
+        except Exception:  # noqa: BLE001
+            return False
+
+
+class ExchangeGuard(WinRmConfigGuard):
+    """Exchange cmdlets have no undo; the snapshot is the way back."""
+
+    family = "exchange"
+    method = "Exchange configuration snapshot on the host"
+
+    _CAPTURE = r"""
+$snap = [ordered]@{}
+$snap.receive = @(Get-ReceiveConnector | ForEach-Object { [pscustomobject]@{
+  Identity = $_.Identity; MaxMessageSize = $_.MaxMessageSize.ToBytes();
+  AuthMechanism = [string]$_.AuthMechanism; ConnectionTimeout = [string]$_.ConnectionTimeout;
+  Banner = [string]$_.Banner; ProtocolLoggingLevel = [string]$_.ProtocolLoggingLevel } })
+$snap.send = @(Get-SendConnector | ForEach-Object { [pscustomobject]@{
+  Identity = $_.Identity; MaxMessageSize = $_.MaxMessageSize.ToBytes();
+  ConnectionInactivityTimeOut = [string]$_.ConnectionInactivityTimeOut;
+  DNSRoutingEnabled = $_.DNSRoutingEnabled; IgnoreStartTLS = $_.IgnoreStartTLS;
+  DomainSecureEnabled = $_.DomainSecureEnabled;
+  ProtocolLoggingLevel = [string]$_.ProtocolLoggingLevel } })
+$snap.transport = @(Get-TransportService | ForEach-Object { [pscustomobject]@{
+  Identity = $_.Identity; PickupDirectoryPath = [string]$_.PickupDirectoryPath;
+  PickupDirectoryMaxRecipientsPerMessage = $_.PickupDirectoryMaxRecipientsPerMessage;
+  ConnectivityLogEnabled = $_.ConnectivityLogEnabled;
+  MessageTrackingLogEnabled = $_.MessageTrackingLogEnabled } })
+$snap.mailboxdb = @(Get-MailboxDatabase | ForEach-Object { [pscustomobject]@{
+  Identity = $_.Identity; IssueWarningQuota = $_.IssueWarningQuota.ToBytes();
+  ProhibitSendQuota = $_.ProhibitSendQuota.ToBytes();
+  ProhibitSendReceiveQuota = $_.ProhibitSendReceiveQuota.ToBytes();
+  DeletedItemRetention = [string]$_.DeletedItemRetention;
+  MailboxRetention = [string]$_.MailboxRetention;
+  RetainDeletedItemsUntilBackup = $_.RetainDeletedItemsUntilBackup } })
+$snap.remotedomain = @(Get-RemoteDomain | ForEach-Object { [pscustomobject]@{
+  Identity = $_.Identity; NDREnabled = $_.NDREnabled; AllowedOOFType = [string]$_.AllowedOOFType;
+  AutoReplyEnabled = $_.AutoReplyEnabled; AutoForwardEnabled = $_.AutoForwardEnabled } })
+$snap.mobile = @(Get-MobileDeviceMailboxPolicy | ForEach-Object { [pscustomobject]@{
+  Identity = $_.Identity; AllowSimplePassword = $_.AllowSimplePassword;
+  AllowNonProvisionableDevices = $_.AllowNonProvisionableDevices;
+  PasswordHistory = $_.PasswordHistory; MinPasswordLength = $_.MinPasswordLength;
+  MaxPasswordFailedAttempts = $_.MaxPasswordFailedAttempts;
+  PasswordExpiration = [string]$_.PasswordExpiration;
+  DevicePolicyRefreshInterval = [string]$_.DevicePolicyRefreshInterval;
+  AlphanumericPasswordRequired = $_.AlphanumericPasswordRequired;
+  RequireDeviceEncryption = $_.RequireDeviceEncryption;
+  PasswordEnabled = $_.PasswordEnabled; MaxInactivityTimeLock = [string]$_.MaxInactivityTimeLock } })
+$snap.owa = @(Get-OwaVirtualDirectory | ForEach-Object { [pscustomobject]@{
+  Identity = $_.Identity; SMimeEnabled = $_.SMimeEnabled;
+  BasicAuthentication = $_.BasicAuthentication } })
+$snap.rpc = @(Get-RpcClientAccess | ForEach-Object { [pscustomobject]@{
+  Server = $_.Server; EncryptionRequired = $_.EncryptionRequired } })
+$snap.transportconfig = Get-TransportConfig | ForEach-Object { [pscustomobject]@{
+  MaxSendSize = $_.MaxSendSize.ToBytes(); MaxReceiveSize = $_.MaxReceiveSize.ToBytes() } }
+$snap.org = Get-OrganizationConfig | ForEach-Object { [pscustomobject]@{
+  CustomerFeedbackEnabled = $_.CustomerFeedbackEnabled } }
+$snap.audit = Get-AdminAuditLogConfig | ForEach-Object { [pscustomobject]@{
+  AdminAuditLogEnabled = $_.AdminAuditLogEnabled } }
+$snap | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $d 'exchange.json') -Encoding UTF8
+if (Test-Path (Join-Path $d 'exchange.json')) { 'SNAPSHOT-OK' } else { throw 'no snapshot' }
+"""
+
+    _RESTORE = r"""
+$s = Get-Content (Join-Path $d 'exchange.json') -Raw | ConvertFrom-Json
+foreach ($c in $s.receive) { Set-ReceiveConnector -Identity $c.Identity -MaxMessageSize $c.MaxMessageSize -AuthMechanism $c.AuthMechanism -ConnectionTimeout $c.ConnectionTimeout -Banner $c.Banner -ProtocolLoggingLevel $c.ProtocolLoggingLevel }
+foreach ($c in $s.send) { Set-SendConnector -Identity $c.Identity -MaxMessageSize $c.MaxMessageSize -ConnectionInactivityTimeOut $c.ConnectionInactivityTimeOut -DNSRoutingEnabled $c.DNSRoutingEnabled -IgnoreStartTLS $c.IgnoreStartTLS -DomainSecureEnabled $c.DomainSecureEnabled -ProtocolLoggingLevel $c.ProtocolLoggingLevel }
+foreach ($c in $s.transport) { Set-TransportService -Identity $c.Identity -PickupDirectoryPath $c.PickupDirectoryPath -PickupDirectoryMaxRecipientsPerMessage $c.PickupDirectoryMaxRecipientsPerMessage -ConnectivityLogEnabled $c.ConnectivityLogEnabled -MessageTrackingLogEnabled $c.MessageTrackingLogEnabled }
+foreach ($c in $s.mailboxdb) { Set-MailboxDatabase -Identity $c.Identity -IssueWarningQuota $c.IssueWarningQuota -ProhibitSendQuota $c.ProhibitSendQuota -ProhibitSendReceiveQuota $c.ProhibitSendReceiveQuota -DeletedItemRetention $c.DeletedItemRetention -MailboxRetention $c.MailboxRetention -RetainDeletedItemsUntilBackup $c.RetainDeletedItemsUntilBackup }
+foreach ($c in $s.remotedomain) { Set-RemoteDomain -Identity $c.Identity -NDREnabled $c.NDREnabled -AllowedOOFType $c.AllowedOOFType -AutoReplyEnabled $c.AutoReplyEnabled -AutoForwardEnabled $c.AutoForwardEnabled }
+foreach ($c in $s.mobile) { Set-MobileDeviceMailboxPolicy -Identity $c.Identity -AllowSimplePassword $c.AllowSimplePassword -AllowNonProvisionableDevices $c.AllowNonProvisionableDevices -PasswordHistory $c.PasswordHistory -MinPasswordLength $c.MinPasswordLength -MaxPasswordFailedAttempts $c.MaxPasswordFailedAttempts -PasswordExpiration $c.PasswordExpiration -DevicePolicyRefreshInterval $c.DevicePolicyRefreshInterval -AlphanumericPasswordRequired $c.AlphanumericPasswordRequired -RequireDeviceEncryption $c.RequireDeviceEncryption -PasswordEnabled $c.PasswordEnabled -MaxInactivityTimeLock $c.MaxInactivityTimeLock }
+foreach ($c in $s.owa) { Set-OwaVirtualDirectory -Identity $c.Identity -SMimeEnabled $c.SMimeEnabled -BasicAuthentication $c.BasicAuthentication }
+foreach ($c in $s.rpc) { Set-RpcClientAccess -Server $c.Server -EncryptionRequired $c.EncryptionRequired }
+Set-TransportConfig -MaxSendSize $s.transportconfig.MaxSendSize -MaxReceiveSize $s.transportconfig.MaxReceiveSize
+Set-OrganizationConfig -CustomerFeedbackEnabled $s.org.CustomerFeedbackEnabled
+Set-AdminAuditLogConfig -AdminAuditLogEnabled $s.audit.AdminAuditLogEnabled
+"""
+
+    def capture(self) -> str:
+        return self._CAPTURE
+
+    def restore(self) -> str:
+        return f"$d = '{self.workdir}'\n" + self._RESTORE
+
+
+class SharePointGuard(WinRmConfigGuard):
+    """SharePoint web-application settings have no undo; the snapshot is the way back."""
+
+    family = "sharepoint"
+    method = "SharePoint configuration snapshot on the host"
+
+    _CAPTURE = r"""
+$snap = @(Get-SPWebApplication | ForEach-Object { [pscustomobject]@{
+  Url = $_.Url; BrowserFileHandling = [string]$_.BrowserFileHandling;
+  Claims = $_.UseClaimsAuthentication;
+  Anonymous = @($_.IisSettings.Values | ForEach-Object { $_.AllowAnonymous });
+  ScanOnUpload = $_.AntivirusSettings.ScanOnUpload;
+  ScanOnDownload = $_.AntivirusSettings.ScanOnDownload;
+  AttemptToClean = $_.AntivirusSettings.AttemptToClean } })
+$snap | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $d 'sharepoint.json') -Encoding UTF8
+if (Test-Path (Join-Path $d 'sharepoint.json')) { 'SNAPSHOT-OK' } else { throw 'no snapshot' }
+"""
+
+    _RESTORE = r"""
+$s = Get-Content (Join-Path $d 'sharepoint.json') -Raw | ConvertFrom-Json
+foreach ($w in $s) {
+  $app = Get-SPWebApplication -Identity $w.Url
+  $app.BrowserFileHandling = [Microsoft.SharePoint.Administration.SPBrowserFileHandling]$w.BrowserFileHandling
+  $app.UseClaimsAuthentication = $w.Claims
+  $i = 0
+  foreach ($z in $app.IisSettings.Values) { $z.AllowAnonymous = $w.Anonymous[$i]; $i++ }
+  $app.AntivirusSettings.ScanOnUpload = $w.ScanOnUpload
+  $app.AntivirusSettings.ScanOnDownload = $w.ScanOnDownload
+  $app.AntivirusSettings.AttemptToClean = $w.AttemptToClean
+  $app.Update()
+}
+"""
+
+    def capture(self) -> str:
+        return self._CAPTURE
+
+    def restore(self) -> str:
+        return f"$d = '{self.workdir}'\n" + self._RESTORE
+
+
 def make_guard(family: str, creds: Credentials, run_id: int = 0) -> BaseGuard:
     """The guard for a device family. A family with no device-side rollback gets a guard that says
     so, so a caller can refuse the run instead of changing a device without one.
@@ -1024,7 +1212,7 @@ def make_guard(family: str, creds: Credentials, run_id: int = 0) -> BaseGuard:
         return CiscoGuard(creds, run_id)
     if family == "fortinet":
         return FortiGateGuard(creds, run_id)
-    if family in ("linux", "apache", "mongodb", "nginx"):
+    if family in ("linux", "apache", "mongodb", "nginx", "vcenter"):
         return FileGuard(creds, run_id, family)
     if family == "tomcat":
         return TomcatFileGuard(creds, run_id)
@@ -1052,4 +1240,8 @@ def make_guard(family: str, creds: Credentials, run_id: int = 0) -> BaseGuard:
         return PanosGuard(creds, run_id)
     if family == "pfsense":
         return PfSenseGuard(creds, run_id)
+    if family == "exchange":
+        return ExchangeGuard(creds, run_id)
+    if family == "sharepoint":
+        return SharePointGuard(creds, run_id)
     return BaseGuard(creds, run_id)
