@@ -109,6 +109,7 @@ VMware ESXi 8.0 Update 2
 ===SECTION:SERVICES===
 SSH|on|SSH is running
 ESXShell|off|ESXShell is not running
+DCUI|on|DCUI is running
 slpd|off|slpd is not running
 sfcbd-watchdog|on|sfcbd is running
 snmpd|off|snmpd is not running
@@ -259,4 +260,8 @@ serial0.present = "TRUE"
 scsi0:1.mode = "independent-nonpersistent"
 isolation.tools.copy.disable = "FALSE"
 pciPassthru0.present = "TRUE"
+isolation.tools.ghi.autologon.disable = "FALSE"
+isolation.tools.unity.disable = "FALSE"
+svga.vgaOnly = "FALSE"
+RemoteDisplay.vnc.enabled = "TRUE"
 END

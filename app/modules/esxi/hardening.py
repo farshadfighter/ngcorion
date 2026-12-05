@@ -101,6 +101,17 @@ _add("3.4", "Stop and disable the SLP service",
       "grep -qi 'not running' && echo PASS || echo FAIL"],
      warning="CIM-based hardware monitoring that discovers the host through SLP stops finding it.", params=["CONFIRM"])
 adv_int("5.4", "Block guest BPDUs", "/Net/BlockGuestBPDU", 1, "[ \"$v\" = 1 ]")
+_add("NTP", "Configure and enable NTP for the ESXi 6.7/7.0 control",
+     ["set -- $(echo '{NTP_SERVERS}' | tr ',' ' '); a=''; for s in \"$@\"; do a=\"$a -s $s\"; done; "
+      "esxcli system ntp set $a -e true; /etc/init.d/ntpd start; esxcli network firewall ruleset set -r ntpClient -e true"],
+     ["esxcli system ntp get | grep -q 'Enabled: true' && esxcli system ntp get | grep -qE 'Server: .+' "
+      "&& /etc/init.d/ntpd status 2>&1 | grep -qi 'is running' && echo PASS || echo FAIL"], params=["NTP_SERVERS"])
+_add("DCUI-DISABLED", "Set the DCUI startup policy to manual and stop it",
+     ["chkconfig DCUI off; /etc/init.d/DCUI stop 2>/dev/null || true"],
+     ["chkconfig --list | awk '$1==\"DCUI\" {print $2}' | grep -qx off && echo PASS || echo FAIL"],
+     warning="The direct console UI at the physical console is no longer available; the host can then only be "
+             "reached over the network or through vCenter.", params=["CONFIRM"])
+
 _add("6.5.2", "Use FIPS 140-2 cryptography for SSH", ["esxcli system security fips140 ssh set -e true"],
      ["esxcli system security fips140 ssh get | grep -q 'Enabled: true' && echo PASS || echo FAIL"],
      warning="SSH clients that only offer non-FIPS algorithms can no longer connect.")
@@ -187,13 +198,23 @@ _GUIDANCE = {
     "6.3.1": "Configure mutual CHAP on each iSCSI adapter and target.",
     "5.10": "Move port groups off VLAN 4095 unless the guests tag VLANs themselves.",
     "5.9": "Move port groups off the native VLAN.",
+    # Controls only the ESXi 6.7 and 7.0 documents carry.
+    "VLAN-VGT-0": "Move port groups off VLAN 4095 and 0 unless the guests tag VLANs themselves.",
+    "SSH-AUTHORIZED-KEYS": "Empty /etc/ssh/keys-root/authorized_keys (ESXi keeps root's keys outside the home "
+                           "directory, so a fetched copy that looks empty is not proof - read the file on the host).",
+    "NON-ROOT-ADMIN": "Create a named Administrator account on the host (Host Client > Manage > Security & Users); "
+                      "root is then only for emergencies.",
+    "VDS-PORT-OVERRIDE": "Disable 'Override port policies' on every port group of the distributed switches "
+                         "(vCenter holds these settings; the host's SSH connection cannot read them).",
 }
 for _r in R.all_rules():
+    _key = _r.id[len("ESXI-"):]
     if _r.manual:
         # The document calls this control Manual, so the audit never scores it;
         # the template still carries the operator's fix as guidance.
         _t = TEMPLATES.templates.get(_r.id)
-        TEMPLATES.manual(_r.id, _GUIDANCE.get(_r.section)
+        TEMPLATES.manual(_r.id, _GUIDANCE.get(_key)
                          or (_t.description if _t is not None else _r.remediation))
     elif _r.id not in TEMPLATES.templates:
-        TEMPLATES.manual(_r.id, _GUIDANCE.get(_r.section, _r.remediation))
+        TEMPLATES.manual(_r.id, _GUIDANCE.get(_key, _r.remediation))
+

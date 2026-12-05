@@ -75,7 +75,7 @@ export const roleBenchmark = (dt) => ({
     oracle: t("CIS Oracle Database"),
     postgresql: t("CIS PostgreSQL"),
     redis: t("CIS Redis"),
-    esxi: t("CIS VMware ESXi 7/8"),
+    esxi: t("CIS VMware ESXi 6.7-9.0"),
     nginx: t("CIS NGINX Benchmark v3.1.0"),
     sophos: t("Sophos Firewall hardening guidance"),
 })[dt];

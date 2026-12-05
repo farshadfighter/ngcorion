@@ -4,6 +4,35 @@
 
 ### Changed
 
+- **VMware ESXi hosts on 6.7 and 7.0 are scored again, each against its own document.**
+  The module declared 8.0 and 9.0 only and refused anything older ("This benchmark covers
+  ESXi 8 and 9"), so the uploaded ESXi 7.0 v1.6.0 and ESXi 6.7 v1.3.0 documents scored
+  nothing. Both are now carried, with their own inventories:
+  - The 6.7 (94 controls) and 7.0 (90 controls) documents number a different set from the
+    134 the 8.0/9.0 pair carries: they keep the Unity/Guest-Host-Interaction and Autologon
+    .vmx settings (22 controls), the DCUI service control, the kernel module list, the
+    non-root administrator account and the core-dump collector, and they do not carry the
+    hardware/TLS/VMware Tools sections at all. Building them as a delta on the 9.0 list
+    would have mislabeled both, so each has its own control table and one canonical key
+    per control (the 9.0 number where that document carries the same control, a slug
+    otherwise), and the report prints the number, level and Automated/Manual status the
+    document in use gives it. A control the 7.0 document marks Manual is reported for
+    review, never scored: 29 of the 90 (29 of the 94 in the 6.7 document).
+  - The collector now reads the .vmx settings those documents audit (still from a fixed
+    whitelist, never the whole file) and the DCUI service state.
+  - One control - 7.8 in the 6.7 document, distributed-switch port-level overrides - is a
+    vCenter object that the host's SSH connection cannot read; it is reported as not
+    evaluated with that reason instead of being guessed compliant.
+  - The 8.0 and 9.0 documents share their 134-control list and keep one rule set; a host
+    is routed by its release (6.7, 7.0, 8.0, 9.0) and older releases are refused with
+    their own version. The session now records the document that actually scored the host
+    (the ESXi 9.0 label was recorded for an 8.0 host before).
+  - Every one of the 180 controls across the four documents has a hardening entry: 16
+    automatic fixes (two new ones for the legacy documents: NTP and the DCUI startup
+    policy) and written procedures for the rest.
+
+### Changed
+
 - **Docker is scored against the document that covers the engine it runs, and against
   that document's own numbering.** Four editions are carried — v1.6.0 (engine 20.10),
   v1.7.0, v1.8.0 and v1.9.0 (all three written for engine 26.1) — and the daemon's own

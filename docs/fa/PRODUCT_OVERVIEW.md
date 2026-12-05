@@ -213,7 +213,7 @@ IP، سیستم‌عامل، مکان یا ناحیهٔ ریسک)، پوشش م�
 | وب | IIS 10 | — | WinRM | CIS Microsoft IIS 10 |
 | کانتینر و مجازی‌سازی | Docker | — | SSH | CIS Docker |
 | کانتینر و مجازی‌سازی | Kubernetes | — | SSH | CIS Kubernetes |
-| کانتینر و مجازی‌سازی | VMware ESXi | — | SSH | CIS VMware ESXi 7/8 |
+| کانتینر و مجازی‌سازی | VMware ESXi | — | SSH | CIS VMware ESXi 6.7-9.0 |
 | دایرکتوری و سرویس‌ها | Active Directory | — | WinRM | CIS Windows Server (پروفایل کنترل‌کنندهٔ دامنه) و کنترل‌های دامنه |
 | دایرکتوری و سرویس‌ها | Windows DNS Server | — | WinRM | DISA STIG برای DNS ویندوز و راهنمای Microsoft |
 | دایرکتوری و سرویس‌ها | Windows DHCP Server | — | WinRM | راهنمای امنیت و استقرار Microsoft |

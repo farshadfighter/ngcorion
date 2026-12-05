@@ -1,5 +1,5 @@
 """
-VMware ESXi module (CIS VMware ESXi 7/8), reached over SSH.
+VMware ESXi module (CIS VMware ESXi 6.7/7/8/9), reached over SSH.
 
 No ESXi host is available to the test suite, so two stand-ins are used:
 
@@ -39,7 +39,7 @@ from app.modules.esxi.spec import SPEC, collect_software, redact
 sys.path.insert(0, str(Path(__file__).parent))
 import fake_esxi  # noqa: E402
 from benchmark_fakes import FakeHost, install  # noqa: E402
-from esxi_sample import SECTIONS, advanced, dump  # noqa: E402
+from esxi_sample import SECTIONS, advanced, dump, legacy_dump  # noqa: E402
 
 DUMP = (Path(__file__).parent / "mock_data" / "esxi" / "esxi8_0_u2_esx01_dump.txt").read_text()
 PARAMS = {"CONFIRM": "yes", "NTP_SERVERS": "ntp1.corp.example.com,10.10.0.5",
@@ -58,9 +58,11 @@ def evidence(d, rid):
 class TestRules:
     def test_rule_set(self):
         rules = R.all_rules()
-        assert len({r.id for r in rules}) == len(rules) == 134
-        assert sum(r.manual for r in rules) == 96
-        assert [r.section for r in rules][:3] == ["1.1", "1.2", "1.3"] and rules[-1].section == "8.15"
+        assert len({r.id for r in rules}) == len(rules)
+        assert len(R.build_rules()) == 134
+        assert sum(r.manual for r in R.build_rules()) == 96
+        assert [r.section for r in R.build_rules()][:3] == ["1.1", "1.2", "1.3"]
+        assert R.build_rules()[-1].section == "8.15"
 
     def test_sample_dump_is_current(self):
         assert DUMP == dump()
@@ -140,9 +142,70 @@ class TestRules:
     def test_version_gate(self):
         with pytest.raises(ValueError, match="not VMware ESXi"):
             R.rules_for(dump(ESXI_VERSION="NOT_ESXI"))
-        with pytest.raises(ValueError, match="ESXi 8 and 9"):
-            R.rules_for(dump(ESXI_VERSION="VMware ESXi 6.7.0 build-17700523"))
+        with pytest.raises(ValueError, match="covers ESXi 6.7, 7, 8 and 9"):
+            R.rules_for(dump(ESXI_VERSION="VMware ESXi 6.5.0 build-15254135"))
         assert R.rules_for(dump(ESXI_VERSION="VMware ESXi 9.0.0 build-24022510"))
+
+
+class TestLegacyEditions:
+    """The ESXi 6.7 and 7.0 documents: their own numbering, their own controls."""
+
+    def test_each_document_keeps_its_own_numbering(self):
+        assert len(R.rules_for(legacy_dump(ESXI_VERSION="VMware ESXi 7.0.3 build-21930508"))) == 90
+        assert len(R.rules_for(legacy_dump(ESXI_VERSION="VMware ESXi 6.7.0 build-19195723"))) == 94
+        seven = R.rules_for(legacy_dump(ESXI_VERSION="VMware ESXi 7.0.3 build-21930508"))
+        assert [r.section for r in seven][:3] == ["1.1", "1.2", "1.3"]
+        assert seven[-1].section == "8.7.3"
+
+    def test_a_control_the_document_calls_manual_is_reported(self):
+        report = evaluate(legacy_dump(), R.rules_for(legacy_dump()), frozenset())
+        manual = [f for f in report["findings"] if f["manual"]]
+        assert len(manual) == 29
+        assert all(f["status"] == "skipped" for f in manual)
+        assert report["summary"]["manual_checks"] == 29
+        assert report["summary"]["total_rules_scored"] == 61
+
+    def test_a_hardened_esxi_7_host_meets_every_automated_control(self):
+        d = legacy_dump()
+        report = evaluate(d, R.rules_for(d), frozenset())
+        assert report["summary"] == {
+            "total_rules_scored": 61, "manual_checks": 29, "error_checks": 0, "passed_scored": 61,
+            "failed_scored": 0, "compliance_pct": 100.0, "weighted_compliance_pct": 100.0}
+
+    def test_a_hardened_esxi_6_7_host_meets_its_own_controls(self):
+        d = legacy_dump(ESXI_VERSION="VMware ESXi 6.7.0 build-19195723")
+        report = evaluate(d, R.rules_for(d), frozenset())
+        failed = [f["id"] for f in report["findings"] if f["status"] == "fail"]
+        assert failed == []
+        # The one control whose data is a vCenter object is reported, not guessed.
+        assert report["summary"]["error_checks"] == 1
+        assert [f["id"] for f in report["findings"] if f["status"] == "error"] == ["ESXI-VDS-PORT-OVERRIDE"]
+
+    def test_a_default_host_fails_what_it_should(self):
+        st = {f["id"]: f["status"] for f in evaluate(legacy_dump(hardened=False),
+                                                     R.rules_for(legacy_dump(hardened=False)),
+                                                     frozenset())["findings"]}
+        for rid in ("ESXI-NTP", "ESXI-COREDUMP-NETWORK", "ESXI-4.2", "ESXI-3.1", "ESXI-3.20", "ESXI-3.21",
+                    "ESXI-VM-AUTOLOGON", "ESXI-VM-UNITY", "ESXI-7.26", "ESXI-VM-NONPERSISTENT"):
+            assert st[rid] == "fail", rid
+        for rid in ("ESXI-2.4", "ESXI-3.2", "ESXI-3.3"):
+            assert st[rid] == "pass", rid
+
+    def test_the_session_names_the_hosts_own_document(self):
+        assert R.benchmark_for(legacy_dump()) == "CIS VMware ESXi 7.0 Benchmark v1.6.0"
+        assert R.benchmark_for(legacy_dump(ESXI_VERSION="VMware ESXi 6.7.0 build-1")) == (
+            "CIS VMware ESXi 6.7 Benchmark v1.3.0")
+        assert R.benchmark_for(DUMP) == "CIS VMware ESXi 8.0 Benchmark v1.4.0"
+        assert R.benchmark_for(dump(ESXI_VERSION="VMware ESXi 9.0.0 build-24022510")) == (
+            "CIS VMware ESXi 9.0 Benchmark v1.0.0")
+
+    def test_the_controls_that_the_newer_documents_dropped_are_scored(self):
+        d = legacy_dump(hardened=False)
+        st = {f["id"]: f["status"] for f in evaluate(d, R.rules_for(d), frozenset())["findings"]}
+        assert st["ESXI-VM-GHI-PROTOCOL"] == "fail" and st["ESXI-VM-BIOS-BBS"] == "fail"
+        assert st["ESXI-VM-VGA-ONLY"] == "skipped"  # Manual in the 7.0 document
+        ten = R.rules_for(dump(ESXI_VERSION="VMware ESXi 9.0.0 build-24022510"))
+        assert not {"ESXI-VM-AUTOLOGON", "ESXI-NTP", "ESXI-NON-ROOT-ADMIN"} & {r.id for r in ten}
 
 
 class TestPrivacy:
@@ -163,8 +226,8 @@ class TestPrivacy:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 14
-        for rid in ("ESXI-3.1", "ESXI-3.20", "ESXI-8.1", "ESXI-7.18", "ESXI-5.10"):
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 16
+        for rid in ("ESXI-3.1", "ESXI-3.20", "ESXI-8.1", "ESXI-7.18", "ESXI-5.10", "ESXI-VM-AUTOLOGON"):
             assert TEMPLATES.templates[rid].manual_only, rid
 
     def test_parameters(self):
@@ -236,7 +299,8 @@ class TestEmulator:
         assert got == want
 
     def test_every_fix_applies_and_verifies(self, emulated):
-        before = run(collect(emulated))[1]
+        d = collect(emulated)
+        before = run(d)[1]
         results = {cid: run_template(SPEC, emulated, cid, PARAMS) for cid, t in TEMPLATES.templates.items()
                    if not t.manual_only}
         # 2.4: esxcli refuses PartnerSupported while a community VIB is installed.
@@ -245,7 +309,7 @@ class TestEmulator:
         after = run(collect(emulated))[1]
         # A control the document calls Manual stays reported for review, so only
         # the automated ones can flip to pass.
-        automated = {r.id for r in R.all_rules() if not r.manual} & set(results)
+        automated = {r.id for r in R.rules_for(d) if not r.manual} & set(results)
         assert all(after[cid] == "pass" for cid in automated), [cid for cid in automated if after[cid] != "pass"]
         assert after["ESXI-2.4"] == before["ESXI-2.4"] == "pass"
         assert sorted(cid for cid, s in after.items() if s == "fail") == sorted(

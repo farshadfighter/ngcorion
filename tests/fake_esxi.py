@@ -33,7 +33,9 @@ def initial(root: str) -> dict:
          "lines": ['tools.guestlib.enableHostInfo = "FALSE"', 'scsi0:0.mode = "persistent"']},
         {"id": 3, "name": "lab-nested", "ds": "datastore2", "path": "lab-nested/lab-nested.vmx",
          "lines": ['usb.present = "TRUE"', 'serial0.present = "TRUE"', 'scsi0:1.mode = "independent-nonpersistent"',
-                   'isolation.tools.copy.disable = "FALSE"', 'pciPassthru0.present = "TRUE"']},
+                   'isolation.tools.copy.disable = "FALSE"', 'pciPassthru0.present = "TRUE"',
+                   'isolation.tools.ghi.autologon.disable = "FALSE"', 'isolation.tools.unity.disable = "FALSE"',
+                   'svga.vgaOnly = "FALSE"', 'RemoteDisplay.vnc.enabled = "TRUE"']},
     ]
     for vm in vms:
         path = os.path.join(root, "vmfs/volumes", vm["ds"], vm["path"])
@@ -49,8 +51,9 @@ def initial(root: str) -> dict:
     return {
         "version": "VMware ESXi 8.0.2 build-22380479", "release": "VMware ESXi 8.0 Update 2",
         "adv": adv,
-        "services": {"SSH": ["on", True], "ESXShell": ["off", False], "slpd": ["off", False],
-                     "sfcbd-watchdog": ["on", True], "snmpd": ["off", False], "ntpd": ["off", False]},
+        "services": {"SSH": ["on", True], "ESXShell": ["off", False], "DCUI": ["on", True],
+                     "slpd": ["off", False], "sfcbd-watchdog": ["on", True], "snmpd": ["off", False],
+                     "ntpd": ["off", False]},
         "ntp": {"enabled": False, "servers": []},
         "coredump": {"enabled": False, "vnic": "", "ip": "", "port": 0},
         "firewall": {"enabled": True, "default_action": "DROP",

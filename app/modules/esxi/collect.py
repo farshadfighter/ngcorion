@@ -1,5 +1,5 @@
 """
-Read-only collection for an ESXi 7/8 audit, over SSH with esxcli and
+Read-only collection for an ESXi 6.7/7/8/9 audit, over SSH with esxcli and
 vim-cmd (the ESXi shell is busybox; there is no sudo - the account needs the
 Administrator role).
 
@@ -34,7 +34,7 @@ ADVANCED = ("for o in " + " ".join(ADVANCED_OPTIONS) + "; do echo \"### $o\"; "
             "esxcli system settings advanced list -o \"$o\" 2>&1 | grep -E '^ *(Type|Int Value|String Value):'; done")
 
 SERVICES = (
-    "for s in SSH ESXShell slpd sfcbd-watchdog snmpd ntpd; do "
+    "for s in SSH ESXShell DCUI slpd sfcbd-watchdog snmpd ntpd; do "
     "p=$(chkconfig --list 2>/dev/null | awk -v n=\"$s\" '$1==n {print $2}'); "
     "r=$(/etc/init.d/$s status 2>&1 | head -1); echo \"$s|${p:-unknown}|$r\"; done"
 )
@@ -61,7 +61,16 @@ VMX_KEYS = ("isolation\\.tools\\.(copy|paste|dnd|diskShrink|diskWiper)\\.disable
             "log\\.rotateSize|log|mks\\.enable3d|virtualHW\\.version|"
             "(floppy|serial|parallel|usb)[0-9]*\\.present|(usb_xhci|ehci|ahci|sound|ide[0-9]+:[0-9]+|sata[0-9]+:[0-9]+)\\.present|"
             "ide[0-9]+:[0-9]+\\.deviceType|sata[0-9]+:[0-9]+\\.deviceType|"
-            "scsi[0-9]+:[0-9]+\\.mode|pciPassthru[0-9]+\\.present")
+            "scsi[0-9]+:[0-9]+\\.mode|pciPassthru[0-9]+\\.present|"
+            # The ESXi 6.7 and 7 documents audit these VMX settings (a value the
+            # document calls for is named there; the check reads it).
+            "isolation\\.tools\\.ghi\\.(autologon|protocolhandler\\.info|trayicon)\\.disable|"
+            "isolation\\.tools\\.ghi\\.launchmenu\\.change|"
+            "isolation\\.ghi\\.host\\.shellAction\\.disable|isolation\\.bios\\.bbs\\.disable|"
+            "isolation\\.tools\\.unity(\\.(taskbar|windowContents|interlockOperation)|InterlockOperation)?\\.disable|"
+            "isolation\\.tools\\.(unityActive|unity\\.push\\.update|vmxDnDVersionGet|guestDnDVersionSet|dispTopoRequest|"
+            "trashFolderState|getCreds|hgfsServerSet|memSchedFakeSampleStats|vixMessage)\\.disable|"
+            "isolation\\.tools\\.setGUIOptions\\.enable|svga\\.vgaOnly|RemoteDisplay\\.vnc\\.enabled")
 VMS = (
     "vim-cmd vmsvc/getallvms 2>/dev/null | tail -n +2 | "
     "sed -n 's/^\\([0-9][0-9]*\\) *\\(.*[^ ]\\) *\\[\\([^]]*\\)\\] \\([^ ]*\\.vmx\\).*/\\2|\\3|\\4/p' | "

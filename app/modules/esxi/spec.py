@@ -14,11 +14,14 @@ from . import collect as C
 from . import rules as R
 from .hardening import TEMPLATES
 
-# The two benchmarks the module knows and the release each one covers. The 8.0
-# and 9.0 documents carry the same 134 controls (checked section by section), so
-# they share one rule set and differ only in the label. The 7.0 document numbers
-# a different 90-control set and is not scored by this module.
+# The benchmarks the module knows and the release each one covers. The 8.0 and
+# 9.0 documents carry the same 134 controls (checked section by section), so
+# they share one rule set and differ only in the label. The 7.0 and 6.7
+# documents number their own ~90-control sets and each has its own inventory
+# (see rules.rules_for).
 EDITIONS = (
+    Edition("6.7", "CIS VMware ESXi 6.7 Benchmark v1.3.0", major=6, minor=7),
+    Edition("7.0", "CIS VMware ESXi 7.0 Benchmark v1.6.0", major=7, minor=0),
     Edition("8.0", "CIS VMware ESXi 8.0 Benchmark v1.4.0", major=8, minor=0),
     Edition("9.0", "CIS VMware ESXi 9.0 Benchmark v1.0.0", major=9, minor=0),
 )
@@ -68,6 +71,7 @@ SPEC = ModuleSpec(
     log_module="esxi_cis",
     connector="ssh_esxi",
     benchmark="CIS VMware ESXi 9.0 Benchmark v1.0.0",
+    benchmark_for=R.benchmark_for,
     editions=EDITIONS,
     release_of=R.release_of,
     collect=C.collect,

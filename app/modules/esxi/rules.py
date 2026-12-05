@@ -1,12 +1,15 @@
 """
-VMware ESXi 7/8 rules after the CIS VMware ESXi Benchmark: 1 install,
-2 communication, 3 logging, 4 access, 5 console, 6 storage, 7 network,
-8 virtual machines (each registered VM's .vmx).
+VMware ESXi rules.
 
-This module reaches the host over SSH, so the "SSH disabled" control (5.3)
-fails while the audit runs by design; disable SSH once auditing and
-hardening are done. Item numbers follow the benchmark's content rather than
-a specific edition's PDF and can differ slightly from the edition in use.
+Two rule builders serve four documents: the 8.0 and 9.0 documents carry the
+same 134 controls (below, numbered as the 9.0 document numbers them), while
+the 6.7 and 7.0 documents number their own ~90-control sets and are built
+from their inventories in ``legacy.py``. ``rules_for`` routes a host to the
+document that covers its release.
+
+This module reaches the host over SSH, so the "SSH disabled" control fails
+while the audit runs by design; disable SSH once auditing and hardening are
+done.
 """
 
 import re
@@ -635,10 +638,18 @@ def build_rules() -> List[BenchmarkRule]:
     r.sort(key=lambda x: tuple(int(p) for p in x.section.split(".")))
     return r
 
-    return r
-
 
 from app.modules.benchmark.versions import release_numbers  # noqa: E402
+
+from .audit import cis_6_7, cis_7_0  # noqa: E402
+from . import legacy as _legacy  # noqa: E402
+
+# The documents the module scores, and the releases each one covers.
+ESXI_9 = "CIS VMware ESXi 9.0 Benchmark v1.0.0"
+ESXI_8 = "CIS VMware ESXi 8.0 Benchmark v1.4.0"
+NEWEST = ESXI_9
+COVERED = ((ESXI_9, (9, 0)), (ESXI_8, (8, 0)), (cis_7_0.BENCHMARK, (7, 0)), (cis_6_7.BENCHMARK, (6, 7)))
+LEGACY_EDITIONS = {cis_7_0.BENCHMARK: cis_7_0, cis_6_7.BENCHMARK: cis_6_7}
 
 
 def release_of(dump: str) -> tuple:
@@ -649,19 +660,55 @@ def release_of(dump: str) -> tuple:
     return release_numbers(v)
 
 
+def build_edition(edition: str) -> List[BenchmarkRule]:
+    """The rule set of one document by its label."""
+    if edition in LEGACY_EDITIONS:
+        return _legacy.build_rules(LEGACY_EDITIONS[edition])
+    return build_rules()
+
+
+def edition_for(release: tuple) -> str:
+    """The document that covers a host release, or "" when the module has none."""
+    for label, start in COVERED:
+        if tuple(release[:2]) >= start:
+            return label
+    return ""
+
+
+def benchmark_for(dump: str) -> str:
+    """The document the host's own release is scored against."""
+    release = release_of(dump)
+    edition = edition_for(release)
+    if not edition:
+        return NEWEST
+    start = next(s for label, s in COVERED if label == edition)
+    if release[:2] > start:
+        return f"{edition}; the host runs {'.'.join(str(n) for n in release)}, newer than the document"
+    return edition
+
+
 def rules_for(dump: str) -> List[BenchmarkRule]:
-    """The rules for a dump (ESXi 8 or 9); ValueError when the host is not ESXi."""
+    """The rules of the document that covers the host's release; ValueError when the
+    host is not ESXi, or runs a release no document here covers."""
     v = version(dump)
     if not v or v == NOT_ESXI:
         raise ValueError("This host is not VMware ESXi (vmware -v did not answer).")
-    m = re.search(r"ESXi (\d+)\.", v)
-    if m and int(m.group(1)) < 8:
-        raise ValueError(f"This benchmark covers ESXi 8 and 9; the host runs {v}.")
-    return build_rules()
+    edition = edition_for(release_of(dump))
+    if not edition:
+        raise ValueError(f"This benchmark covers ESXi 6.7, 7, 8 and 9; the host runs {v}.")
+    return build_edition(edition)
 
 
 def all_rules() -> List[BenchmarkRule]:
-    return build_rules()
+    """Every control any of the documents carries, in the newest one's order."""
+    out = build_rules()
+    seen = {r.id for r in out}
+    for edition in (cis_7_0.BENCHMARK, cis_6_7.BENCHMARK):
+        for rule in build_edition(edition):
+            if rule.id not in seen:
+                out.append(rule)
+                seen.add(rule.id)
+    return out
 
 
 def describe(dump: str) -> str:

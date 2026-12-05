@@ -82,15 +82,20 @@ VMS = "\n".join(
     ["### db01"] + HARDENED_VMX
     + ["### web01", 'tools.guestlib.enableHostInfo = "FALSE"', 'scsi0:0.mode = "persistent"']
     + ["### lab-nested", 'usb.present = "TRUE"', 'serial0.present = "TRUE"', 'scsi0:1.mode = "independent-nonpersistent"',
-       'isolation.tools.copy.disable = "FALSE"', 'pciPassthru0.present = "TRUE"']
+       'isolation.tools.copy.disable = "FALSE"', 'pciPassthru0.present = "TRUE"',
+       # Settings the 6.7/7.0 documents audit: the collector reads them on any host
+       # that carries them, whichever document the host is scored against.
+       'isolation.tools.ghi.autologon.disable = "FALSE"', 'isolation.tools.unity.disable = "FALSE"',
+       'svga.vgaOnly = "FALSE"', 'RemoteDisplay.vnc.enabled = "TRUE"']
     + ["END"])
 
 SECTIONS = {
     "ESXI_VERSION": "VMware ESXi 8.0.2 build-22380479\nVMware ESXi 8.0 Update 2",
     "ADVANCED": None,  # filled in by dump()
     "SERVICES": "\n".join([
-        "SSH|on|SSH is running", "ESXShell|off|ESXShell is not running", "slpd|off|slpd is not running",
-        "sfcbd-watchdog|on|sfcbd is running", "snmpd|off|snmpd is not running", "ntpd|off|ntpd is not running"]),
+        "SSH|on|SSH is running", "ESXShell|off|ESXShell is not running", "DCUI|on|DCUI is running",
+        "slpd|off|slpd is not running", "sfcbd-watchdog|on|sfcbd is running", "snmpd|off|snmpd is not running",
+        "ntpd|off|ntpd is not running"]),
     "NTP": "   Enabled: false\n   Loglevel: warning\n   Server: ",
     "SYSLOG": "\n".join([
         "   Check Certificate Revocation: false", "   Default Network Retry Timeout: 180",
@@ -123,3 +128,78 @@ SECTIONS = {
 def dump(**changes) -> str:
     from app.modules.benchmark.rules import assemble
     return assemble({**SECTIONS, "ADVANCED": advanced(), **changes})
+
+
+# ── an ESXi 7.0 host ────────────────────────────────────────────────────
+# The 7.0 and 6.7 documents audit a family of .vmx settings the 8.0/9.0
+# documents dropped (the Unity/Guest-Host-Interaction knobs), so a dump built
+# from the 8.0 sample has to name them to exercise those controls.
+
+LEGACY_VMX = [
+    'isolation.tools.ghi.autologon.disable = "TRUE"', 'isolation.bios.bbs.disable = "TRUE"',
+    'isolation.tools.ghi.protocolhandler.info.disable = "TRUE"', 'isolation.tools.unity.taskbar.disable = "TRUE"',
+    'isolation.tools.unityActive.disable = "TRUE"', 'isolation.tools.unity.windowContents.disable = "TRUE"',
+    'isolation.tools.unity.push.update.disable = "TRUE"', 'isolation.tools.vmxDnDVersionGet.disable = "TRUE"',
+    'isolation.tools.guestDnDVersionSet.disable = "TRUE"', 'isolation.ghi.host.shellAction.disable = "TRUE"',
+    'isolation.tools.dispTopoRequest.disable = "TRUE"', 'isolation.tools.trashFolderState.disable = "TRUE"',
+    'isolation.tools.ghi.trayicon.disable = "TRUE"', 'isolation.tools.unity.disable = "TRUE"',
+    'isolation.tools.unityInterlockOperation.disable = "TRUE"', 'isolation.tools.getCreds.disable = "TRUE"',
+    'isolation.tools.hgfsServerSet.disable = "TRUE"', 'isolation.tools.ghi.launchmenu.change = "FALSE"',
+    'isolation.tools.memSchedFakeSampleStats.disable = "TRUE"', 'isolation.tools.setGUIOptions.enable = "FALSE"',
+    'isolation.tools.vixMessage.disable = "TRUE"', 'svga.vgaOnly = "TRUE"',
+    'isolation.device.edit.disable = "TRUE"',
+]
+
+_HARDENED_VM = HARDENED_VMX + LEGACY_VMX + [
+    'RemoteDisplay.maxConnections = "1"', 'log.keepOld = "10"', 'log.rotateSize = "2048000"']
+
+
+def legacy_dump(hardened: bool = True, **changes) -> str:
+    """An ESXi 7.0 host: the 8.0 sample with the 7.0 document's own shape - the
+    DCUI and ntpd services, the legacy .vmx settings, and (when hardened) a
+    host that meets every automated control."""
+    secure, loose = policy(), policy(promisc="true", mac="true", forged="true")
+    if hardened:
+        vms = "\n".join(["### db01"] + _HARDENED_VM + ["### web01"] + _HARDENED_VM
+                        + ["### app01"] + _HARDENED_VM + ["END"])
+        vswitch = "\n".join(["### vswitch|vSwitch0", secure,
+                             "### portgroup|Management Network|vSwitch0|10", secure,
+                             "### portgroup|VM Network|vSwitch0|20", secure])
+        services = "\n".join(["SSH|off|SSH is not running", "ESXShell|off|ESXShell is not running",
+                               "DCUI|off|DCUI is not running", "slpd|off|slpd is not running",
+                               "sfcbd-watchdog|off|sfcbd is not running", "snmpd|off|snmpd is not running",
+                               "ntpd|on|ntpd is running"])
+        advanced_ints = {"/UserVars/ESXiShellInteractiveTimeOut": 300, "/UserVars/ESXiShellTimeOut": 3600,
+                         "/Security/PasswordHistory": 5, "/Security/PasswordMaxDays": 90}
+        syslog = SECTIONS["SYSLOG"].replace("Remote Host: <none>",
+                                            "Remote Host: ssl://syslog.corp.example.com:1514")
+        coredump = ("   Enabled: true\n   Network Coredump Enabled: true\n"
+                    "   Network Dump Server IP: 10.10.0.20\n   Network Dump Server Port: 6500")
+    else:
+        vms = "\n".join(["### db01"] + HARDENED_VMX
+                        + ["### web01"] + HARDENED_VMX[:4]
+                        + ["### app01", 'isolation.tools.unity.disable = "FALSE"', 'usb.present = "TRUE"',
+                           'scsi0:1.mode = "independent-nonpersistent"'] + ["END"])
+        vswitch = VSWITCH
+        services = "\n".join([SECTIONS["SERVICES"].replace("ntpd|off|ntpd is not running",
+                                                            "ntpd|on|ntpd is running"),
+                               "DCUI|on|DCUI is running"])
+        advanced_ints = {}
+        syslog = SECTIONS["SYSLOG"]
+        coredump = SECTIONS["COREDUMP"]
+    return dump(
+        ESXI_VERSION=changes.pop("ESXI_VERSION", "VMware ESXi 7.0.3 build-21930508\nVMware ESXi 7.0 Update 3"),
+        SERVICES=services, VMS=vms, VSWITCH=vswitch, COREDUMP=coredump, SYSLOG=syslog,
+        NTP="   Enabled: true\n   Server: 10.10.0.10,10.10.0.11" if hardened
+        else "   Enabled: false\n   Server: ",
+        FIREWALL=SECTIONS["FIREWALL"] if not hardened
+        else "   Default Action: DROP\n   Enabled: true\n   Loaded: true\n### rulesets\n" + firewall_rulesets(
+            open_all=()),
+        LOCKDOWN='lockdownMode = "lockdownStrict"' if hardened else SECTIONS["LOCKDOWN"],
+        SSH_KEYS="0" if hardened else SECTIONS["SSH_KEYS"],
+        ISCSI=("### vmhba64\n   Level: required\n   Mutual Level: required\nEND" if hardened
+               else SECTIONS["ISCSI"]),
+        ADVANCED=advanced(ints=advanced_ints,
+                          strings={"/Syslog/global/logHost": "ssl://syslog.corp.example.com:1514"} if hardened else {}),
+        **changes)
+
