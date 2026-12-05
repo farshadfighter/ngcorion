@@ -45,6 +45,8 @@ _PARAM_NAMES = (
     "utl_http_error", "java_pool_size", "sga_target", "memory_target",
     "background_core_dump", "shadow_core_dump", "allow_group_access_to_sga", "os_roles",
     "remote_os_roles", "sec_protocol_error_further_action",
+    # Read by the 12c and 18c documents' controls.
+    "utl_file_dir", "pdb_os_credential", "_trace_files_public", "global_names",
 )
 _PARAM_LIST = ", ".join(f"'{n}'" for n in _PARAM_NAMES)
 
@@ -116,6 +118,18 @@ SQL_COMMANDS: Dict[str, str] = {
     # Tablespaces that are not encrypted at rest.
     "ORA_TBS": _sql(
         "SELECT tablespace_name || '|' || encrypted FROM dba_tablespaces"),
+    # SYS.USER$MIG, the pre-11g migration table the 12c/18c documents want dropped.
+    "ORA_TABLE_EXISTS": _sql(
+        "SELECT owner || '|' || table_name FROM dba_tables WHERE owner = 'SYS' AND table_name = 'USER$MIG'"),
+    # Traditional statement and object auditing, which the 12c and 18c documents
+    # assess control by control (the newer documents use unified audit policies).
+    "ORA_STMT_AUDIT": _sql(
+        "SELECT audit_option || '|' || success || '|' || failure || '|' || NVL(user_name, '-') || '|' || "
+        "NVL(proxy_name, '-') FROM dba_stmt_audit_opts"),
+    "ORA_OBJ_AUDIT": _sql(
+        "SELECT owner || '|' || object_name || '|' || alt || '|' || aud || '|' || com || '|' || del || '|' || "
+        "gra || '|' || ind || '|' || ins || '|' || loc || '|' || ren || '|' || sel || '|' || upd || '|' || fbk "
+        "FROM dba_obj_audit_opts"),
     # Audit trail settings for unified and traditional auditing.
     "ORA_AUDIT_CONFIG": _sql(
         "SELECT param_name || '|' || value FROM dba_audit_mgmt_config_params "

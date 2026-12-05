@@ -4,6 +4,29 @@
 
 ### Changed
 
+- **Oracle Database 12c and 18c hosts are scored against their own documents.** The
+  module carried 19c, 23ai and 26ai only and refused anything older, so the uploaded
+  12c v3.0.0 (113 controls) and 18c v1.1.0 (115 controls) documents scored nothing. Both
+  are now carried, each with its own inventory and numbering:
+  - The 12c and 18c documents number a different control set from the newer ones: the
+    audit trail is judged option by option (6.1.x on `DBA_STMT_AUDIT_OPTS`, 6.2.x on
+    the unified audit policies), the package families are named one control at a time
+    (5.1.1.x: network, file system, encryption, Java, job scheduler, SQL-injection
+    helper, DBMS_CREDENTIAL), and the 12c document still carries O7_DICTIONARY_
+    ACCESSIBILITY and UTL_FILE_DIR. Each control names what it judges, so the check,
+    the evidence and the hardening entry are shared with the newer documents where the
+    control is the same and only the number, title and designation come from the
+    document in use.
+  - A host is routed by its release (12c, 18c, 19c, 23ai, 26ai), older releases are
+    refused with their own version, and the session records the document that actually
+    scored the host.
+  - The collector now reads the traditional statement and object audit options and
+    `SYS.USER$MIG`, and an empty result set is reported as an empty result ("no public
+    links") rather than as a failed collection, which the 12c/18c controls depend on.
+  - Every one of the 199 controls across the five documents has a hardening entry.
+
+### Changed
+
 - **VMware ESXi hosts on 6.7 and 7.0 are scored again, each against its own document.**
   The module declared 8.0 and 9.0 only and refused anything older ("This benchmark covers
   ESXi 8 and 9"), so the uploaded ESXi 7.0 v1.6.0 and ESXi 6.7 v1.3.0 documents scored

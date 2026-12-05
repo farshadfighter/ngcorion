@@ -112,6 +112,51 @@ _GUIDANCE = {
     "6.4.1": "REVOKE ALL ON the SYS table from the grantee after an impact analysis.",
 }
 
+# Controls the 12c and 18c documents carry, by the key their id names: the same
+# control sits at another number in the newer documents, so the guidance follows
+# the id rather than the section.
+_GUIDANCE.update({
+    "PUBLIC-EXECUTE-NETWORK": "REVOKE EXECUTE ON the listed network packages FROM PUBLIC; after an impact "
+                              "analysis (applications that call them through PUBLIC stop working).",
+    "PUBLIC-EXECUTE-FILE-SYSTEM": "REVOKE EXECUTE ON the listed file-system packages FROM PUBLIC; UTL_FILE and "
+                                  "DBMS_LOB are the ones applications most often use.",
+    "PUBLIC-EXECUTE-ENCRYPTION": "REVOKE EXECUTE ON the listed encryption packages FROM PUBLIC.",
+    "PUBLIC-EXECUTE-JAVA": "REVOKE EXECUTE ON DBMS_JAVA and DBMS_JAVA_TEST FROM PUBLIC.",
+    "PUBLIC-EXECUTE-JOB-SCHEDULER": "REVOKE EXECUTE ON DBMS_JOB and DBMS_SCHEDULER FROM PUBLIC.",
+    "PUBLIC-EXECUTE-SQL-INJECTION-HELPER": "REVOKE EXECUTE ON the SQL-injection helper packages FROM PUBLIC.",
+    "PUBLIC-EXECUTE-DBMS-CREDENTIAL": "REVOKE EXECUTE ON DBMS_CREDENTIAL FROM PUBLIC.",
+    "PUBLIC-EXECUTE-NON-DEFAULT": "REVOKE EXECUTE ON the listed non-default packages FROM PUBLIC.",
+    "TAB-PRIV-AUD$": "REVOKE ALL ON SYS.AUD$ FROM the grantee; only the audit administration needs it.",
+    "TAB-PRIV-DBA_%": "REVOKE ALL ON the SYS.DBA_* views FROM the grantee; grant SELECT on the views it needs.",
+    "TAB-PRIV-SENSITIVE": "REVOKE ALL ON the sensitive SYS tables (password hashes, verifiers, history) FROM the "
+                          "grantee.",
+    "PROFILE-FAILED-LOGIN-ATTEMPTS": "ALTER PROFILE <profile> LIMIT FAILED_LOGIN_ATTEMPTS 5;",
+    "PROFILE-PASSWORD-LOCK-TIME": "ALTER PROFILE <profile> LIMIT PASSWORD_LOCK_TIME 1;",
+    "PROFILE-PASSWORD-LIFE-TIME": "ALTER PROFILE <profile> LIMIT PASSWORD_LIFE_TIME 90;",
+    "PROFILE-PASSWORD-REUSE-MAX": "ALTER PROFILE <profile> LIMIT PASSWORD_REUSE_MAX 20;",
+    "PROFILE-PASSWORD-REUSE-TIME": "ALTER PROFILE <profile> LIMIT PASSWORD_REUSE_TIME 365;",
+    "PROFILE-PASSWORD-GRACE-TIME": "ALTER PROFILE <profile> LIMIT PASSWORD_GRACE_TIME 5;",
+    "PROFILE-PASSWORD-VERIFY-FUNCTION": "Attach a verify function: ALTER PROFILE <profile> LIMIT "
+                                        "PASSWORD_VERIFY_FUNCTION <function>;",
+    "PROFILE-SESSIONS-PER-USER": "ALTER PROFILE <profile> LIMIT SESSIONS_PER_USER 10;",
+    "PROFILE-INACTIVE-ACCOUNT-TIME": "ALTER PROFILE <profile> LIMIT INACTIVE_ACCOUNT_TIME 120;",
+    "LISTENER-SECURE-CONTROL": "Add SECURE_CONTROL_<listener> to listener.ora and reload the listener.",
+    "LISTENER-ADMIN-RESTRICTIONS": "Add ADMIN_RESTRICTIONS_<listener>=ON to listener.ora and reload the listener.",
+    "LISTENER-SECURE-REGISTER": "Add SECURE_REGISTER_<listener>=(TCPS) to listener.ora and reload the listener.",
+    "LISTENER-EXTPROC": "Remove the extproc entry from listener.ora and restart the listener.",
+    "NET-ENCRYPTION-SERVER": "Set SQLNET.ENCRYPTION_SERVER=REQUIRED in sqlnet.ora on both ends.",
+    "NET-CRYPTO_CHECKSUM-SERVER": "Set SQLNET.CRYPTO_CHECKSUM_SERVER=REQUIRED in sqlnet.ora on both ends.",
+    "CHECK-PATCHES": "Apply the current Oracle release update and its security patches.",
+    "CHECK-DEFAULT-PASSWORDS": "Change the password of each listed account; lock the ones the application does "
+                               "not use.",
+    "CHECK-SAMPLE-USERS": "DROP USER <sample account>; after removing the sample schemas.",
+    "CHECK-EXTERNAL-AUTH": "ALTER USER <account> IDENTIFIED BY <password>; so no account relies on OS "
+                           "authentication.",
+    "CHECK-DEFAULT-PROFILE": "Give each custom account its own profile with the required limits.",
+    "CHECK-USER$MIG": "DROP TABLE SYS.USER$MIG; (it holds pre-11g migration data).",
+    "CHECK-PUBLIC-DB-LINKS": "DROP PUBLIC DATABASE LINK <link>; and recreate it as a private link.",
+})
 for _rule in R.all_rules():
     if _rule.id not in TEMPLATES.templates:
-        TEMPLATES.manual(_rule.id, _GUIDANCE.get(_rule.section, _rule.remediation))
+        _key = _rule.id[len("ORA-"):]
+        TEMPLATES.manual(_rule.id, _GUIDANCE.get(_key, _GUIDANCE.get(_rule.section, _rule.remediation)))

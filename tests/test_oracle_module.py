@@ -265,14 +265,32 @@ def test_a_missing_client_is_named():
 
 
 def test_a_supported_release_builds_its_own_document():
+    assert len(R.rules_for(assemble({"ORA_VERSION": "Oracle Database 12c Enterprise Edition Release 12.1.0.2.0"}))) == 113
+    assert len(R.rules_for(assemble({"ORA_VERSION": "Oracle Database 18c Enterprise Edition Release 18.0.0.0.0"}))) == 115
     assert len(R.rules_for(assemble({"ORA_VERSION": "Oracle Database 19c Enterprise Edition Release 19.0.0.0.0"}))) == 92
     assert len(R.rules_for(assemble({"ORA_VERSION": "Oracle Database 23ai Enterprise Edition Release 23.0.0.0.0"}))) == 94
     assert len(R.rules_for(assemble({"ORA_VERSION": "Oracle Database 26ai Enterprise Edition Release 26.0.0.0.0"}))) == 94
 
 
+def test_the_12c_and_18c_documents_keep_their_own_numbering():
+    twelve = {r.section for r in R.rules_for(assemble({"ORA_VERSION": "Oracle Database 12c Release 12.1.0.2.0"}))}
+    eighteen = {r.section for r in R.rules_for(assemble({"ORA_VERSION": "Oracle Database 18c Release 18.0.0.0.0"}))}
+    assert {"2.2.4", "5.3.1", "6.1.14"} <= twelve and "2.2.17" in twelve
+    assert "2.2.17" not in eighteen and {"2.3.1", "2.3.2", "3.9"} <= eighteen
+    # 5.1.1.x names the package families in both documents.
+    assert {"5.1.1.1", "5.1.1.7", "5.1.3.3"} <= eighteen and "5.1.1.7" not in twelve
+
+
+def test_a_session_names_the_document_of_the_hosts_release():
+    assert R.benchmark_for(assemble({"ORA_VERSION": "Oracle Database 18c Release 18.0.0.0.0"})) == (
+        "CIS Oracle Database 18c Benchmark v1.1.0")
+    assert R.benchmark_for(assemble({"ORA_VERSION": "Oracle Database 12c Release 12.1.0.2.0"})) == (
+        "CIS Oracle Database 12c Benchmark v3.0.0")
+
+
 def test_an_old_release_is_refused():
-    with pytest.raises(ValueError, match="19c"):
-        R.rules_for(assemble({"ORA_VERSION": "Oracle Database 12c Enterprise Edition Release 12.2.0.1.0"}))
+    with pytest.raises(ValueError, match="12c, 18c, 19c"):
+        R.rules_for(assemble({"ORA_VERSION": "Oracle Database 11g Enterprise Edition Release 11.2.0.4.0"}))
 
 
 # ── the connector ─────────────────────────────────────────────────────────

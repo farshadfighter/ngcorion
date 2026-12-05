@@ -427,7 +427,10 @@ class OracleConnection:
         clean = self._clean(out)
         if status != 0:
             return f"CMD_ERROR: exit {status}: {_first_line(clean)}"
-        return clean or "(no output)"
+        # An empty result set is a valid answer for a query that lists rows
+        # (no public links, no default passwords); "(no output)" would read as
+        # a collection failure.
+        return clean or "NO_ROWS"
 
     def execute(self, script: str) -> str:
         """Run one hardening statement (SQL or shell); a non-zero exit raises."""

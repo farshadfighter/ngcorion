@@ -60,7 +60,7 @@ def _lines(dump: str, name: str) -> List[List[str]]:
     out = []
     for line in section(dump, name).splitlines():
         line = line.strip()
-        if not line or line.startswith(("SQL>", "Enter password", "Connected.", "ORA-")):
+        if not line or line == "NO_ROWS" or line.startswith(("SQL>", "Enter password", "Connected.", "ORA-")):
             continue
         out.append([p.strip() for p in line.split("|")])
     return out
@@ -383,6 +383,9 @@ def _rule(rules: List[BenchmarkRule], sec: str, title: str, severity: str,
 
 def build_rules(edition: str = "19c") -> List[BenchmarkRule]:
     """The controls of the named document, numbered as that document numbers them."""
+    if edition in LEGACY:
+        from .legacy import build_rules as _legacy
+        return _legacy(LEGACY[edition])
     rules: List[BenchmarkRule] = []
     P = ["ORA_PARAMS"]
     N = ["ORA_NET"]
@@ -823,10 +826,17 @@ from app.modules.benchmark.versions import Edition  # noqa: E402
 # The three documents that were loaded. 21c has no document here; it is scored
 # against the 19c document and the session label says so.
 EDITIONS = (
+    Edition("12c", "CIS Oracle Database 12c Benchmark v3.0.0", major=12, minor=1),
+    Edition("18c", "CIS Oracle Database 18c Benchmark v1.1.0", major=18, minor=0),
     Edition("19c", "CIS Oracle Database 19c Benchmark v2.0.1", major=19, minor=0),
     Edition("23ai", "CIS Oracle Database 23ai Benchmark v1.1.0", major=23, minor=0),
     Edition("26ai", "CIS Oracle Database 26ai Benchmark v1.0.0", major=26, minor=0),
 )
+
+# The 12c and 18c documents number their own controls; legacy.py builds them.
+from .audit import cis_12c, cis_18c  # noqa: E402
+
+LEGACY = {"12c": cis_12c, "18c": cis_18c}
 
 
 def release_of(dump: str) -> tuple:
@@ -849,16 +859,29 @@ def rules_for(dump: str) -> List[BenchmarkRule]:
         return build_rules("26ai")
     if release[0] == 23:
         return build_rules("23ai")
-    if release[0] < 19:
-        raise ValueError(f"This benchmark covers Oracle Database 19c and newer; the server reports "
-                         f"{release[0]}.")
+    if release[0] == 18:
+        return build_rules("18c")
+    if release[0] == 12:
+        return build_rules("12c")
+    if release[0] < 12:
+        raise ValueError(f"This benchmark covers Oracle Database 12c, 18c, 19c, 23ai and 26ai; the server "
+                         f"reports {release[0]}.")
     return build_rules("19c")
+
+
+def benchmark_for(dump: str) -> str:
+    """The document the host's own release is scored against."""
+    release = release_of(dump)
+    for edition, start in (("26ai", 26), ("23ai", 23), ("19c", 19), ("18c", 18), ("12c", 12)):
+        if release[0] >= start:
+            return next(e.label for e in EDITIONS if e.key == edition)
+    return next(e.label for e in EDITIONS if e.key == "19c")
 
 
 def all_rules() -> List[BenchmarkRule]:
     out: List[BenchmarkRule] = []
     seen = set()
-    for edition in ("19c", "23ai", "26ai"):
+    for edition in ("26ai", "23ai", "19c", "18c", "12c"):
         for rule in build_rules(edition):
             if rule.id not in seen:
                 out.append(rule)
