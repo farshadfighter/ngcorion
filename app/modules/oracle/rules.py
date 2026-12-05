@@ -826,6 +826,7 @@ from app.modules.benchmark.versions import Edition  # noqa: E402
 # The three documents that were loaded. 21c has no document here; it is scored
 # against the 19c document and the session label says so.
 EDITIONS = (
+    Edition("11g", "CIS Oracle Database 11g R2 Benchmark v1.0.0", major=11, minor=2),
     Edition("12c", "CIS Oracle Database 12c Benchmark v3.0.0", major=12, minor=1),
     Edition("18c", "CIS Oracle Database 18c Benchmark v1.1.0", major=18, minor=0),
     Edition("19c", "CIS Oracle Database 19c Benchmark v2.0.1", major=19, minor=0),
@@ -834,9 +835,9 @@ EDITIONS = (
 )
 
 # The 12c and 18c documents number their own controls; legacy.py builds them.
-from .audit import cis_12c, cis_18c  # noqa: E402
+from .audit import cis_11g, cis_12c, cis_18c  # noqa: E402
 
-LEGACY = {"12c": cis_12c, "18c": cis_18c}
+LEGACY = {"11g": cis_11g, "12c": cis_12c, "18c": cis_18c}
 
 
 def release_of(dump: str) -> tuple:
@@ -859,20 +860,22 @@ def rules_for(dump: str) -> List[BenchmarkRule]:
         return build_rules("26ai")
     if release[0] == 23:
         return build_rules("23ai")
+    if release[0] >= 19:
+        return build_rules("19c")
     if release[0] == 18:
         return build_rules("18c")
     if release[0] == 12:
         return build_rules("12c")
-    if release[0] < 12:
-        raise ValueError(f"This benchmark covers Oracle Database 12c, 18c, 19c, 23ai and 26ai; the server "
-                         f"reports {release[0]}.")
-    return build_rules("19c")
+    if release[0] == 11:
+        return build_rules("11g")
+    raise ValueError(f"This benchmark covers Oracle Database 11g, 12c, 18c, 19c, 23ai and 26ai; the server "
+                     f"reports {release[0]}.")
 
 
 def benchmark_for(dump: str) -> str:
     """The document the host's own release is scored against."""
     release = release_of(dump)
-    for edition, start in (("26ai", 26), ("23ai", 23), ("19c", 19), ("18c", 18), ("12c", 12)):
+    for edition, start in (("26ai", 26), ("23ai", 23), ("19c", 19), ("18c", 18), ("12c", 12), ("11g", 11)):
         if release[0] >= start:
             return next(e.label for e in EDITIONS if e.key == edition)
     return next(e.label for e in EDITIONS if e.key == "19c")
@@ -881,7 +884,7 @@ def benchmark_for(dump: str) -> str:
 def all_rules() -> List[BenchmarkRule]:
     out: List[BenchmarkRule] = []
     seen = set()
-    for edition in ("26ai", "23ai", "19c", "18c", "12c"):
+    for edition in ("26ai", "23ai", "19c", "18c", "12c", "11g"):
         for rule in build_rules(edition):
             if rule.id not in seen:
                 out.append(rule)

@@ -155,6 +155,11 @@ _GUIDANCE.update({
     "CHECK-DEFAULT-PROFILE": "Give each custom account its own profile with the required limits.",
     "CHECK-USER$MIG": "DROP TABLE SYS.USER$MIG; (it holds pre-11g migration data).",
     "CHECK-PUBLIC-DB-LINKS": "DROP PUBLIC DATABASE LINK <link>; and recreate it as a private link.",
+    "CHECK-DEFAULT-PORT": "Give the listener a non-default port in listener.ora and in every client's "
+                          "tnsnames.ora.",
+    "CHECK-PROXY-PRIVS": "REVOKE the extra roles, privileges and object grants from the proxy accounts.",
+    "PARAM-LOCAL-LISTENER": "ALTER SYSTEM SET local_listener='(DESCRIPTION=(ADDRESS=(PROTOCOL=IPC)"
+                            "(KEY=REGISTER)))' SCOPE=BOTH; so no listener can be registered over TCP.",
 })
 for _rule in R.all_rules():
     if _rule.id not in TEMPLATES.templates:

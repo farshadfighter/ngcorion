@@ -100,6 +100,11 @@ PARAMS: Dict[str, _Entry] = {
                                            "high"),
     "UTL_FILE_DIR": _param("UTL_FILE_DIR", lambda v: not _upper(v), "medium",
                             "Remove UTL_FILE_DIR from the parameter file and restart (it is static)."),
+    # The 11g document: the listener must be reachable over IPC only, so a TNS
+    # poisoning attack cannot register another listener over TCP.
+    "LOCAL_LISTENER": _param("LOCAL_LISTENER", lambda v: "IPC" in _upper(v), "medium",
+                             "ALTER SYSTEM SET local_listener='(DESCRIPTION=(ADDRESS=(PROTOCOL=IPC)"
+                             "(KEY=REGISTER)))' SCOPE=BOTH;"),
 }
 
 
@@ -474,6 +479,16 @@ CHECKS: Dict[str, _Entry] = {
             [r for r in R._lines(d, "ORA_TABLE_EXISTS") if r and r[0].upper() == "SYS"
              and len(r) > 1 and r[1].upper() == "USER$MIG"])),
         "DROP TABLE SYS.USER$MIG; (it holds pre-11g migration data).", ("ORA_TABLE_EXISTS",)),
+    "DEFAULT-PORT": _new(
+        "medium", lambda d: not _default_port(d),
+        lambda d: "listener.ora uses the default port 1521: " + str(_default_port(d)),
+        "Give the listener a non-default port in listener.ora and in every client's tnsnames.ora.",
+        ("ORA_NET",)),
+    "PROXY-PRIVS": _new(
+        "high", lambda d: not _proxy_privs(d),
+        lambda d: "proxy accounts holding more than CONNECT/CREATE SESSION: " + _names(_proxy_privs(d)),
+        "REVOKE the extra roles, privileges and object grants from the proxy accounts.",
+        ("ORA_ROLE_PRIVS", "ORA_PRIVS", "ORA_TAB_PRIVS", "ORA_PROXIES")),
     "PUBLIC-DB-LINKS": _new(
         "medium",
         lambda d: not [r for r in R._lines(d, "ORA_DB_LINKS") if r and r[0].upper() == "PUBLIC"],
@@ -522,6 +537,12 @@ def _entry(key) -> _Entry:
         return _public_entry(arg)
     if kind == "TAB":
         return _tab_entry(arg)
+    if kind == "PKG":
+        return _pkg_entry(arg)
+    if kind == "DEFAULT-PW":
+        return _default_pw_entry(arg)
+    if kind == "SAMPLE":
+        return _sample_entry(arg)
     raise KeyError(f"unknown control kind {key}")
 
 
@@ -554,6 +575,12 @@ def _id(key) -> str:
         return f"ORA-PUBLIC-EXECUTE-{_slug(arg)}"
     if kind == "TAB":
         return f"ORA-TAB-PRIV-{_slug(arg)}"
+    if kind == "PKG":
+        return f"ORA-PUBLIC-EXECUTE-{_slug(arg)}"
+    if kind == "DEFAULT-PW":
+        return f"ORA-DEFAULT-PW-{_slug(arg)}"
+    if kind == "SAMPLE":
+        return f"ORA-SAMPLE-{_slug(arg)}"
     return f"ORA-{_slug(arg)}"
 
 
@@ -582,6 +609,73 @@ def _role_entry(role) -> _Entry:
                 lambda d: f"'{role}' granted to: " + _names(_role_holders(d, role)),
                 f"REVOKE {role} FROM <grantee>; after an impact analysis.",
                 ("ORA_ROLE_PRIVS", "ORA_USERS", "ORA_ROLES_INFO"))
+
+
+def _package_public(d, package):
+    """EXECUTE granted to PUBLIC on one package."""
+    return [f"PUBLIC: EXECUTE on {p['owner']}.{p['table']}" for p in R._tab_privs(d)
+            if p["grantee"].upper() == "PUBLIC" and p["privilege"] == "EXECUTE"
+            and p["table"] == package.upper().replace("-2", "")]
+
+
+def _pkg_entry(package) -> _Entry:
+    return _new(
+        "high", lambda d: not _package_public(d, package),
+        lambda d: f"EXECUTE on {package} granted to: "
+                  + (_names(_package_public(d, package)) if _package_public(d, package) else "PUBLIC: none"),
+        f"REVOKE EXECUTE ON {package} FROM PUBLIC; after an impact analysis.", ("ORA_TAB_PRIVS",))
+
+
+def _default_pw_accounts(d):
+    """Accounts DBA_USERS_WITH_DEFPWD lists that are still open."""
+    open_users = {u["user"].upper() for u in R._users(d) if u["status"].upper() == "OPEN"}
+    return sorted(u[0].upper() for u in _rows(d, "ORA_DEFPWD") if u and u[0].upper() in open_users)
+
+
+def _rows(d, name):
+    return [r for r in R._lines(d, name) if r]
+
+
+def _default_pw_entry(account) -> _Entry:
+    def offenders(d):
+        return [a for a in _default_pw_accounts(d) if a == account.upper()]
+
+    def evidence(d):
+        listed = account.upper() in {u.upper() for u in _default_pw_accounts(d)}
+        return (f"{account}: " + ("open with a default password" if listed
+                                  else "not listed as having a default password"))
+    return _new("high", lambda d: not offenders(d), evidence,
+                f"ALTER USER {account} IDENTIFIED BY <new password>; (or lock it if the application does "
+                f"not use it).", ("ORA_DEFPWD", "ORA_USERS"))
+
+
+def _sample_entry(user) -> _Entry:
+    def present(d):
+        return [u["user"] for u in R._users(d) if u["user"].upper() == user.upper()]
+
+    def evidence(d):
+        return f"{user}: " + ("present" if present(d) else "not present")
+    return _new("high", lambda d: not present(d), evidence,
+                f"DROP USER {user} CASCADE; (after removing the sample schemas).", ("ORA_USERS",))
+
+
+def _default_port(d):
+    return "1521" in R._net_file(d, "listener.ora")
+
+
+def _proxy_privs(d):
+    proxies = {p.upper() for _c, p in _proxies(d)}
+    out = []
+    for grantee, role, _admin in R._role_privs(d):
+        if grantee.upper() in proxies and role.upper() != "CONNECT":
+            out.append(f"{grantee}: role {role}")
+    for grantee, privilege, _admin in R._sys_privs(d):
+        if grantee.upper() in proxies and privilege.upper() != "CREATE SESSION":
+            out.append(f"{grantee}: privilege {privilege}")
+    for p in R._tab_privs(d):
+        if p["grantee"].upper() in proxies:
+            out.append(f"{p['grantee']}: {p['privilege']} on {p['owner']}.{p['table']}")
+    return out
 
 
 def _public_entry(family) -> _Entry:

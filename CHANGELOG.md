@@ -4,6 +4,16 @@
 
 ### Changed
 
+- **Oracle Database 11g R2 hosts are scored against their own document.** The uploaded
+  CIS Oracle Database 11g R2 Benchmark v1.0.0 carries 159 controls, most of them one per
+  default-password account (1.1.1-1.1.27), one per sample user (1.2.1-1.2.7) and one per
+  package whose EXECUTE must not be granted to PUBLIC (4.1.x, 4.2.x). Each is a rule of
+  its own: the account's default-password state, the sample user's presence, the
+  package's grant to PUBLIC, the instance parameter, the profile limit, the traditional
+  audit option. The document's own controls (the default listener port, local_listener
+  over IPC, proxy accounts limited to CONNECT) are implemented too, and the session
+  records the 11g document for an 11g host.
+
 - **Oracle Database 12c and 18c hosts are scored against their own documents.** The
   module carried 19c, 23ai and 26ai only and refused anything older, so the uploaded
   12c v3.0.0 (113 controls) and 18c v1.1.0 (115 controls) documents scored nothing. Both

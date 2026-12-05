@@ -265,6 +265,7 @@ def test_a_missing_client_is_named():
 
 
 def test_a_supported_release_builds_its_own_document():
+    assert len(R.rules_for(assemble({"ORA_VERSION": "Oracle Database 11g Enterprise Edition Release 11.2.0.4.0"}))) == 159
     assert len(R.rules_for(assemble({"ORA_VERSION": "Oracle Database 12c Enterprise Edition Release 12.1.0.2.0"}))) == 113
     assert len(R.rules_for(assemble({"ORA_VERSION": "Oracle Database 18c Enterprise Edition Release 18.0.0.0.0"}))) == 115
     assert len(R.rules_for(assemble({"ORA_VERSION": "Oracle Database 19c Enterprise Edition Release 19.0.0.0.0"}))) == 92
@@ -288,9 +289,17 @@ def test_a_session_names_the_document_of_the_hosts_release():
         "CIS Oracle Database 12c Benchmark v3.0.0")
 
 
+def test_the_11g_document_keeps_its_own_numbering():
+    rules = R.rules_for(assemble({"ORA_VERSION": "Oracle Database 11g Release 11.2.0.4.0"}))
+    sections = {r.section for r in rules}
+    assert {"1.1.1", "1.2.7", "2.1.4", "2.20", "4.1.1", "4.2.15", "4.5.7", "5.28"} <= sections
+    assert "6.1.1" not in sections  # the 11g document has no section 6
+    assert len([r for r in rules if r.section.startswith("1.1.")]) == 27
+
+
 def test_an_old_release_is_refused():
-    with pytest.raises(ValueError, match="12c, 18c, 19c"):
-        R.rules_for(assemble({"ORA_VERSION": "Oracle Database 11g Enterprise Edition Release 11.2.0.4.0"}))
+    with pytest.raises(ValueError, match="11g, 12c, 18c, 19c"):
+        R.rules_for(assemble({"ORA_VERSION": "Oracle Database 10g Enterprise Edition Release 10.2.0.5.0"}))
 
 
 # ── the connector ─────────────────────────────────────────────────────────
