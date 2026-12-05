@@ -149,7 +149,7 @@ TARGETS: Tuple[Target, ...] = (
     Target("sharepoint", "Microsoft SharePoint Server", "Collaboration platform · CIS", "servers",
            "sharepoint", "directory", "SP", "WinRM", device_type="sharepoint",
            keywords=("sharepoint", "share point", "sp2016", "sp2019", "collaboration", "microsoft")),
-    Target("iis", "IIS 10", "Microsoft web server", "web", "iis", "web", "IS", "WinRM",
+    Target("iis", "IIS", "Microsoft web server", "web", "iis", "web", "IS", "WinRM",
            device_type="iis", keywords=("iis", "internet information services", "asp.net", "web server", "microsoft")),
     Target("docker", "Docker", "Container host · CIS", "platforms", "docker", "container", "DK", "SSH",
            device_type="docker", keywords=("docker", "container", "containers", "moby", "engine")),

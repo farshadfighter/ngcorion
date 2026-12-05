@@ -191,7 +191,7 @@ export const getDeviceName = (deviceType) => {
         "active_directory": "Active Directory",
         "dns_server":       "Windows DNS Server",
         "dhcp_server":      "Windows DHCP Server",
-        "iis":              "IIS 10",
+        "iis":              "IIS 7/8/10",
         "docker":           "Docker",
         "kubernetes":       "Kubernetes",
         "mysql":            "MySQL 8",

@@ -40,10 +40,13 @@ def evidence(dump, rid):
 class TestRules:
     def test_rule_set(self):
         rules = R.all_rules()
-        assert len({r.id for r in rules}) == len(rules) == 55
-        assert sum(r.manual for r in rules) == 3
+        assert len({r.id for r in rules}) == len(rules) == 62
+        # 14 controls of v1.2.1 plus three of v1.8.0 that document marks Not Scored.
+        assert sum(r.manual for r in rules) == 17
         assert all(r.source == "CIS" for r in rules)
-        sections = [tuple(int(p) for p in r.section.split(".")) for r in rules]
+        newest = R.build_rules()
+        assert len(newest) == 55
+        sections = [tuple(int(p) for p in r.section.split(".")) for r in newest]
         assert sections == sorted(sections)
 
     def test_collection_reads_no_content_or_secrets(self):
@@ -55,18 +58,31 @@ class TestRules:
         assert saved == S.dump()
 
     @pytest.mark.parametrize("rid, expected", [
-        ("IIS-1.1", "fail"), ("IIS-1.2", "fail"), ("IIS-1.3", "fail"), ("IIS-1.4", "fail"), ("IIS-1.5", "fail"),
-        ("IIS-1.6", "fail"), ("IIS-1.7", "pass"), ("IIS-2.1", "fail"), ("IIS-2.2", "skipped"), ("IIS-2.4", "fail"),
-        ("IIS-2.5", "pass"), ("IIS-2.6", "pass"), ("IIS-2.7", "pass"), ("IIS-2.8", "pass"), ("IIS-3.1", "fail"),
-        ("IIS-3.2", "fail"), ("IIS-3.3", "pass"), ("IIS-3.4", "pass"), ("IIS-3.8", "pass"),
-        ("IIS-3.9", "pass"), ("IIS-3.10", "fail"), ("IIS-3.11", "fail"), ("IIS-3.12", "fail"), ("IIS-4.1", "pass"), ("IIS-4.4", "fail"), ("IIS-4.6", "fail"), ("IIS-4.8", "pass"),
-        ("IIS-4.11", "fail"), ("IIS-5.1", "fail"), ("IIS-5.3", "fail"), ("IIS-6.1", "pass"), ("IIS-6.2", "pass"),
-        ("IIS-7.1", "fail"), ("IIS-7.2", "pass"), ("IIS-7.4", "fail"), ("IIS-7.5", "pass"), ("IIS-7.6", "pass"),
+        ("IIS-1.1", "skipped"), ("IIS-1.2", "fail"), ("IIS-1.3", "fail"), ("IIS-1.4", "fail"), ("IIS-1.5", "fail"),
+        ("IIS-1.6", "fail"), ("IIS-1.7", "pass"), ("IIS-2.1", "skipped"), ("IIS-2.2", "skipped"),
+        ("IIS-2.3", "fail"), ("IIS-2.4", "fail"),
+        ("IIS-2.5", "pass"), ("IIS-2.6", "pass"), ("IIS-2.7", "pass"), ("IIS-2.8", "pass"),
+        ("IIS-3.1", "skipped"), ("IIS-3.2", "fail"), ("IIS-3.3", "pass"), ("IIS-3.4", "pass"),
+        ("IIS-3.8", "pass"), ("IIS-3.9", "pass"), ("IIS-3.10", "fail"), ("IIS-3.11", "skipped"),
+        ("IIS-3.12", "skipped"), ("IIS-4.1", "skipped"), ("IIS-4.4", "fail"), ("IIS-4.6", "skipped"),
+        ("IIS-4.8", "skipped"), ("IIS-4.11", "skipped"), ("IIS-5.1", "fail"), ("IIS-5.2", "fail"),
+        ("IIS-5.3", "skipped"), ("IIS-6.1", "skipped"), ("IIS-6.2", "skipped"),
+        ("IIS-7.1", "skipped"), ("IIS-7.2", "pass"), ("IIS-7.4", "fail"), ("IIS-7.5", "pass"), ("IIS-7.6", "pass"),
         ("IIS-7.8", "fail"), ("IIS-7.9", "pass"), ("IIS-7.10", "fail"), ("IIS-7.11", "pass"),
-        ("IIS-7.12", "skipped"),
+        ("IIS-7.12", "fail"),
     ])
     def test_sample_verdicts(self, rid, expected):
         assert run(S.dump())[1][rid] == expected
+
+    @pytest.mark.parametrize("rid, text", [
+        ("IIS-1.1", "Default Web Site"),
+        ("IIS-6.1", "FTP installed"),
+        ("IIS-7.1", "HTTPS sites without HSTS"),
+        ("IIS-4.8", "accessPolicy"),
+        ("IIS-3.11", "XPoweredByHeader"),
+    ])
+    def test_a_manual_control_still_shows_what_was_measured(self, rid, text):
+        assert text in evidence(S.dump(), rid)
 
     def test_site_override_is_seen(self):
         # Debug is off at the server, on in one site's web.config.
@@ -81,14 +97,15 @@ class TestRules:
         for s in sites["Sites"]:
             if s["Name"] == "intranet":
                 s["Hsts"] = "True"
-        assert run(S.dump(IIS_SITES=sites))[1]["IIS-7.1"] == "pass"
+        assert "HTTPS sites without HSTS: none" in evidence(S.dump(IIS_SITES=sites), "IIS-7.1")
 
     def test_installed_ftp_is_checked(self):
         host = S.with_("IIS_HOST")
         host["Features"] = dict(host["Features"], **{"Web-Ftp-Server": True})
         srv = S.with_("IIS_SERVER", FtpControlChannel="SslAllow", FtpDataChannel="SslRequire", FtpDenyByFailure="True")
-        _, st = run(S.dump(IIS_HOST=host, IIS_SERVER=srv))
-        assert st["IIS-6.1"] == "fail" and st["IIS-6.2"] == "pass"
+        d = S.dump(IIS_HOST=host, IIS_SERVER=srv)
+        assert "control = SslAllow" in evidence(d, "IIS-6.1")
+        assert "denyByFailure = True" in evidence(d, "IIS-6.2")
 
     def test_basic_auth_without_ssl(self):
         _, st = run(S.dump(IIS_SERVER=S.with_("IIS_SERVER", BasicAuth="True", AccessSslFlags="")))
@@ -97,12 +114,14 @@ class TestRules:
         assert st["IIS-2.6"] == "pass"
 
     def test_handler_write_and_script(self):
-        _, st = run(S.dump(IIS_SERVER=S.with_("IIS_SERVER", HandlersAccessPolicy="Read, Write, Script")))
-        assert st["IIS-4.8"] == "fail"
+        d = S.dump(IIS_SERVER=S.with_("IIS_SERVER", HandlersAccessPolicy="Read, Write, Script"))
+        assert "Read, Write, Script" in evidence(d, "IIS-4.8")
 
     def test_missing_section_is_error(self):
-        _, st = run(S.dump(IIS_SERVER=S.with_("IIS_SERVER", RemoveServerHeader="N/A")))
-        assert st["IIS-3.12"] == "error"
+        # 3.12 is Manual in v1.2.1, so the test uses an Automated control whose
+        # section the server did not return.
+        _, st = run(S.dump(IIS_SERVER=S.with_("IIS_SERVER", MaxUrl="N/A")))
+        assert st["IIS-4.2"] == "error"
 
     def test_tls_protocol_needs_both_values(self):
         sch = S.with_("SCHANNEL", **{"Protocols\\TLS 1.0\\Server": {"Enabled": 0}})
@@ -124,11 +143,74 @@ class TestRules:
         assert R.describe(S.dump()) == "IIS 10.0 on Windows Server 2022, 3 sites"
 
 
+class TestEditions:
+    """Each IIS document scores the host with its own numbering and status."""
+
+    @pytest.mark.parametrize("version, edition", [
+        ("7.0", "CIS Microsoft IIS 7 Benchmark v1.8.0"),
+        ("7.5", "CIS Microsoft IIS 7 Benchmark v1.8.0"),
+        ("8.0", "CIS Microsoft IIS 8 Benchmark v1.5.0"),
+        ("8.5", "CIS Microsoft IIS 8 Benchmark v1.5.0"),
+        ("10.0", "CIS Microsoft IIS 10 Benchmark v1.2.1"),
+    ])
+    def test_the_host_version_selects_the_document(self, version, edition):
+        host = S.with_("IIS_HOST", IisVersion=version)
+        assert R.benchmark_for(S.dump(IIS_HOST=host)) == edition
+
+    def test_a_version_without_a_document_is_refused(self):
+        host = S.with_("IIS_HOST", IisVersion="6.0")
+        with pytest.raises(ValueError, match="IIS 7, 8 and 10"):
+            R.rules_for(S.dump(IIS_HOST=host))
+
+    @pytest.mark.parametrize("edition, count, scored", [
+        ("CIS Microsoft IIS 7 Benchmark v1.8.0", 54, 44),
+        ("CIS Microsoft IIS 8 Benchmark v1.5.0", 55, 44),
+        ("CIS Microsoft IIS 10 Benchmark v1.2.1", 55, 41),
+    ])
+    def test_each_document_carries_its_own_controls_and_status(self, edition, count, scored):
+        rules = R.build_rules(edition)
+        assert len(rules) == count
+        assert sum(not r.manual for r in rules) == scored
+        assert len({r.section for r in rules}) == count
+
+    def test_section_seven_is_numbered_differently_in_the_archives(self):
+        seven = {r.id: r.section for r in R.build_rules("CIS Microsoft IIS 7 Benchmark v1.8.0")}
+        eight = {r.id: r.section for r in R.build_rules("CIS Microsoft IIS 8 Benchmark v1.5.0")}
+        ten = {r.id: r.section for r in R.build_rules("CIS Microsoft IIS 10 Benchmark v1.2.1")}
+        assert seven["IIS-7.9"] == "7.10" and eight["IIS-7.9"] == "7.10" and ten["IIS-7.9"] == "7.9"   # RC4
+        assert seven["IIS-7.10"] == "7.12" and ten["IIS-7.10"] == "7.10"                              # AES 128
+        assert eight["IIS-7.12"] == "7.14" and ten["IIS-7.12"] == "7.12"    # ordering
+        assert seven["IIS-7.14A"] == "7.14" and seven["IIS-7.15A"] == "7.15"  # ordering, per IIS 7.0/7.5
+        assert seven["IIS-7.4E"] == "7.4" and "IIS-7.4E" not in ten          # TLS 1.0 enabled (7 only)
+        assert "IIS-7.12" not in seven                                       # 7 numbers ordering 7.14/7.15
+
+    def test_the_archive_documents_keep_controls_the_newest_one_dropped(self):
+        ten = {r.id for r in R.build_rules("CIS Microsoft IIS 10 Benchmark v1.2.1")}
+        for rid in ("IIS-7.9RC2", "IIS-7.11T3", "IIS-3.11enc", "IIS-7.4E", "IIS-7.5E"):
+            assert rid not in ten, rid
+        seven = {r.id for r in R.build_rules("CIS Microsoft IIS 7 Benchmark v1.8.0")}
+        assert {"IIS-7.9RC2", "IIS-7.11T3", "IIS-3.11enc"} <= seven
+
+    def test_the_encryption_provider_control_reads_the_key_acl(self):
+        ok = S.dump(IIS_CRYPTO=["BUILTIN\\Administrators", "NT AUTHORITY\\SYSTEM"])
+        bad = S.dump(IIS_CRYPTO=["BUILTIN\\Administrators", "BUILTIN\\IIS_IUSRS"])
+        seven = "CIS Microsoft IIS 7 Benchmark v1.8.0"
+        rule = next(r for r in R.build_rules(seven) if r.id == "IIS-3.11enc")
+        assert rule.check_fn(ok) is True and rule.check_fn(bad) is False
+        assert "IIS_IUSRS" in rule.evidence_fn(bad)
+
+    def test_every_control_of_every_document_has_a_remediation(self):
+        for edition in R.EDITIONS:
+            for rule in R.build_rules(edition):
+                assert rule.id in TEMPLATES.templates, rule.id
+                assert rule.remediation, rule.id
+
+
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
         automated = [c for c, t in TEMPLATES.templates.items() if t.statements]
-        assert len(automated) == 43
+        assert len(automated) == 47
 
     @pytest.mark.parametrize("rid", ["IIS-1.4", "IIS-1.7", "IIS-3.9", "IIS-4.4", "IIS-7.1", "IIS-7.4", "IIS-7.5", "IIS-7.10"])
     def test_breaking_changes_need_confirmation(self, rid):

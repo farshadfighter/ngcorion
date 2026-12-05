@@ -1,4 +1,4 @@
-"""The IIS 10 module's declaration for the benchmark engine."""
+"""The IIS module's declaration for the benchmark engine."""
 
 from app.models.audit import DeviceType
 from app.modules.benchmark.spec import ModuleSpec
@@ -25,11 +25,12 @@ def _backup(conn) -> str:
 
 SPEC = ModuleSpec(
     key="iis",
-    label="IIS 10",
+    label="IIS",
     device_type=DeviceType.IIS,
     log_module="iis_cis",
     connector="winrm",
-    benchmark="CIS Microsoft IIS 10 Benchmark v1.2.0",
+    benchmark=R.NEWEST,
+    benchmark_for=R.benchmark_for,
     collect=C.collect,
     rules_for=R.rules_for,
     all_rules=R.all_rules,
@@ -41,6 +42,6 @@ SPEC = ModuleSpec(
     save_software=save_windows,
     backup=_backup,
     backup_device_type="windows",
-    tags_audit=["Audit - IIS 10"],
-    tags_hardening=["Hardening - IIS 10"],
+    tags_audit=["Audit - IIS"],
+    tags_hardening=["Hardening - IIS"],
 )

@@ -26,6 +26,26 @@
     says the expected state varies by environment. All 118 controls of the four documents
     keep a hardening entry: 49 automatic fixes and 69 written procedures.
 
+### Changed
+
+- **IIS is scored against the document that matches the version the host runs, and against
+  that document's own numbering and status.** Three editions are carried — IIS 10 v1.2.1,
+  IIS 8 v1.5.0 and IIS 7 v1.8.0 — and the version reported in InetStp selects one: 10.x
+  and later against v1.2.1, 8.x against v1.5.0, 7.x against v1.8.0, and anything older is
+  refused with its own version. The module used to declare v1.2.0 and score 52 of its 55
+  controls; v1.2.1 marks 41 of them Automated and leaves 14 to the auditor, and each
+  control now carries the level and status its own document gives it. Sections 1 to 4 are
+  numbered the same in all three documents; section 7 is not:
+  - the IIS 7 document asks for TLS 1.0 and 1.1 to be *enabled* (7.4–7.6), carries separate
+    cipher-ordering controls for IIS 7.0 and 7.5 (7.14, 7.15) and still counts RC2 and
+    3DES, which the IIS 10 document dropped before moving the ordering control to 7.12;
+  - the IIS 7 and IIS 8 documents carry the iisWasKey control (3.11) that v1.2.1 replaced
+    with the two response-header controls; it is scored from the key's own access list,
+    which the collector now reads.
+  All 62 controls of the three documents keep a hardening entry: 47 automatic fixes and 15
+  written procedures, including the fixes the archive documents need (re-enabling TLS 1.0
+  and 1.1, disabling RC2 and 3DES).
+
 ### New
 
 - **Apache Tomcat is audited and hardened, against the document that matches the release

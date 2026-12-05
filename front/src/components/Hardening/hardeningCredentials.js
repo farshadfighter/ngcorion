@@ -67,7 +67,7 @@ export const roleBenchmark = (dt) => ({
     active_directory: t("CIS domain controller + domain checks"),
     dns_server: t("DISA STIG - Windows DNS Server"),
     dhcp_server: t("Microsoft guidance - Windows DHCP Server"),
-    iis: t("CIS Microsoft IIS 10"),
+    iis: t("CIS Microsoft IIS 7/8/10"),
     docker: t("CIS Docker Benchmark 1.6.0-1.9.0"),
     kubernetes: t("CIS Kubernetes Benchmark"),
     mysql: t("CIS MySQL 8.0 Community Server"),

@@ -1,5 +1,5 @@
 """
-Read-only collection for an IIS 10 audit, over WinRM.
+Read-only collection for an IIS audit, over WinRM.
 
 Configuration is read with the WebAdministration module at the three levels
 the benchmark talks about: applicationHost (MACHINE/WEBROOT/APPHOST), the
@@ -109,7 +109,8 @@ SCHANNEL_BASE = "SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL
 SCHANNEL_KEYS = (
     "Protocols\\SSL 2.0\\Server", "Protocols\\SSL 3.0\\Server", "Protocols\\TLS 1.0\\Server",
     "Protocols\\TLS 1.1\\Server", "Protocols\\TLS 1.2\\Server",
-    "Ciphers\\NULL", "Ciphers\\DES 56/56", "Ciphers\\RC4 40/128", "Ciphers\\RC4 56/128", "Ciphers\\RC4 64/128",
+    "Ciphers\\NULL", "Ciphers\\DES 56/56", "Ciphers\\RC2 40/128", "Ciphers\\RC2 56/128", "Ciphers\\RC2 128/128",
+    "Ciphers\\RC4 40/128", "Ciphers\\RC4 56/128", "Ciphers\\RC4 64/128",
     "Ciphers\\RC4 128/128", "Ciphers\\Triple DES 168", "Ciphers\\AES 128/128", "Ciphers\\AES 256/256",
 )
 
@@ -121,6 +122,16 @@ SCHANNEL = (
     "    $o[$n] = if ($val -is [int]) { [int64]([uint32]('0x{0:X8}' -f $val)) } else { $val } }; "
     "    $out[$k] = $o; $key.Close() } else { $out[$k] = $null } }; "
     "$out | ConvertTo-Json -Compress"
+)
+
+# The iisWasKey the IIS 7 and IIS 8 documents want IIS_IUSRS kept out of.
+CRYPTO = (
+    "$g = (Get-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Cryptography' "
+    "-ErrorAction SilentlyContinue).MachineGuid; "
+    "$p = Join-Path $env:ALLUSERSPROFILE \"Microsoft\\Crypto\\RSA\\MachineKeys\\76944fb33636aeddb9590521c2e8815a_$g\"; "
+    "if ($g -and (Test-Path -LiteralPath $p)) { "
+    "  @((Get-Acl -LiteralPath $p).Access | ForEach-Object { [string]$_.IdentityReference.Value }) | ConvertTo-Json -Compress "
+    "} else { '[]' }"
 )
 
 HOST_SECTIONS = ("OS_VERSION",)
@@ -137,6 +148,7 @@ def iis_commands() -> Dict[str, str]:
         "IIS_SITES": guarded(IIS_SITES),
         "IIS_HOST": guarded(IIS_HOST),
         "SCHANNEL": guarded(SCHANNEL),
+        "IIS_CRYPTO": guarded(CRYPTO),
     })
     return cmds
 

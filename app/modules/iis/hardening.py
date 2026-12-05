@@ -1,5 +1,5 @@
 """
-IIS 10 remediation.
+IIS remediation, for the controls of the IIS 7, 8 and 10 documents.
 
 Configuration fixes write to applicationHost.config, the root web.config or
 machine.config through the WebAdministration cmdlets and are verified by
@@ -202,6 +202,21 @@ _schannel("7.10", "Disable the AES 128/128 cipher", "Ciphers\\AES 128/128", {"En
 _schannel("7.11", "Enable the AES 256/256 cipher", "Ciphers\\AES 256/256", {"Enabled": -1}, "$k.GetValue('Enabled') -ne 0",
           warning="Takes effect after a restart.")
 
+# The IIS 7 document asks for TLS 1.0 and 1.1 to stay enabled, and both archive
+# documents still count RC2 and 3DES: the fixes below turn those on or off as
+# their own document requires.
+for _sec, _p in (("7.4E", "TLS 1.0"), ("7.5E", "TLS 1.1")):
+    _schannel(_sec, f"Enable {_p} for the server", f"Protocols\\{_p}\\Server", {"Enabled": 1, "DisabledByDefault": 0},
+              "$k.GetValue('Enabled') -ne 0 -and $k.GetValue('DisabledByDefault') -eq 0",
+              warning=f"The IIS 7 document asks for {_p} to stay enabled; browsers and scanners flag it. "
+                      "Takes effect after a restart.", confirm=True)
+for _c in ("RC2 40/128", "RC2 56/128", "RC2 128/128"):
+    _schannel("7.9RC2", f"Disable the {_c} cipher", f"Ciphers\\{_c}", {"Enabled": 0}, "$k.GetValue('Enabled') -eq 0",
+              warning="Takes effect after a restart.")
+_schannel("7.11T3", "Disable the Triple DES 168 cipher", "Ciphers\\Triple DES 168", {"Enabled": 0},
+          "$k.GetValue('Enabled') -eq 0",
+          warning="Clients that only offer 3DES can no longer connect. Takes effect after a restart.", confirm=True)
+
 for _sec, _desc in {
     "1.1": "Move site content to a non-system volume and update the sites' physical paths.",
     "1.2": "Add host names to the bindings that have none.",
@@ -215,5 +230,9 @@ for _sec, _desc in {
     "5.1": "Move the default log directory to a non-system volume (siteDefaults/logFile directory).",
     "5.2": "Add the log fields incident response needs.",
     "7.12": "Configure the SSL Cipher Suite Order policy.",
+    "7.14A": "Configure the SSL Cipher Suite Order policy for IIS 7.0 (Group Policy).",
+    "7.15A": "Configure the SSL Cipher Suite Order policy for IIS 7.5 (Group Policy).",
+    "3.11enc": "Revoke IIS_IUSRS on the iisWasKey: run aspnet_regiis.exe -pr iisWasKey IIS_IUSRS for every "
+               ".NET Framework version installed (Framework and Framework64).",
 }.items():
     TEMPLATES.manual(f"IIS-{_sec}", _desc)
