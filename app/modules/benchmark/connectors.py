@@ -518,10 +518,56 @@ class NetCLIConnection:
         return text or "(no output)"
 
     def execute(self, command: str) -> str:
+        if "\n" in command.strip():
+            return self.execute_config(command)
         out = self.run(command)
         if out.startswith(("CMD_ERROR", "SSH_ERROR")):
             raise RuntimeError(out[:200])
         return out
+
+    def execute_config(self, block: str) -> str:
+        """Apply a configuration block: enter configuration mode, send each line, leave it.
+
+        A statement with more than one line is a configuration block, so a template carries the
+        exact CLI lines a fix needs and the engine never has to guess which commands change the
+        device. netmiko's ``send_config_set`` is platform-aware, so the same call works on NX-OS,
+        IOS XR, Junos, Comware and RouterOS.
+        """
+        lines = [line for line in block.splitlines() if line.strip()]
+        try:
+            out = self._conn.send_config_set(lines, read_timeout=180, cmd_verify=False)
+        except Exception as exc:  # noqa: BLE001 - reported as a failed fix, never as applied
+            raise RuntimeError(f"SSH_ERROR: {str(exc)[:200]}") from exc
+        text = (out or "").strip()
+        rejected = [line for line in text.splitlines()
+                    if any(marker.lower() in line.lower() for marker in _CLI_ERRORS)]
+        if rejected:
+            raise RuntimeError(f"CMD_ERROR: {rejected[0][:200]}")
+        return text or "(no output)"
+
+    def execute_timing(self, command: str, confirm: str = "") -> str:
+        """Send a command that answers with a prompt (``[y/N]``, ``continue?``) and confirm it.
+
+        Used for the device's own backup and restore commands, which netmiko's prompt
+        matching cannot drive because they answer in more than one step.
+        """
+        try:
+            out = self._conn.send_command_timing(command, read_timeout=180,
+                                                 strip_prompt=False, strip_command=False)
+            if confirm and re.search(r"\[y/n\]|\[y/N\]|\(y/n\)|continue\?|proceed\?", out or "", re.I):
+                out += self._conn.send_command_timing(confirm, read_timeout=180,
+                                                      strip_prompt=False, strip_command=False)
+        except Exception as exc:  # noqa: BLE001 - reported as a failed fix, never as applied
+            raise RuntimeError(f"SSH_ERROR: {str(exc)[:200]}") from exc
+        return (out or "").strip() or "(no output)"
+
+    def save(self) -> str:
+        """Persist the running configuration with the platform's own save command."""
+        try:
+            self._conn.save_config()
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError(f"The running configuration could not be saved: {str(exc)[:200]}") from exc
+        return "saved"
 
 
 class NetmikoConnector(Connector):

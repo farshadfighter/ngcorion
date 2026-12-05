@@ -24,6 +24,35 @@ from .templates import PLACEHOLDER_RE
 logger = logging.getLogger(__name__)
 
 
+def _reaudit(spec: ModuleSpec, conn, check_id: str, errors: List[str],
+             result: Dict[str, Any]) -> bool:
+    """Judge a fix by re-running the module's own audit rule against a fresh collection.
+
+    The rule that reported the finding is the rule that has to pass now, so the verdict comes
+    from the device's own state rather than from a string a template was written to expect.
+    """
+    if errors:
+        return False
+    try:
+        dump = spec.collect(conn)
+        rule = next((r for r in spec.rules_for(dump) if r.id == check_id), None)
+    except Exception as exc:  # noqa: BLE001 - reported, not raised
+        result["error_message"] = f"The fix ran but the re-audit failed: {str(exc)[:200]}"
+        return False
+    if rule is None:
+        result["error_message"] = f"The fix ran but audit rule {check_id} was not found"
+        return False
+    try:
+        ok = bool(rule.check_fn(dump))
+    except Exception as exc:  # noqa: BLE001
+        result["error_message"] = f"The re-audit could not judge the control: {str(exc)[:200]}"
+        return False
+    result["verification_result"] = f"Re-audit: {'PASS' if ok else 'FAIL'} — {rule.title}"
+    if not ok:
+        result["error_message"] = "The configuration changed but the control still reads as not met"
+    return ok
+
+
 def run_template(spec: ModuleSpec, conn, check_id: str, parameters: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Execute one check's fix on an open connection. Never raises."""
     ts = spec.templates
@@ -87,8 +116,16 @@ def run_template(spec: ModuleSpec, conn, check_id: str, parameters: Optional[Dic
             # the setting happens to read as compliant (e.g. it is set
             # somewhere the fix refused to touch).
             result["success"] = not errors
+        elif template.verify_expect or template.verify_absent:
+            # A network CLI shows its configuration, not PASS/FAIL: judge the output by the
+            # setting the template says must (or must not) be there.
+            present = template.verify_expect is None or template.verify_expect in text
+            absent = template.verify_absent is None or template.verify_absent not in text
+            result["success"] = bool(present and absent and not errors)
         else:
             result["error_message"] = "Verification produced no PASS/FAIL signal — fix not confirmed"
+    elif template.verify_by_reaudit:
+        result["success"] = _reaudit(spec, conn, check_id, errors, result)
     else:
         result["success"] = not errors
 
@@ -100,7 +137,12 @@ def run_template(spec: ModuleSpec, conn, check_id: str, parameters: Optional[Dic
 # Families this product can put back after a change: their hardening lives in files, in
 # the platform's own configuration, or in a policy this product already knows how to
 # snapshot and restore.
-GUARDED_FAMILIES = frozenset({"nginx", "mssql"})
+# Families whose changes can be undone on the device itself: a revert timer, a commit history,
+# a saved configuration, or a guard process on the host.
+GUARDED_FAMILIES = frozenset({
+    "cisco", "fortinet", "linux", "apache", "mongodb", "nginx", "tomcat", "windows", "mssql",
+    "nxos", "iosxr", "junos", "h3c", "huawei", "mikrotik", "panos", "bigip", "gaia", "pfsense",
+})
 
 # Every other benchmark family is refused by default. This is the rule, not a list of
 # exceptions: a family that gains a guard joins GUARDED_FAMILIES and is allowed; one that
@@ -109,14 +151,12 @@ GUARDED_FAMILIES = frozenset({"nginx", "mssql"})
 #   iis             - changes appcmd settings and the registry; the security-policy
 #                     snapshot does not cover them, so a guard would restore nothing.
 #   esxi            - a change to the hypervisor can take the host and its VMs with it.
-#   active_directory, bigip, dhcp_server, dns_server, docker, exchange, gaia,
-#   h3c, huawei, iosxr, junos, kubernetes, mariadb, mikrotik, mysql, nxos,
-#   oracle, panos, postgresql, sophos, vcenter
+#   active_directory, dhcp_server, dns_server, docker, exchange, kubernetes, mariadb, mysql,
+#   oracle, postgresql, sophos, vcenter
 #                   - no guard exists yet.
 BLOCKED_FAMILIES = frozenset({
-    "iis", "esxi", "active_directory", "dhcp_server", "dns_server",
-    "bigip", "docker", "exchange", "gaia", "h3c", "huawei", "iosxr", "junos", "kubernetes",
-    "mariadb", "mikrotik", "mysql", "nxos", "oracle", "panos", "postgresql", "sophos", "vcenter",
+    "iis", "esxi", "active_directory", "dhcp_server", "dns_server", "docker", "exchange",
+    "kubernetes", "mariadb", "mysql", "oracle", "postgresql", "sophos", "vcenter",
 })
 
 
@@ -201,8 +241,11 @@ class BenchmarkHardeningService:
         run = self._guard(db, spec, asset, credentials, user_id, reason=reason,
                           revert_minutes=revert_minutes,
                           allow_without_auto_revert=allow_without_auto_revert)
-        run.arm()
         with get_connector(spec.connector).open(asset.ip_address, credentials) as conn:
+            # Arm on the same session the changes are made on: a rollback that is scoped to
+            # the session (NX-OS's revert timer) has to be armed there, not on a connection
+            # that has already been closed.
+            run.arm(conn)
             if create_backup and spec.backup:
                 try:
                     backup_content = spec.backup(conn)
@@ -259,8 +302,8 @@ class BenchmarkHardeningService:
         run = self._guard(db, spec, asset, credentials, user_id, reason=reason or f"Fix {check_id}",
                           revert_minutes=revert_minutes,
                           allow_without_auto_revert=allow_without_auto_revert)
-        run.arm()
         with get_connector(spec.connector).open(asset.ip_address, credentials) as conn:
+            run.arm(conn)
             result = run_template(spec, conn, check_id, parameters)
         final = run.settle(
             success=bool(result.get("success")),

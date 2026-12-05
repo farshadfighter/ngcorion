@@ -54,6 +54,14 @@ class HardeningTemplate:
     # Shown before the fix runs: side effects the operator must accept
     # ("cannot be undone", "restarts the service", ...).
     warning: Optional[str] = None
+    # For a device whose CLI cannot print PASS/FAIL (a switch or firewall showing its running
+    # configuration), the verification output is judged by what it must contain or must not.
+    verify_expect: Optional[str] = None
+    verify_absent: Optional[str] = None
+    # Judge the fix by re-running the module's own audit rule against a fresh collection. This is
+    # how a control whose remediation is a configuration block is verified: the rule that found it
+    # is the rule that must now pass.
+    verify_by_reaudit: bool = False
 
 
 class TemplateSet:

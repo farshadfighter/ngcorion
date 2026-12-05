@@ -30,7 +30,8 @@ the files a particular check touches.
 """
 import logging
 import re
-from typing import Optional, Tuple
+from contextlib import contextmanager
+from typing import Any, Dict, Optional, Tuple
 
 from app.modules.backup.restore import file_bundle
 from app.modules.backup.restore.drivers import Credentials
@@ -38,7 +39,8 @@ from app.modules.backup.restore.drivers import Credentials
 logger = logging.getLogger(__name__)
 
 FAMILIES = ("cisco", "fortinet", "linux", "apache", "mongodb", "nginx", "tomcat", "windows",
-            "mssql")
+            "mssql", "nxos", "iosxr", "junos", "h3c", "huawei", "mikrotik", "panos", "bigip",
+            "gaia", "pfsense")
 
 # Below this, a run is more likely to be reverted by its own timer than to be
 # finished and confirmed. Above it, a broken change keeps the device out of
@@ -686,6 +688,333 @@ class MssqlGuard(BaseGuard):
             return False
 
 
+# --------------------------------------------------------------------------- #
+#  Network operating systems                                                  #
+# --------------------------------------------------------------------------- #
+
+class NetCliGuard(BaseGuard):
+    """A guard for a network OS driven over its own CLI.
+
+    ``confirm`` and ``revert`` open a *fresh* session, so a change that broke the session it
+    was made on can still be undone. Subclasses set the connector and the read-only command
+    the access probe runs.
+    """
+
+    connector_key = ""
+    probe_command = ""
+
+    def _cred_dict(self) -> Dict[str, Any]:
+        return {"ssh_username": self.creds.username, "ssh_password": self.creds.password,
+                "ssh_port": self.creds.port or 22, "ssh_secret": self.creds.secret}
+
+    @contextmanager
+    def _session(self):
+        from app.modules.benchmark.connectors import get_connector
+
+        with get_connector(self.connector_key).open(self.creds.host, self._cred_dict()) as conn:
+            yield conn
+
+    def _with(self, executor, action):
+        """Run ``action(conn)`` on the live connection when the caller passed one, else on a fresh
+        one. The live connection is the one the change is being made on, so arming on it keeps a
+        session-scoped rollback attached to the change.
+        """
+        if executor is not None:
+            return action(executor)
+        with self._session() as conn:
+            return action(conn)
+
+    def probe_access(self) -> bool:
+        try:
+            with self._session() as conn:
+                conn.execute(self.probe_command)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+
+class NxosGuard(NetCliGuard):
+    """NX-OS's own ``configure terminal revert timer``: the switch rolls the configuration back
+    unless ``configure confirm`` arrives before the timer runs out.
+    """
+
+    family = "nxos"
+    method = "configure terminal revert timer"
+    connector_key = "ssh_nxos"
+    probe_command = "show version"
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        return True, self.method
+
+    def arm(self, executor, minutes: int) -> None:
+        self._minutes = int(minutes)
+        self._with(executor, lambda c: c.execute(
+            f"configure terminal revert timer {self._minutes}"))
+
+    def confirm(self) -> None:
+        def act(conn):
+            conn.execute("configure confirm")
+            conn.save()
+        self._with(None, act)
+
+    def revert_now(self) -> bool:
+        try:
+            self._with(None, lambda c: c.execute("configure revert now"))
+            return True
+        except Exception:  # noqa: BLE001 - the timer is still armed; it will fire
+            logger.exception("[hardening-guard] Immediate revert on %s failed", self.creds.host)
+            return False
+
+
+class ComwareGuard(NetCliGuard):
+    """Comware's ``configuration commit delay``: the change is rolled back after the delay unless
+    ``configuration commit`` confirms it.
+    """
+
+    family = "h3c"
+    method = "configuration commit delay"
+    connector_key = "ssh_h3c"
+    probe_command = "display version"
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        return True, self.method
+
+    def arm(self, executor, minutes: int) -> None:
+        self._minutes = int(minutes)
+        self._with(executor, lambda c: c.execute(
+            f"configuration commit delay {self._minutes}"))
+
+    def confirm(self) -> None:
+        def act(conn):
+            conn.execute("configuration commit")
+            conn.save()
+        self._with(None, act)
+
+    def revert_now(self) -> bool:
+        # The delay timer fires on its own; there is no command that reverts sooner.
+        return False
+
+
+class JunosGuard(NetCliGuard):
+    """Junos keeps every commit: the previous configuration is one ``rollback 1`` away."""
+
+    family = "junos"
+    method = "rollback 1 to the previous commit"
+    connector_key = "ssh_junos"
+    probe_command = "show version brief"
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        return True, self.method
+
+    def arm(self, executor, minutes: int) -> None:
+        self._minutes = int(minutes)
+
+        def act(conn):
+            out = conn.execute("show system commit")
+            if not out or "commit" not in out.lower():
+                raise GuardError("Junos reports no commit history to roll back to")
+
+        self._with(executor, act)
+
+    def confirm(self) -> None:
+        # Every fix ends in its own commit; there is nothing to release.
+        return None
+
+    def revert_now(self) -> bool:
+        try:
+            self._with(None, lambda c: c.execute_config("rollback 1\ncommit"))
+            return True
+        except Exception:  # noqa: BLE001
+            logger.exception("[hardening-guard] Rollback on %s failed", self.creds.host)
+            return False
+
+
+class IosXrGuard(NetCliGuard):
+    """IOS XR keeps a numbered commit history: ``rollback configuration to <id>`` puts the
+    configuration back exactly as it was before the run.
+    """
+
+    family = "iosxr"
+    method = "rollback configuration to the previous commit"
+    connector_key = "ssh_iosxr"
+    probe_command = "show version brief"
+
+    def __init__(self, creds: Credentials, run_id: int = 0):
+        super().__init__(creds, run_id)
+        self._commit_id = ""
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        return True, self.method
+
+    def arm(self, executor, minutes: int) -> None:
+        self._minutes = int(minutes)
+
+        def act(conn):
+            out = conn.execute("show configuration commit list")
+            ids = re.findall(r"\b(\d{9,})\b", out or "")
+            if not ids:
+                raise GuardError("IOS XR reports no commit history to roll back to")
+            self._commit_id = ids[0]
+
+        self._with(executor, act)
+
+    def confirm(self) -> None:
+        # Every fix ends in its own commit; there is nothing to release.
+        return None
+
+    def revert_now(self) -> bool:
+        if not self._commit_id:
+            return False
+        try:
+            self._with(None, lambda c: c.execute_config(
+                f"rollback configuration to {self._commit_id}\ncommit"))
+            return True
+        except Exception:  # noqa: BLE001
+            logger.exception("[hardening-guard] Rollback on %s failed", self.creds.host)
+            return False
+
+
+class SnapshotCliGuard(NetCliGuard):
+    """A device that has no revert timer but can save and load its own configuration.
+
+    The snapshot is written by the device itself (a UCS archive, a RouterOS backup, a named
+    configuration), not held in this process, so the way back survives the run.
+    """
+
+    capture_command = ""
+    restore_command = ""
+    confirm_prompt = "y"
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        return True, self.method
+
+    def arm(self, executor, minutes: int) -> None:
+        self._minutes = int(minutes)
+
+        def act(conn):
+            out = conn.execute_timing(self.capture_command, self.confirm_prompt)
+            if not out or "error" in out.lower() or "fail" in out.lower():
+                raise GuardError(f"The device did not save a configuration snapshot: {out[:200]}")
+
+        self._with(executor, act)
+
+    def confirm(self) -> None:
+        # The device keeps its own snapshot; nothing has to be released.
+        return None
+
+    def revert_now(self) -> bool:
+        try:
+            self._with(None, lambda c: c.execute_timing(self.restore_command, self.confirm_prompt))
+            return True
+        except Exception:  # noqa: BLE001
+            logger.exception("[hardening-guard] Restore on %s failed", self.creds.host)
+            return False
+
+
+class MikrotikGuard(SnapshotCliGuard):
+    family = "mikrotik"
+    method = "RouterOS backup and restore"
+    connector_key = "ssh_mikrotik"
+    probe_command = "/system identity print"
+    capture_command = "/system backup save name=ngcorion-before"
+    restore_command = "/system backup load name=ngcorion-before"
+
+
+class BigIpGuard(SnapshotCliGuard):
+    family = "bigip"
+    method = "UCS configuration archive"
+    connector_key = "ssh_bigip"
+    probe_command = "tmsh show sys version"
+    capture_command = "tmsh save sys ucs ngcorion-before.ucs"
+    restore_command = "tmsh load sys ucs ngcorion-before.ucs"
+
+
+class GaiaGuard(SnapshotCliGuard):
+    family = "gaia"
+    method = "Gaia named configuration"
+    connector_key = "ssh_gaia"
+    probe_command = "show version"
+    capture_command = "save config ngcorion-before"
+    restore_command = "load config ngcorion-before"
+
+
+class HuaweiGuard(SnapshotCliGuard):
+    family = "huawei"
+    method = "VRP configuration archive"
+    connector_key = "ssh_huawei"
+    probe_command = "display version"
+    capture_command = "save configuration to ngcorion-before.zip"
+    restore_command = "rollback configuration to ngcorion-before.zip"
+
+
+class PanosGuard(SnapshotCliGuard):
+    family = "panos"
+    method = "PAN-OS saved configuration"
+    connector_key = "ssh_panos"
+    probe_command = "show system info"
+    capture_command = "save config to ngcorion-before.xml"
+    restore_command = "load config from ngcorion-before.xml"
+
+
+class PfSenseGuard(BaseGuard):
+    """pfSense is a FreeBSD shell: the whole configuration is ``/cf/conf/config.xml``."""
+
+    family = "pfsense"
+    method = "config.xml snapshot and reload"
+
+    def __init__(self, creds: Credentials, run_id: int = 0):
+        super().__init__(creds, run_id)
+
+    def _open(self):
+        from app.modules.benchmark.connectors import get_connector
+
+        return get_connector("ssh_pfsense").open(self.creds.host, {
+            "ssh_username": self.creds.username, "ssh_password": self.creds.password,
+            "ssh_port": self.creds.port or 22})
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        return True, self.method
+
+    def _run(self, conn, command: str):
+        return conn.execute(command)
+
+    def arm(self, executor, minutes: int) -> None:
+        self._minutes = int(minutes)
+
+        def act(conn):
+            out = conn.execute("cp -p /cf/conf/config.xml /cf/conf/config.xml.ngcorion-before "
+                               "&& echo SNAPSHOT-OK")
+            if "SNAPSHOT-OK" not in (out or ""):
+                raise GuardError("Could not copy config.xml before the change")
+
+        if executor is not None:
+            act(executor)
+        else:
+            with self._open() as conn:
+                act(conn)
+
+    def confirm(self) -> None:
+        return None
+
+    def revert_now(self) -> bool:
+        try:
+            with self._open() as conn:
+                conn.execute("cp -p /cf/conf/config.xml.ngcorion-before /cf/conf/config.xml "
+                             "&& /etc/rc.reload_all")
+            return True
+        except Exception:  # noqa: BLE001
+            logger.exception("[hardening-guard] Restore on %s failed", self.creds.host)
+            return False
+
+    def probe_access(self) -> bool:
+        try:
+            with self._open() as conn:
+                conn.execute("echo PROBE-OK")
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+
 def make_guard(family: str, creds: Credentials, run_id: int = 0) -> BaseGuard:
     """The guard for a device family. A family with no device-side rollback gets a guard that says
     so, so a caller can refuse the run instead of changing a device without one.
@@ -703,4 +1032,24 @@ def make_guard(family: str, creds: Credentials, run_id: int = 0) -> BaseGuard:
         return WindowsGuard(creds, run_id)
     if family == "mssql":
         return MssqlGuard(creds, run_id)
+    if family == "nxos":
+        return NxosGuard(creds, run_id)
+    if family == "h3c":
+        return ComwareGuard(creds, run_id)
+    if family == "junos":
+        return JunosGuard(creds, run_id)
+    if family == "iosxr":
+        return IosXrGuard(creds, run_id)
+    if family == "mikrotik":
+        return MikrotikGuard(creds, run_id)
+    if family == "bigip":
+        return BigIpGuard(creds, run_id)
+    if family == "gaia":
+        return GaiaGuard(creds, run_id)
+    if family == "huawei":
+        return HuaweiGuard(creds, run_id)
+    if family == "panos":
+        return PanosGuard(creds, run_id)
+    if family == "pfsense":
+        return PfSenseGuard(creds, run_id)
     return BaseGuard(creds, run_id)
