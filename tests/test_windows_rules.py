@@ -89,8 +89,8 @@ def by_id(rules):
 class TestRuleSets:
     def test_2025_rule_count(self, rules):
         # One rule per control in CIS Windows Server 2025 Benchmark v2.1.1.
-        assert len(rules) == 423
-        assert sum(r.manual for r in rules) == 2
+        assert len(rules) == 428
+        assert sum(r.manual for r in rules) == 6
 
     def test_ids_are_unique_and_versioned(self, rules):
         assert len({r.id for r in rules}) == len(rules)
@@ -117,7 +117,7 @@ class TestRuleSets:
     def test_rule_attributes(self, rules):
         for r in rules:
             assert r.severity in ("high", "medium", "low", "info"), r.id
-            assert r.level in ("L1", "L2"), r.id
+            assert r.level in ("L1", "L2", "NG"), r.id
             assert r.scope in ("all", "MS", "DC"), r.id
             assert r.scored is (not r.manual), r.id
             assert r.title and r.remediation, r.id
@@ -478,7 +478,7 @@ class TestEvaluateCompliance:
     def test_summary_is_consistent(self, rules):
         d = dump(SECURITY_POLICY=_COMPLIANT_POLICY, AUDIT_POLICY=AUDITPOL, REGISTRY="{}")
         s = evaluate_compliance(d, rules)["summary"]
-        assert s["manual_checks"] == 2
+        assert s["manual_checks"] == 6
         assert s["passed_scored"] + s["failed_scored"] == s["total_rules_scored"]
         assert s["total_rules_scored"] + s["manual_checks"] + s["error_checks"] == len(rules)
 

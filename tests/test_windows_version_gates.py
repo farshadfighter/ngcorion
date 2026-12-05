@@ -54,11 +54,12 @@ def test_each_rule_set_carries_its_own_version_in_the_ids(gate, prefix):
 
 def test_each_edition_carries_its_own_document_control_count():
     """One rule per control in that edition's PDF: 2022 v2.0.0, 2019 v4.0.0,
-    2016 v4.0.0, 2025 v2.1.1."""
-    assert len(R.build_win2022_cis_rules()) == 337
-    assert len(R.build_win2019_cis_rules()) == 358
-    assert len(R.build_win2016_cis_rules()) == 410
-    assert len(R.build_win2025_cis_rules()) == 423
+    2016 v4.0.0, 2025 v2.1.1, 2012 R2 v2.2.0."""
+    assert len(R.build_win2022_cis_rules()) == 342
+    assert len(R.build_win2019_cis_rules()) == 363
+    assert len(R.build_win2016_cis_rules()) == 422
+    assert len(R.build_win2025_cis_rules()) == 428
+    assert len(R.build_win2012r2_cis_rules()) == 318
 
 
 def test_2019_is_a_full_rule_set_not_a_relabel_of_2022():

@@ -46,13 +46,13 @@ def _register(t: WindowsHardeningTemplate) -> None:
 def _editions_with(section: str):
     """The benchmark years whose document carries this section.
 
-    2012 and 2012 R2 are scored against the 2016 control set, so they take the
-    same templates under their own ids.
+    Each edition takes only the sections its own document contains. Windows
+    Server 2012 (non-R2) has no inventory of its own and mirrors 2012 R2.
     """
     years = [v[len("win_"):] for v, mod in INVENTORIES.items()
              if any(rec[0] == section for rec in mod.CONTROLS)]
-    if "2016" in years:
-        years += ["2012", "2012R2"]
+    if "2012R2" in years and "2012" not in years:
+        years.append("2012")
     return years
 
 
@@ -82,6 +82,17 @@ def _reg_set_statement(path: str, prop: str, set_value, rtype: str) -> str:
     else:
         value_expr = str(int(set_value))
         type_expr = "DWord"
+    if "[USER SID]" in path:
+        # Per-user policy: apply to every loaded hive, not to a literal SID.
+        return (
+            "Get-ChildItem 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            f"$p = '{path}'.Replace('[USER SID]', $_.PSChildName); "
+            "if (-not (Test-Path -LiteralPath $p)) "
+            "{ New-Item -Path $p -Force | Out-Null }; "
+            f"Set-ItemProperty -LiteralPath $p -Name '{prop}' "
+            f"-Value {value_expr} -Type {type_expr} -Force }}"
+        )
     return (
         f"if (-not (Test-Path -LiteralPath '{path}')) "
         f"{{ New-Item -Path '{path}' -Force | Out-Null }}; "
@@ -97,6 +108,18 @@ def _reg_verify_statement(path: str, prop: str, set_value, rtype: str) -> str:
     elif kind == "multi_sz":
         items = set_value if isinstance(set_value, (list, tuple)) else [set_value]
         wanted = ", ".join("'" + str(i).replace("'", "''") + "'" for i in items)
+        if "[USER SID]" in path:
+            return (
+                "$bad = @(); "
+                "Get-ChildItem 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue | "
+                "ForEach-Object { "
+                f"$p = '{path}'.Replace('[USER SID]', $_.PSChildName); "
+                f"$v = @((Get-ItemProperty -LiteralPath $p -Name '{prop}' "
+                f"-ErrorAction SilentlyContinue).'{prop}' | Where-Object {{ $_ }}); "
+                f"if (@(Compare-Object @($v) @({wanted}) -SyncWindow 0).Count -ne 0) "
+                "{ $bad += $p } }; "
+                "if ($bad.Count -eq 0) { 'PASS' } else { 'FAIL' }"
+            )
         return (
             f"$v = @((Get-ItemProperty -LiteralPath '{path}' -Name '{prop}' "
             f"-ErrorAction SilentlyContinue).'{prop}' | Where-Object {{ $_ }}); "
@@ -105,6 +128,16 @@ def _reg_verify_statement(path: str, prop: str, set_value, rtype: str) -> str:
         )
     else:
         cmp_expr = f"-eq {int(set_value)}"
+    if "[USER SID]" in path:
+        return (
+            "$bad = @(); "
+            "Get-ChildItem 'Registry::HKEY_USERS' -ErrorAction SilentlyContinue | "
+            "ForEach-Object { "
+            f"$p = '{path}'.Replace('[USER SID]', $_.PSChildName); "
+            f"if (-not ((Get-ItemProperty -LiteralPath $p -Name '{prop}' "
+            f"-ErrorAction SilentlyContinue).'{prop}' {cmp_expr})) {{ $bad += $p }} }}; "
+            "if ($bad.Count -eq 0) { 'PASS' } else { 'FAIL' }"
+        )
     return (
         f"if ((Get-ItemProperty -LiteralPath '{path}' -Name '{prop}' "
         f"-ErrorAction SilentlyContinue).'{prop}' {cmp_expr}) "
@@ -240,7 +273,9 @@ _FW_FIX = {
     "outbound": ("-DefaultOutboundAction Allow", "({p}).DefaultOutboundAction -eq 'Allow'"),
     "notify": ("-NotifyOnListen False", "({p}).NotifyOnListen -eq $false"),
     "local_rules": ("-AllowLocalFirewallRules False", "({p}).AllowLocalFirewallRules -eq $false"),
-    "local_ipsec": ("-AllowLocalIPsecRules False", "({p}).AllowLocalIPsecRules -eq $false"),
+    "local_ipsec": ("-AllowLocalIPsecRules False", "({p}).AllowLocalIPSecRules -eq $false"),
+    "local_rules_yes": ("-AllowLocalFirewallRules True", "({p}).AllowLocalFirewallRules -eq $true"),
+    "local_ipsec_yes": ("-AllowLocalIPsecRules True", "({p}).AllowLocalIPSecRules -eq $true"),
     "log_name": ("-LogFileName '%systemroot%\\system32\\logfiles\\firewall\\{f}'",
                  "({p}).LogFileName -like '*{f}'"),
     "log_size": ("-LogMaxSizeKilobytes 16384", "({p}).LogMaxSizeKilobytes -ge 16384"),
@@ -272,69 +307,33 @@ for _version in INVENTORIES:
 # GENERATED: Advanced Audit Policy — Section 17 (auditpol)
 # ===================================================================
 
-# (section, subcategory, flag) — flag in {'both','success','failure'}
-_AUDIT_FIXES = [
-    ("17.1.1", "Credential Validation", "both"),
-    ("17.1.2", "Kerberos Authentication Service", "both"),
-    ("17.1.3", "Kerberos Service Ticket Operations", "both"),
-    ("17.2.1", "Application Group Management", "both"),
-    ("17.2.2", "Computer Account Management", "success"),
-    ("17.2.3", "Distribution Group Management", "success"),
-    ("17.2.4", "Other Account Management Events", "success"),
-    ("17.2.5", "Security Group Management", "success"),
-    ("17.2.6", "User Account Management", "both"),
-    ("17.3.1", "Plug and Play Events", "success"),
-    ("17.3.2", "Process Creation", "success"),
-    ("17.4.1", "Directory Service Access", "failure"),
-    ("17.4.2", "Directory Service Changes", "success"),
-    ("17.5.1", "Account Lockout", "failure"),
-    ("17.5.2", "Group Membership", "success"),
-    ("17.5.3", "Logoff", "success"),
-    ("17.5.4", "Logon", "both"),
-    ("17.5.5", "Other Logon/Logoff Events", "both"),
-    ("17.5.6", "Special Logon", "success"),
-    ("17.6.1", "Detailed File Share", "failure"),
-    ("17.6.2", "File Share", "both"),
-    ("17.6.3", "Other Object Access Events", "both"),
-    ("17.6.4", "Removable Storage", "both"),
-    ("17.7.1", "Audit Policy Change", "success"),
-    ("17.7.2", "Authentication Policy Change", "success"),
-    ("17.7.3", "Authorization Policy Change", "success"),
-    ("17.7.4", "MPSSVC Rule-Level Policy Change", "both"),
-    ("17.7.5", "Other Policy Change Events", "failure"),
-    ("17.8.1", "Sensitive Privilege Use", "both"),
-    ("17.9.1", "IPsec Driver", "both"),
-    ("17.9.2", "Other System Events", "both"),
-    ("17.9.3", "Security State Change", "success"),
-    ("17.9.4", "Security System Extension", "success"),
-    ("17.9.5", "System Integrity", "both"),
-]
-
-for _sec, _subcat, _flag in _AUDIT_FIXES:
-    if _flag == "both":
-        _set = f"auditpol /set /subcategory:\"{_subcat}\" /success:enable /failure:enable"
-        _need_s, _need_f = True, True
-    elif _flag == "success":
-        _set = f"auditpol /set /subcategory:\"{_subcat}\" /success:enable /failure:disable"
-        _need_s, _need_f = True, False
-    else:
-        _set = f"auditpol /set /subcategory:\"{_subcat}\" /success:disable /failure:enable"
-        _need_s, _need_f = False, True
-    if _need_s and _need_f:
-        _vcond = "$s -match 'Success' -and $s -match 'Failure'"
-    elif _need_s:
-        _vcond = "$s -match 'Success'"
-    else:
-        _vcond = "$s -match 'Failure'"
-    _register_all(
-        _sec,
-        description=f"Set audit policy '{_subcat}' ({_flag})",
-        statements=[_set],
-        verify_statements=[
-            f"$r = auditpol /get /subcategory:\"{_subcat}\" /r | ConvertFrom-Csv; "
-            f"$s = $r.'Inclusion Setting'; if ({_vcond}) {{ 'PASS' }} else {{ 'FAIL' }}"
-        ],
-    )
+for _version in INVENTORIES:
+    _year = _version[len("win_"):]
+    for _section, _level, _scope, _kind, _sev, _title, _spec in INVENTORIES[_version].CONTROLS:
+        if _kind != "audit":
+            continue
+        _subcat, _setting = _spec
+        _s = str(_setting).lower()
+        _need_s = "success" in _s
+        _need_f = "failure" in _s
+        if _need_s and _need_f:
+            _set = f"auditpol /set /subcategory:\"{_subcat}\" /success:enable /failure:enable"
+            _vcond = "$s -match 'Success' -and $s -match 'Failure'"
+        elif _need_s:
+            _set = f"auditpol /set /subcategory:\"{_subcat}\" /success:enable /failure:disable"
+            _vcond = "$s -match 'Success'"
+        else:
+            _set = f"auditpol /set /subcategory:\"{_subcat}\" /success:disable /failure:enable"
+            _vcond = "$s -match 'Failure'"
+        _register(WindowsHardeningTemplate(
+            check_id=f"WIN-{_year}-{_section}",
+            description=f"Set audit policy '{_subcat}' to '{_setting}'",
+            statements=[_set],
+            verify_statements=[
+                f"$r = auditpol /get /subcategory:\"{_subcat}\" /r | ConvertFrom-Csv; "
+                f"$s = $r.'Inclusion Setting'; if ({_vcond}) {{ 'PASS' }} else {{ 'FAIL' }}"
+            ],
+        ))
 
 # ===================================================================
 # DC settings that also apply to a member server

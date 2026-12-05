@@ -10,15 +10,17 @@ does the same here — nothing is hand-numbered.
 Version gate keys (the equivalent of the Linux ``rhel_10`` profile / MSSQL
 ``mssql_2022``) select the document:
 
-    win_2016  -> CIS Microsoft Windows Server 2016 Benchmark v4.0.0 (410 controls)
-    win_2019  -> CIS Microsoft Windows Server 2019 Benchmark v4.0.0 (358)
-    win_2022  -> CIS Microsoft Windows Server 2022 Benchmark v2.0.0 (337)
-    win_2025  -> CIS Microsoft Windows Server 2025 Benchmark v2.1.1 (423)
+    win_2012R2 -> CIS Microsoft Windows Server 2012 R2 Benchmark v2.2.0 (318)
+    win_2016  -> CIS Microsoft Windows Server 2016 Benchmark v4.0.0 (422 controls)
+    win_2019  -> CIS Microsoft Windows Server 2019 Benchmark v4.0.0 (363)
+    win_2022  -> CIS Microsoft Windows Server 2022 Benchmark v2.0.0 (342)
+    win_2025  -> CIS Microsoft Windows Server 2025 Benchmark v2.1.1 (428)
 
 The gate key is resolved from the collected ``CurrentBuildNumber`` /
 ``OS_VERSION`` (``_detect_version`` / ``_detect_gate``) so callers never have to
-know the build number. 2012 / 2012 R2 have no encoded document yet and are
-scored against the 2016 set; ``benchmark_version_for`` says so.
+know the build number. Windows Server 2012 (non-R2) has no encoded document of
+its own and is scored against the 2012 R2 set; ``benchmark_version_for`` says
+so.
 
 Check IDs are stable, section-based slugs (``WIN-2025-1.1.1``) shared 1:1 with
 the hardening templates. Registry-backed controls (the bulk of Sections 2.3 and
@@ -284,7 +286,9 @@ _SID = {
     "SERVICE": {"S-1-5-6"},
     "Guests": {"S-1-5-32-546"},
     "Local account": {"S-1-5-113"},
+    "Local account and member of Administrators group": {"S-1-5-114"},
     "Remote Desktop Users": {"S-1-5-32-555"},
+    "IIS_IUSRS": {"S-1-5-32-568"},
     "Window Manager\\Window Manager Group": {"S-1-5-90-0"},
     "NT SERVICE\\WdiServiceHost":
         {"S-1-5-80-3139157870-2983391045-3678747466-658725712-1809340420"},
@@ -363,11 +367,38 @@ def _reg(dump: str, path: str, prop: str) -> Any:
 
     The section is a dict of {full_path: {prop: value}}; values may be ints,
     strings or lists. Returns None when the path or property is absent.
+
+    A path containing ``[USER SID]`` is a per-user (HKU) policy: every loaded
+    user hive is collected under its real SID. The value is returned only when
+    all of those hives agree; a conflicting per-user value returns a sentinel
+    that fails every predicate, so a half-applied user policy is never scored
+    compliant.
     """
     data = _json_section(dump, "REGISTRY")
     if not isinstance(data, dict):
         return None
     want = path.rstrip("\\").lower()
+    if "[user sid]" in want:
+        prefix, suffix = want.split("[user sid]", 1)
+        values = []
+        for path_key, props in data.items():
+            key = path_key.rstrip("\\").lower()
+            if not (key.startswith(prefix) and key.endswith(suffix)):
+                continue
+            middle = key[len(prefix):len(key) - len(suffix)] if suffix else key[len(prefix):]
+            if "\\" in middle:          # the SID must be one path component
+                continue
+            if not isinstance(props, dict):
+                continue
+            values.append(props.get(prop))
+        if not values:
+            return None
+        if all(v is None for v in values):
+            return None
+        first = values[0]
+        if all(v == first for v in values[1:]):
+            return first
+        return _CONFLICTING_USER_VALUE
     for path_key, props in data.items():
         if path_key.rstrip("\\").lower() != want:
             continue
@@ -380,6 +411,11 @@ def _reg(dump: str, path: str, prop: str) -> Any:
             return props[prop]
         return None
     return None
+
+
+# A per-user value that differs between loaded hives. It is not None (so an
+# ``absent`` check does not read it as compliant) and matches no predicate.
+_CONFLICTING_USER_VALUE = object()
 
 
 def _to_int(value: Any) -> Optional[int]:
@@ -552,26 +588,26 @@ def _guest_disabled(dump: str) -> bool:
 # checks; nothing is hand-numbered any more, so a control that the document
 # moves or drops moves or drops here too.
 
-from . import cis_2016, cis_2019, cis_2022, cis_2025
+from . import cis_2012r2, cis_2016, cis_2019, cis_2022, cis_2025
 
 INVENTORIES = {
+    "win_2012R2": cis_2012r2,
     "win_2016": cis_2016,
     "win_2019": cis_2019,
     "win_2022": cis_2022,
     "win_2025": cis_2025,
 }
 
-# Gates with no encoded inventory of their own. 2012 / 2012 R2 are scored
-# against the 2016 control set; the label says so rather than implying the
-# host's own benchmark was used.
+# Gates with no encoded inventory of their own. Windows Server 2012 (non-R2)
+# is scored against the 2012 R2 control set; the label says so rather than
+# implying the host's own benchmark was used.
 _FALLBACK_INVENTORY = cis_2016
 
 BENCHMARK_VERSIONS = {year[len("win_"):]: mod.BENCHMARK_LABEL
                       for year, mod in INVENTORIES.items()}
 BENCHMARK_VERSIONS["2012"] = (
     "CIS Microsoft Windows Server 2012 R2 Benchmark v2.2.0 "
-    "(not yet encoded; scored against the 2016 control set)")
-BENCHMARK_VERSIONS["2012R2"] = BENCHMARK_VERSIONS["2012"]
+    "(Windows Server 2012 has no encoded document; scored against 2012 R2)")
 
 
 # ============================================================ #
@@ -721,23 +757,40 @@ def _mapped_and_unmapped(names):
     return mapped, unmapped
 
 
-def _build_right_rule(year, section, level, scope, severity, title, spec):
-    privilege, mode, principals = spec
+def _right_check(privilege, mode, principals):
+    """A predicate for one privilege/mode/principal-set combination."""
     mapped, unmapped = _mapped_and_unmapped(list(principals))
-
     if mode == "empty":
-        check = lambda d, p=privilege: _rights_empty(d, p)
-    elif unmapped:
+        return (lambda d, p=privilege: _rights_empty(d, p)), unmapped
+    if unmapped:
         # A principal the SID table does not know (a service SID). Require the
         # same number of assignees plus every principal we can resolve; the
         # evidence prints the raw list so a reviewer can confirm the rest.
-        check = (lambda d, p=privilege, m=mapped, n=len(principals):
-                 len(_user_right_sids(d, p)) == n
-                 and m.issubset(set(_user_right_sids(d, p))))
-    elif mode == "include":
-        check = lambda d, p=privilege, m=mapped: m.issubset(set(_user_right_sids(d, p)))
+        return (lambda d, p=privilege, m=mapped, n=len(principals):
+                len(_user_right_sids(d, p)) == n
+                and m.issubset(set(_user_right_sids(d, p)))), unmapped
+    if mode == "include":
+        return (lambda d, p=privilege, m=mapped:
+                m.issubset(set(_user_right_sids(d, p)))), unmapped
+    return (lambda d, p=privilege, m=mapped:
+            set(_user_right_sids(d, p)) == m), unmapped
+
+
+def _build_right_rule(year, section, level, scope, severity, title, spec):
+    privilege, mode, principals = spec
+
+    if mode == "per_scope":
+        # The 2012 R2 document states a different assignment for domain
+        # controllers and member servers under one control number.
+        by_scope = {}
+        unmapped = []
+        for role, (m, pr) in principals.items():
+            by_scope[role], um = _right_check(privilege, m, pr)
+            unmapped += um
+        check = (lambda d, c=by_scope:
+                 c["DC" if is_domain_controller(d) else "MS"](d))
     else:
-        check = lambda d, p=privilege, m=mapped: set(_user_right_sids(d, p)) == m
+        check, unmapped = _right_check(privilege, mode, principals)
 
     remediation = (
         f"User Rights Assignment > set '{title}'."
@@ -791,6 +844,9 @@ _FW_CHECKS = {
     "notify": lambda d, p: _fw_bool(_firewall_profile(d, p), "NotifyOnListen", False),
     "local_rules": lambda d, p: _fw_bool(_firewall_profile(d, p), "AllowLocalFirewallRules", False),
     "local_ipsec": lambda d, p: _fw_bool(_firewall_profile(d, p), "AllowLocalIPSecRules", False),
+    # The 2012 R2 document recommends leaving local rules merged ("Yes").
+    "local_rules_yes": lambda d, p: _fw_bool(_firewall_profile(d, p), "AllowLocalFirewallRules", True),
+    "local_ipsec_yes": lambda d, p: _fw_bool(_firewall_profile(d, p), "AllowLocalIPSecRules", True),
     "log_name": lambda d, p: _fw_logname(d, p, _FW_LOG_FILE.get(p, "")),
     "log_size": lambda d, p: _fw_int_gte(d, p, "LogMaxSizeKilobytes", 16384),
     "log_dropped": lambda d, p: _fw_bool(_firewall_profile(d, p), "LogBlocked", True),
@@ -865,13 +921,13 @@ def build_win2016_cis_rules() -> List[WindowsCISRule]:
 
 
 def build_win2012r2_cis_rules() -> List[WindowsCISRule]:
-    """Windows Server 2012 R2: the 2016 control set (its own is not encoded)."""
-    return _build_from_inventory("2012R2", _FALLBACK_INVENTORY)
+    """CIS Microsoft Windows Server 2012 R2 Benchmark v2.2.0 rule set."""
+    return _build_from_inventory("2012R2", cis_2012r2)
 
 
 def build_win2012_cis_rules() -> List[WindowsCISRule]:
-    """Windows Server 2012: the 2016 control set (its own is not encoded)."""
-    return _build_from_inventory("2012", _FALLBACK_INVENTORY)
+    """Windows Server 2012: scored against the 2012 R2 control set."""
+    return _build_from_inventory("2012", cis_2012r2)
 
 
 _VERSION_BUILDERS = {
@@ -911,7 +967,12 @@ def build_all_windows_cis_rules() -> List[WindowsCISRule]:
 # ============================================================ #
 
 def filter_rules_by_profile(rules: List[WindowsCISRule], profile: str) -> List[WindowsCISRule]:
-    """L1 returns only L1 rules (manual controls are L1); FULL returns all."""
+    """L1 returns only L1 rules (manual controls are L1); FULL returns all.
+
+    The 2012 R2 document also marks a group of controls ``NG`` (Next Generation
+    Windows Security). They are opt-in hardening, so they are scored only under
+    FULL — never silently dropped into L1.
+    """
     if profile == "L1":
         return [r for r in rules if r.level == "L1"]
     return rules

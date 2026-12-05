@@ -129,6 +129,20 @@
 
 ### Fixed
 
+- **Windows Server 2012 R2 is scored against its own benchmark, and the four newer
+  inventories match their documents control for control.** 2012 R2 had no document of its
+  own and was scored against the 2016 set; it now has 318 controls in v2.2.0's numbering
+  (including the eight user rights whose assignment differs between a domain controller
+  and a member server, and the seven opt-in `NG` Next Generation controls, which are
+  scored only under FULL). Windows Server 2012 (non-R2) is scored against 2012 R2 and the
+  label says so. In 2016/2019/2022/2025, 70–90 registry value names per edition had been
+  cut at a PDF line break (`ShutdownWithou`, `DontDisplayLas`, `AllowInputPersonalizati`),
+  so those checks read a value that does not exist and always failed; the names are now
+  read from the document, 12/5/5/5 controls the documents carry were restored (rename
+  account, logon banner, Disable IPv6, the 2016 Device Guard set), and string targets that
+  leaked the word "of" (`eq_str 'of 1'`) or accepted 0 where the document says "but not 0"
+  are corrected. Per-user (`HKU`) policy is now collected from every loaded hive and is
+  compliant only when all of them agree.
 - **Windows Server 2019 is audited and hardened against its own benchmark, and 2016/2022
   are no longer the 2025 set relabelled.** 2019 was absent from the target picker and a
   2019 build was mapped to the 2022 gate; the 2016 and 2022 builders returned the 2025
