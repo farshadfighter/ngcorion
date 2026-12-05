@@ -1,15 +1,20 @@
 """
 Docker host rules after the CIS Docker Benchmark: 1 host configuration,
 2 Docker daemon configuration, 3 daemon configuration files, 4 container
-images and build files, 5 container runtime, 6 security operations.
+images and build files, 5 container runtime, 6 security operations, 7 swarm.
 
-Numbering follows the benchmark's v1.6/v1.7 layout (swarm checks folded
-into 5.1); it was written from the benchmark's content rather than copied
-from a specific edition, so item numbers can differ slightly from the
-edition in use. Runtime checks (section 5) look at the running containers;
-with none running they pass. A daemon setting is read from daemon.json and
-the dockerd command line, and from `docker info` where Docker reports the
-effective value.
+Four editions are carried - v1.6.0, v1.7.0, v1.8.0 and v1.9.0 - and a host is
+scored against the one that covers its engine release, with that document's own
+numbering, levels and Automated/Manual designation. The documents renumber
+section 2 (v1.8.0 added the devicemapper control) and section 4 (v1.9.0 dropped
+Content trust), so a rule keeps a fixed identity and the report prints the
+number the edition in use gives it.
+
+A control the document marks Automated is scored from the collected data; one
+it marks Manual is reported with the measured state for the auditor, because
+the document says the expected state varies by environment. A daemon setting is
+read from daemon.json and the dockerd command line, and from `docker info`
+where Docker reports the effective value.
 """
 
 import re
@@ -17,6 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.modules.benchmark.rules import BenchmarkRule, json_section, parse_json, section
 
+from .audit import cis_1_6_0, cis_1_7_0, cis_1_8_0, cis_1_9_0
 from .collect import NO_DOCKER, SHELL_PATHS
 
 JSON_SECTIONS = frozenset({"DOCKER_VERSION", "DOCKER_INFO", "DAEMON_JSON", "CONTAINERS", "IMAGES"})
@@ -198,30 +204,41 @@ def image_label(d, image_id: str) -> str:
 
 # ── rule builders ────────────────────────────────────────────────────────
 
-def _rule(rules, sec, title, severity, check, evidence, remediation, sections, level="L1", manual=False,
-          unavailable=None):
-    rules.append(BenchmarkRule(
-        id=f"DKR-{sec}", section=sec, title=title, severity=severity, level=level,
-        check_fn=check, evidence_fn=evidence, remediation=remediation, description=title,
-        manual=manual, data_sections=list(sections), source="CIS", unavailable_fn=unavailable))
+# One entry per control, keyed by the number the newest document (v1.9.0) gives
+# it. The key never changes: the report prints the number the edition in use
+# actually uses, which is the same for most controls and different for a few
+# (v1.6.0's 2.8 is v1.9.0's 2.9, and so on).
+SPECS: Dict[str, Dict[str, Any]] = {}
 
 
-def _manual(rules, sec, title, severity, guidance, evidence=None, level="L1", sections=()):
-    _rule(rules, sec, title, severity, lambda d: False,
-          evidence or (lambda d: "Review on the host."), guidance, sections, level=level, manual=True)
+def _spec(key, severity, check, evidence, remediation, sections=()):
+    SPECS[key] = {"severity": severity, "check": check, "evidence": evidence,
+                  "remediation": remediation, "sections": list(sections)}
 
 
-def _per_container(rules, sec, title, severity, bad, describe, remediation, level="L1", sections=("CONTAINERS",)):
+def _manual(key, severity, guidance, evidence=None, sections=()):
+    _spec(key, severity, lambda d: False, evidence or (lambda d: "Review on the host."), guidance, sections)
+
+
+def _per_container(key, severity, bad, describe, remediation, sections=("CONTAINERS",)):
     """A runtime check every running container must pass."""
     def offenders(d):
         return [c for c in containers(d) if bad(c, d)]
-    _rule(rules, sec, title, severity, lambda d: not offenders(d),
-          lambda d: (f"{len(containers(d))} running containers; not compliant: "
-                     + _names(f"{name_of(c)} ({describe(c, d)})" for c in offenders(d))),
-          remediation, sections, level=level)
+
+    def evidence(d):
+        running = containers(d)
+        if not running:
+            return "No running container on this host, so there is nothing to judge."
+        bad_ones = offenders(d)
+        if not bad_ones:
+            return f"All {len(running)} running containers meet this check."
+        return (f"{len(running)} running containers; not compliant: "
+                + _names(f"{name_of(c)} ({describe(c, d)})" for c in bad_ones))
+
+    _spec(key, severity, lambda d: not offenders(d), evidence, remediation, sections)
 
 
-def _audit_rule(rules, sec, tag, label, level="L2"):
+def _audit_rule(key, tag, label):
     def state(d):
         path, exists = audit_paths(d).get(tag, ("", False))
         return path, exists
@@ -246,12 +263,12 @@ def _audit_rule(rules, sec, tag, label, level="L2"):
             return f"{path}: auditd is not installed (auditctl not found)"
         return f"{path}: audit watch {'present' if watched(d, path) else 'missing'}"
 
-    _rule(rules, sec, f"Ensure auditing is configured for Docker files and directories - {label}", "low",
-          check, evidence, f"Add '-w {label} -k docker' to /etc/audit/rules.d/docker.rules and load it (augenrules --load).",
-          ["AUDIT_RULES", "AUDIT_PATHS"], level=level)
+    _spec(key, "low", check, evidence,
+          f"Add '-w {label} -k docker' to /etc/audit/rules.d/docker.rules and load it (augenrules --load).",
+          ["AUDIT_RULES", "AUDIT_PATHS"])
 
 
-def _file_rule(rules, sec, tag, label, owner=None, group=None, mode=None, severity="medium", level="L1"):
+def _file_rule(key, tag, label, owner=None, group=None, mode=None, severity="medium"):
     def bad_entries(d):
         """Files of this tag whose owner or mode is not as required."""
         out = []
@@ -268,19 +285,19 @@ def _file_rule(rules, sec, tag, label, owner=None, group=None, mode=None, severi
         return [p for p, *_rest, kind in files(d).get(tag, []) if kind != "missing"]
 
     if owner:
-        title = f"Ensure that the {label} ownership is set to {owner}:{group}"
         remediation = f"chown {owner}:{group} {label}"
     else:
-        title = f"Ensure that {label} permissions are set to {mode:o} or more restrictive"
         remediation = f"chmod {mode:o} {label}"
-    _rule(rules, sec, title, severity, lambda d: not bad_entries(d),
+    _spec(key, severity, lambda d: not bad_entries(d),
           lambda d: (f"Not compliant: {_names(bad_entries(d))}" if bad_entries(d)
                      else f"Compliant: {_names(present(d))}" if present(d) else f"{label}: not present on this host"),
-          remediation, ["FILES"], level=level)
+          remediation, ["FILES"])
 
 
 # ── the benchmark ────────────────────────────────────────────────────────
 
+# The paths auditd should watch. The key is the control's number in every
+# edition: section 1 has never been renumbered.
 AUDITED = (
     ("1.1.3", "dockerd", "/usr/bin/dockerd"), ("1.1.4", "run_containerd", "/run/containerd"),
     ("1.1.5", "docker_root", "/var/lib/docker"), ("1.1.6", "etc_docker", "/etc/docker"),
@@ -294,6 +311,8 @@ AUDITED = (
 )
 assert {tag for _s, tag, _l in AUDITED} == set(SHELL_PATHS)
 
+# (key, tag, label, owner, group, mode, severity). v1.6.0-v1.9.0 number section
+# 3 identically; only the title wording differs.
 FILE_RULES = (
     ("3.1", "docker_service", "docker.service file", "root", "root", None, "medium"),
     ("3.2", "docker_service", "docker.service file", None, None, 0o644, "medium"),
@@ -311,12 +330,12 @@ FILE_RULES = (
     ("3.14", "tlskey", "Docker server certificate key file", None, None, 0o400, "high"),
     ("3.15", "docker_sock", "Docker socket file", "root", "docker", None, "high"),
     ("3.16", "docker_sock", "Docker socket file", None, None, 0o660, "high"),
-    ("3.17", "daemon_json", "daemon.json file", "root", "root", None, "medium", "L2"),
-    ("3.18", "daemon_json", "daemon.json file", None, None, 0o644, "medium", "L2"),
-    ("3.19", "default_docker", "/etc/default/docker file", "root", "root", None, "medium", "L2"),
-    ("3.20", "default_docker", "/etc/default/docker file", None, None, 0o644, "medium", "L2"),
-    ("3.21", "sysconfig_docker", "/etc/sysconfig/docker file", "root", "root", None, "medium", "L2"),
-    ("3.22", "sysconfig_docker", "/etc/sysconfig/docker file", None, None, 0o644, "medium", "L2"),
+    ("3.17", "daemon_json", "daemon.json file", "root", "root", None, "medium"),
+    ("3.18", "daemon_json", "daemon.json file", None, None, 0o644, "medium"),
+    ("3.19", "default_docker", "/etc/default/docker file", "root", "root", None, "medium"),
+    ("3.20", "default_docker", "/etc/default/docker file", None, None, 0o644, "medium"),
+    ("3.21", "sysconfig_docker", "/etc/sysconfig/docker file", None, None, 0o644, "medium"),
+    ("3.22", "sysconfig_docker", "/etc/sysconfig/docker file", "root", "root", None, "medium"),
     ("3.23", "containerd_sock", "Containerd socket file", "root", "root", None, "high"),
     ("3.24", "containerd_sock", "Containerd socket file", None, None, 0o660, "high"),
 )
@@ -408,300 +427,388 @@ def _uses_add(lines: List[str]) -> bool:
 SECRET_IN_HISTORY = re.compile(r"\b[A-Z0-9_]*(PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|PRIVATE_KEY)[A-Z0-9_]*=", re.I)
 
 
-def build_rules() -> List[BenchmarkRule]:
-    """All CIS Docker rules, in the benchmark's order: host, daemon, daemon files, images, container
-    runtime, operations, Swarm.
-    """
-    r: List[BenchmarkRule] = []
-    C = ["CONTAINERS"]
+def _register_specs() -> None:
+    """The checks of every control, in the newest document's order."""
 
     # 1 Host configuration ────────────────────────────────────────────────
-    _rule(r, "1.1.1", "Ensure a separate partition for containers has been created", "medium",
+    _spec("1.1.1", "medium",
           lambda d: (host(d).get("root") or "").split("|")[1:2] == ["separate"],
           lambda d: "Docker root: " + (host(d).get("root") or "unknown").replace("|", " · "),
           "Mount the Docker root directory (DockerRootDir) on its own partition or logical volume.", ["HOST"])
-    _manual(r, "1.1.2", "Ensure only trusted users are allowed to control Docker daemon", "high",
-            "Members of the docker group have root-equivalent access; keep only administrators in it (gpasswd -d <user> docker).",
-            lambda d: "docker group: " + (host(d).get("group") or "unknown"), sections=["HOST"])
-    for sec, tag, label in AUDITED:
-        _audit_rule(r, sec, tag, label, level="L1" if sec in ("1.1.3", "1.1.4", "1.1.5", "1.1.6") else "L2")
-    _manual(r, "1.2.1", "Ensure the container host has been Hardened", "medium",
+    _manual("1.1.2", "high",
+            "Members of the docker group have root-equivalent access; keep only administrators in it "
+            "(gpasswd -d <user> docker).",
+            lambda d: "docker group: " + (host(d).get("group") or "unknown"), ["HOST"])
+    for key, tag, label in AUDITED:
+        _audit_rule(key, tag, label)
+    _manual("1.2.1", "medium",
             "Harden the host OS (CIS Linux benchmark); run the Linux audit on this host.",
-            lambda d: section(d, "OS_RELEASE").splitlines()[0] if section(d, "OS_RELEASE") else "", sections=["OS_RELEASE"])
-    _manual(r, "1.2.2", "Ensure that the version of Docker is up to date", "medium",
+            lambda d: section(d, "OS_RELEASE").splitlines()[0] if section(d, "OS_RELEASE") else "",
+            ["OS_RELEASE"])
+    _manual("1.2.2", "medium",
             "Compare with the current Docker Engine release and the CVE findings for this asset.",
-            lambda d: f"Docker Engine {(version(d).get('Server') or {}).get('Version')}", sections=["DOCKER_VERSION"])
+            lambda d: f"Docker Engine {(version(d).get('Server') or {}).get('Version')}", ["DOCKER_VERSION"])
 
     # 2 Docker daemon configuration ───────────────────────────────────────
-    _manual(r, "2.1", "Run the Docker daemon as a non-root user, if possible", "medium",
+    _manual("2.1", "medium",
             "Consider rootless mode (dockerd-rootless-setuptool.sh install) where its limitations are acceptable.",
-            lambda d: f"rootless = {_sec(d, 'rootless')}", sections=["DOCKER_INFO"])
-    _rule(r, "2.2", "Ensure network traffic is restricted between containers on the default bridge", "medium",
+            lambda d: f"rootless = {_sec(d, 'rootless')}", ["DOCKER_INFO"])
+    _spec("2.2", "medium",
           lambda d: _icc_effective(d) in (None, "false"),
           lambda d: (f"default bridge enable_icc = {_icc_effective(d)}; configured icc = {setting(d, 'icc')}"
                      + (" (configured, not yet in effect: the default bridge keeps its setting until Docker "
                         "restarts with no container attached to it)"
                         if bool_setting(d, "icc") is False and _icc_effective(d) == "true" else "")),
           "Set \"icc\": false in /etc/docker/daemon.json and restart Docker.", ["NETWORKS", "DAEMON_JSON"])
-    _rule(r, "2.3", "Ensure the logging level is set to 'info'", "low",
+    _spec("2.3", "low",
           lambda d: str(setting(d, "log-level") or "info").lower() == "info" and not info(d).get("Debug"),
           lambda d: f"log-level = {setting(d, 'log-level') or 'info (default)'}, debug = {info(d).get('Debug')}",
           "Set \"log-level\": \"info\" in daemon.json (or remove it).", ["DAEMON_JSON", "DOCKER_INFO"])
-    _rule(r, "2.4", "Ensure Docker is allowed to make changes to iptables", "medium",
+    _spec("2.4", "medium",
           lambda d: bool_setting(d, "iptables") is not False,
           lambda d: f"iptables = {setting(d, 'iptables') if setting(d, 'iptables') is not None else 'true (default)'}",
           "Remove \"iptables\": false (and --iptables=false) so Docker manages its firewall rules.", ["DAEMON_JSON"])
-    _rule(r, "2.5", "Ensure insecure registries are not used", "high",
+    _spec("2.5", "high",
           lambda d: not _insecure(d) and not daemon(d).get("insecure-registries"),
           lambda d: f"insecure registries: {_names(_insecure(d) or daemon(d).get('insecure-registries') or [])}",
           "Remove insecure-registries; give each registry a trusted TLS certificate.", ["DOCKER_INFO", "DAEMON_JSON"])
-    _rule(r, "2.6", "Ensure aufs storage driver is not used", "medium",
+    _spec("2.6", "medium",
           lambda d: info(d).get("Driver") != "aufs", lambda d: f"storage driver = {info(d).get('Driver')}",
           "Move to overlay2 (or the containerd snapshotter).", ["DOCKER_INFO"])
-    _rule(r, "2.7", "Ensure devicemapper storage driver is not used", "medium",
+    _spec("2.7", "medium",
           lambda d: info(d).get("Driver") != "devicemapper", lambda d: f"storage driver = {info(d).get('Driver')}",
           "Move to overlay2 (or the containerd snapshotter).", ["DOCKER_INFO"])
-    _rule(r, "2.8", "Ensure TLS authentication for Docker daemon is configured", "high", _tls_ok,
+    _spec("2.8", "high", _tls_ok,
           lambda d: (f"TCP listeners: {_names(_tcp_hosts(d))}; tlsverify = {setting(d, 'tlsverify')}"
                      if _tcp_hosts(d) else "The daemon listens on the local socket only"),
-          "Give a TCP listener tlsverify with tlscacert, tlscert and tlskey, or remove it.", ["DAEMON_JSON", "DOCKERD_ARGS"])
-    _manual(r, "2.9", "Ensure the default ulimit is configured appropriately", "low",
+          "Give a TCP listener tlsverify with tlscacert, tlscert and tlskey, or remove it.",
+          ["DAEMON_JSON", "DOCKERD_ARGS"])
+    _manual("2.9", "low",
             "Set default-ulimits (nofile, nproc) in daemon.json to values the workloads need.",
-            lambda d: f"default-ulimits = {setting(d, 'default-ulimits', 'default-ulimit')}", sections=["DAEMON_JSON"])
-    _rule(r, "2.10", "Enable user namespace support", "medium",
+            lambda d: f"default-ulimits = {setting(d, 'default-ulimits', 'default-ulimit')}", ["DAEMON_JSON"])
+    _spec("2.10", "medium",
           lambda d: _sec(d, "userns") or bool(setting(d, "userns-remap")),
           lambda d: f"userns active = {_sec(d, 'userns')}; userns-remap = {setting(d, 'userns-remap')}",
-          "Set \"userns-remap\": \"default\" in daemon.json and restart Docker.", ["DOCKER_INFO", "DAEMON_JSON"], level="L2")
-    _manual(r, "2.11", "Ensure the default cgroup usage has been confirmed", "low",
+          "Set \"userns-remap\": \"default\" in daemon.json and restart Docker.", ["DOCKER_INFO", "DAEMON_JSON"])
+    _manual("2.11", "low",
             "Leave cgroup-parent at its default unless a specific cgroup is required.",
-            lambda d: f"cgroup-parent = {setting(d, 'cgroup-parent') or 'default'}", level="L2", sections=["DAEMON_JSON"])
-    _manual(r, "2.12", "Ensure base device size is not changed until needed", "low",
+            lambda d: f"cgroup-parent = {setting(d, 'cgroup-parent') or 'default'}", ["DAEMON_JSON"])
+    _manual("2.12", "low",
             "Do not set dm.basesize unless needed.",
-            lambda d: f"storage-opts = {setting(d, 'storage-opts', 'storage-opt')}", level="L2", sections=["DAEMON_JSON"])
-    _rule(r, "2.13", "Ensure that authorization for Docker client commands is enabled", "medium",
+            lambda d: f"storage-opts = {setting(d, 'storage-opts', 'storage-opt')}", ["DAEMON_JSON"])
+    _spec("2.13", "medium",
           lambda d: bool(setting(d, "authorization-plugins", "authorization-plugin")),
           lambda d: f"authorization-plugins = {setting(d, 'authorization-plugins', 'authorization-plugin')}",
-          "Install an authorization plugin and list it in authorization-plugins.", ["DAEMON_JSON"], level="L2")
-    _rule(r, "2.14", "Ensure centralized and remote logging is configured", "medium",
+          "Install an authorization plugin and list it in authorization-plugins.", ["DAEMON_JSON"])
+    _spec("2.14", "medium",
           lambda d: str(info(d).get("LoggingDriver") or "") not in LOCAL_LOG_DRIVERS,
           lambda d: f"logging driver = {info(d).get('LoggingDriver')}",
-          "Set log-driver to a remote driver (syslog with syslog-address, gelf, fluentd, ...).", ["DOCKER_INFO"], level="L2")
-    _rule(r, "2.15", "Ensure containers are restricted from acquiring new privileges", "medium",
+          "Set log-driver to a remote driver (syslog with syslog-address, gelf, fluentd, ...).", ["DOCKER_INFO"])
+    _spec("2.15", "medium",
           lambda d: bool_setting(d, "no-new-privileges") is True,
           lambda d: f"no-new-privileges = {setting(d, 'no-new-privileges')}",
           "Set \"no-new-privileges\": true in daemon.json and restart Docker.", ["DAEMON_JSON"])
-    _rule(r, "2.16", "Ensure live restore is enabled", "low",
+    _spec("2.16", "low",
           lambda d: info(d).get("LiveRestoreEnabled") is True,
           lambda d: f"LiveRestoreEnabled = {info(d).get('LiveRestoreEnabled')}",
           "Set \"live-restore\": true in daemon.json (not with swarm mode).", ["DOCKER_INFO"])
-    _rule(r, "2.17", "Ensure Userland Proxy is Disabled", "low",
+    _spec("2.17", "low",
           lambda d: bool_setting(d, "userland-proxy") is False,
           lambda d: f"userland-proxy = {setting(d, 'userland-proxy') if setting(d, 'userland-proxy') is not None else 'true (default)'}",
           "Set \"userland-proxy\": false in daemon.json and restart Docker.", ["DAEMON_JSON"])
-    _manual(r, "2.18", "Ensure that a daemon-wide custom seccomp profile is applied if appropriate", "low",
-            "Apply a custom seccomp profile (seccomp-profile) only where the default one is too permissive for the workloads.",
-            lambda d: "security options: " + _names(security_options(d)), level="L2", sections=["DOCKER_INFO"])
-    _rule(r, "2.19", "Ensure that experimental features are not implemented in production", "low",
+    _manual("2.18", "low",
+            "Apply a custom seccomp profile (seccomp-profile) only where the default one is too permissive "
+            "for the workloads.",
+            lambda d: "security options: " + _names(security_options(d)), ["DOCKER_INFO"])
+    _spec("2.19", "low",
           lambda d: info(d).get("ExperimentalBuild") is not True,
           lambda d: f"ExperimentalBuild = {info(d).get('ExperimentalBuild')}",
           "Remove \"experimental\": true from daemon.json.", ["DOCKER_INFO"])
 
     # 3 Docker daemon configuration files ─────────────────────────────────
-    for row in FILE_RULES:
-        sec, tag, label, owner, group, mode, sev, *lvl = row
-        _file_rule(r, sec, tag, label, owner, group, mode, sev, *lvl)
+    for key, tag, label, owner, group, mode, severity in FILE_RULES:
+        _file_rule(key, tag, label, owner, group, mode, severity)
 
     # 4 Container images and build file ───────────────────────────────────
-    _per_container(r, "4.1", "Ensure that a user for the container has been created", "medium",
+    _per_container("4.1", "medium",
                    lambda c, d: str(c.get("User") or "") in ("", "0", "root", "0:0", "root:root"),
                    lambda c, d: f"user {c.get('User') or 'root (default)'}",
                    "Add a USER instruction to the Dockerfile (or run with --user).")
-    _manual(r, "4.2", "Ensure that containers use only trusted base images", "high",
+    _manual("4.2", "high",
             "Pull only from trusted registries and verify image provenance.",
             lambda d: "images: " + _names(t for i in images(d) for t in (i.get("Tags") or ["<untagged>"])),
-            sections=["IMAGES"])
-    _manual(r, "4.3", "Ensure that unnecessary packages are not installed in the container", "medium",
+            ["IMAGES"])
+    _manual("4.3", "medium",
             "Build minimal images (slim/distroless bases, no tools the service does not need).")
-    _manual(r, "4.4", "Ensure images are scanned and rebuilt to include security patches", "high",
+    _manual("4.4", "high",
             "Scan images regularly and rebuild them on patched base images.",
             lambda d: "image build dates: " + _names(f"{(i.get('Tags') or ['<untagged>'])[0]} ({str(i.get('Created'))[:10]})"
-                                                       for i in images(d)), sections=["IMAGES"])
-    _rule(r, "4.5", "Ensure that HEALTHCHECK instructions have been added to container images", "low",
+                                                     for i in images(d)), ["IMAGES"])
+    # v1.9.0 dropped the Content trust control; v1.6.0-v1.8.0 carry it as 4.5 and
+    # number the rest of section 4 one higher.
+    _manual("4.5CT", "high",
+            "Set DOCKER_CONTENT_TRUST=1 for the accounts that build and pull images and sign the images "
+            "(docker trust sign).",
+            lambda d: f"DOCKER_CONTENT_TRUST in the shell profile: {host(d).get('content_trust') or 'not set'}",
+            ["HOST"])
+    _spec("4.5", "low",
           lambda d: not [i for i in images(d) if i.get("Tags") and not i.get("Healthcheck")],
           lambda d: "Images without HEALTHCHECK: " + _names(
               i["Tags"][0] for i in images(d) if i.get("Tags") and not i.get("Healthcheck")),
           "Add a HEALTHCHECK instruction to each image's Dockerfile.", ["IMAGES"])
-    _rule(r, "4.6", "Ensure update instructions are not used alone in Dockerfiles", "low",
+    _spec("4.6", "low",
           lambda d: not [i for i, h in history(d).items() if _update_alone(h)],
           lambda d: "Images with a lone update instruction: " + _names(
               image_label(d, i) for i, h in history(d).items() if _update_alone(h)),
           "Combine the update with the install in one RUN instruction.", ["IMAGE_HISTORY"])
-    _manual(r, "4.7", "Ensure setuid and setgid permissions are removed", "medium",
-            "Remove setuid/setgid bits in the Dockerfile (find / -perm /6000 -type f -exec chmod a-s {} +).", level="L2")
-    _rule(r, "4.8", "Ensure that COPY is used instead of ADD in Dockerfiles", "low",
+    _manual("4.7", "medium",
+            "Remove setuid/setgid bits in the Dockerfile (find / -perm /6000 -type f -exec chmod a-s {} +).")
+    _spec("4.8", "low",
           lambda d: not [i for i, h in history(d).items() if _uses_add(h)],
           lambda d: "Images built with ADD: " + _names(image_label(d, i) for i, h in history(d).items() if _uses_add(h)),
           "Use COPY instead of ADD in the Dockerfiles.", ["IMAGE_HISTORY"])
-    _manual(r, "4.9", "Ensure secrets are not stored in Dockerfiles", "high",
+    _manual("4.9", "high",
             "Pass secrets at run time (docker secrets, BuildKit --secret), never as ENV or ARG.",
             lambda d: "Image history with secret-like build arguments: " + _names(
                 image_label(d, i) for i, h in history(d).items() if any(SECRET_IN_HISTORY.search(x) for x in h)),
-            sections=["IMAGE_HISTORY"])
-    _manual(r, "4.10", "Ensure only verified packages are installed", "medium",
-            "Install packages only from signed repositories (GPG-verified).", level="L2")
-    _manual(r, "4.11", "Ensure all signed artifacts are validated", "medium",
-            "Validate signatures of artifacts copied into images.")
+            ["IMAGE_HISTORY"])
+    _manual("4.10", "medium", "Install packages only from signed repositories (GPG-verified).")
+    _manual("4.11", "medium", "Validate signatures of artifacts copied into images.")
 
     # 5 Container runtime ─────────────────────────────────────────────────
-    _rule(r, "5.1", "Ensure swarm mode is not Enabled, if not needed", "medium",
+    _spec("5.1", "medium",
           lambda d: ((info(d).get("Swarm") or {}).get("LocalNodeState") or "inactive") != "active",
           lambda d: f"Swarm LocalNodeState = {(info(d).get('Swarm') or {}).get('LocalNodeState')}",
           "If the host is not part of a swarm on purpose: docker swarm leave.", ["DOCKER_INFO"])
-    _per_container(r, "5.2", "Ensure that, if applicable, an AppArmor Profile is enabled", "medium",
+    _per_container("5.2", "medium",
                    lambda c, d: _sec(d, "apparmor") and str(c.get("AppArmorProfile") or "") in ("", "unconfined"),
                    lambda c, d: f"AppArmor profile {c.get('AppArmorProfile') or 'none'}",
                    "Run containers with an AppArmor profile (docker-default or a custom one).",
                    sections=("CONTAINERS", "DOCKER_INFO"))
-    _per_container(r, "5.3", "Ensure that, if applicable, SELinux security options are set", "medium",
+    _per_container("5.3", "medium",
                    lambda c, d: _sec(d, "selinux") and not any(o.startswith("label") for o in _secopts(c)),
                    lambda c, d: f"security options {_secopts(c) or 'none'}",
-                   "Run containers with --security-opt label=... on SELinux hosts.", level="L2",
+                   "Run containers with --security-opt label=... on SELinux hosts.",
                    sections=("CONTAINERS", "DOCKER_INFO"))
-    _per_container(r, "5.4", "Ensure that Linux kernel capabilities are restricted within containers", "high",
+    _per_container("5.4", "high",
                    lambda c, d: bool(_added_caps(c)), lambda c, d: f"added {', '.join(_added_caps(c))}",
                    "Drop all capabilities and add back only the ones needed (--cap-drop=all --cap-add=...).")
-    _per_container(r, "5.5", "Ensure that privileged containers are not used", "high",
+    _per_container("5.5", "high",
                    lambda c, d: bool(_hc(c).get("Privileged")), lambda c, d: "privileged",
                    "Run the container without --privileged.")
-    _per_container(r, "5.6", "Ensure sensitive host system directories are not mounted on containers", "high",
+    _per_container("5.6", "high",
                    lambda c, d: bool(_sensitive_mounts(c)), lambda c, d: _names(_sensitive_mounts(c)),
                    "Do not bind-mount /, /boot, /dev, /etc, /lib, /proc, /sys or /usr.")
-    _per_container(r, "5.7", "Ensure sshd is not run within containers", "medium",
+    _per_container("5.7", "medium",
                    lambda c, d: "sshd" in procs(d).get(str(c.get("Id", ""))[:12], []), lambda c, d: "runs sshd",
                    "Remove sshd from the image; use docker exec for access.", sections=("CONTAINERS", "CONTAINER_PROCS"))
-    _per_container(r, "5.8", "Ensure privileged ports are not mapped within containers", "medium",
+    _per_container("5.8", "medium",
                    lambda c, d: any(p[2].isdigit() and int(p[2]) < 1024 for p in _ports(c)),
                    lambda c, d: _names(f"{p[2]}->{p[0]}" for p in _ports(c) if p[2].isdigit() and int(p[2]) < 1024),
                    "Publish container ports on host ports above 1024 (or behind a reverse proxy).")
-    _manual(r, "5.9", "Ensure that only needed ports are open on the container", "medium",
+    _manual("5.9", "medium",
             "Publish only the ports the service needs.",
             lambda d: "published: " + _names(f"{name_of(c)} {p[1] or '*'}:{p[2]}->{p[0]}"
-                                             for c in containers(d) for p in _ports(c)), sections=C)
-    _per_container(r, "5.10", "Ensure that the host's network namespace is not shared", "high",
+                                             for c in containers(d) for p in _ports(c)))
+    _per_container("5.10", "high",
                    lambda c, d: _hc(c).get("NetworkMode") == "host", lambda c, d: "network host",
                    "Run the container without --network=host.")
-    _per_container(r, "5.11", "Ensure that the memory usage for containers is limited", "medium",
+    _per_container("5.11", "medium",
                    lambda c, d: not _hc(c).get("Memory"), lambda c, d: "no memory limit",
                    "Run with --memory (and --memory-swap).")
-    _per_container(r, "5.12", "Ensure that CPU priority is set appropriately on containers", "low",
+    _per_container("5.12", "low",
                    lambda c, d: _hc(c).get("CpuShares") in (None, 0, 1024) and not _hc(c).get("NanoCpus"),
                    lambda c, d: "no CPU shares or limit", "Run with --cpu-shares (or --cpus).")
-    _per_container(r, "5.13", "Ensure that the container's root filesystem is mounted as read only", "medium",
+    _per_container("5.13", "medium",
                    lambda c, d: not _hc(c).get("ReadonlyRootfs"), lambda c, d: "writable root filesystem",
                    "Run with --read-only and mount writable paths as volumes or tmpfs.")
-    _per_container(r, "5.14", "Ensure that incoming container traffic is bound to a specific host interface", "medium",
+    _per_container("5.14", "medium",
                    lambda c, d: any(p[1] in ("", "0.0.0.0", "::") for p in _ports(c)),
                    lambda c, d: _names(f"{p[1] or '*'}:{p[2]}" for p in _ports(c) if p[1] in ("", "0.0.0.0", "::")),
                    "Publish ports on a specific address (-p 10.0.0.5:8080:80).")
-    _per_container(r, "5.15", "Ensure that the 'on-failure' container restart policy is set to '5'", "low",
+    _per_container("5.15", "low",
                    lambda c, d: not _restart_ok(c),
                    lambda c, d: f"restart {(_hc(c).get('RestartPolicy') or {}).get('Name')}:"
                                 f"{(_hc(c).get('RestartPolicy') or {}).get('MaximumRetryCount')}",
                    "Use --restart=on-failure:5.")
-    _per_container(r, "5.16", "Ensure that the host's process namespace is not shared", "high",
+    _per_container("5.16", "high",
                    lambda c, d: _hc(c).get("PidMode") == "host", lambda c, d: "pid host", "Run without --pid=host.")
-    _per_container(r, "5.17", "Ensure that the host's IPC namespace is not shared", "high",
+    _per_container("5.17", "high",
                    lambda c, d: _hc(c).get("IpcMode") == "host", lambda c, d: "ipc host", "Run without --ipc=host.")
-    _per_container(r, "5.18", "Ensure that host devices are not directly exposed to containers", "medium",
+    _per_container("5.18", "medium",
                    lambda c, d: bool(_hc(c).get("Devices")),
                    lambda c, d: _names(x.get("PathOnHost") for x in _hc(c).get("Devices") or []),
                    "Do not pass host devices with --device unless required.")
-    _manual(r, "5.19", "Ensure that the default ulimit is overwritten at run time if needed", "low",
+    _manual("5.19", "low",
             "Override ulimits per container only where needed.",
             lambda d: "overrides: " + _names(f"{name_of(c)} {_hc(c).get('Ulimits')}" for c in containers(d)
-                                             if _hc(c).get("Ulimits")), sections=C)
-    _per_container(r, "5.20", "Ensure mount propagation mode is not set to shared", "medium",
+                                             if _hc(c).get("Ulimits")))
+    _per_container("5.20", "medium",
                    lambda c, d: any(m.get("Propagation") in ("shared", "rshared") for m in c.get("Mounts") or []),
                    lambda c, d: "shared mount propagation", "Do not mount volumes with shared propagation.")
-    _per_container(r, "5.21", "Ensure that the host's UTS namespace is not shared", "medium",
+    _per_container("5.21", "medium",
                    lambda c, d: _hc(c).get("UTSMode") == "host", lambda c, d: "uts host", "Run without --uts=host.")
-    _per_container(r, "5.22", "Ensure the default seccomp profile is not Disabled", "high",
+    _per_container("5.22", "high",
                    lambda c, d: any(re.match(r"seccomp[=:]unconfined", o) for o in _secopts(c)),
                    lambda c, d: "seccomp unconfined", "Run without --security-opt seccomp=unconfined.")
-    _manual(r, "5.23", "Ensure that docker exec commands are not used with the privileged option", "high",
-            "Do not use docker exec --privileged; review audit logs for its use.", level="L2")
-    _manual(r, "5.24", "Ensure that docker exec commands are not used with the user=root option", "medium",
-            "Do not use docker exec --user=root; review audit logs for its use.", level="L2")
-    _per_container(r, "5.25", "Ensure that cgroup usage is confirmed", "low",
+    _manual("5.23", "high", "Do not use docker exec --privileged; review audit logs for its use.")
+    _manual("5.24", "medium", "Do not use docker exec --user=root; review audit logs for its use.")
+    _per_container("5.25", "low",
                    lambda c, d: bool(_hc(c).get("CgroupParent")),
                    lambda c, d: f"cgroup parent {_hc(c).get('CgroupParent')}",
                    "Leave --cgroup-parent at the default unless required.")
-    _per_container(r, "5.26", "Ensure that the container is restricted from acquiring additional privileges", "high",
+    _per_container("5.26", "high",
                    lambda c, d: bool_setting(d, "no-new-privileges") is not True and not any(
                        re.match(r"no-new-privileges(?:[=:]true)?$", o) for o in _secopts(c)),
                    lambda c, d: "no-new-privileges not set",
                    "Run with --security-opt=no-new-privileges (or set it daemon-wide).",
                    sections=("CONTAINERS", "DAEMON_JSON"))
-    _per_container(r, "5.27", "Ensure that container health is checked at runtime", "low",
+    _per_container("5.27", "low",
                    lambda c, d: not c.get("Health"), lambda c, d: "no health check",
                    "Give the image a HEALTHCHECK or run with --health-cmd.")
-    _manual(r, "5.28", "Ensure that Docker commands always make use of the latest version of their image", "low",
+    _manual("5.28", "low",
             "Pull images before running them and pin by digest where reproducibility matters.")
-    _per_container(r, "5.29", "Ensure that the PIDs cgroup limit is used", "medium",
+    _per_container("5.29", "medium",
                    lambda c, d: not (_hc(c).get("PidsLimit") or 0) > 0, lambda c, d: "no PIDs limit",
                    "Run with --pids-limit.")
-    _per_container(r, "5.30", "Ensure that Docker's default bridge 'docker0' is not used", "low",
+    _per_container("5.30", "low",
                    lambda c, d: "bridge" in (c.get("Networks") or []), lambda c, d: "on the default bridge",
-                   "Attach containers to user-defined networks.", level="L2")
-    _per_container(r, "5.31", "Ensure that the host's user namespaces are not shared", "medium",
+                   "Attach containers to user-defined networks.")
+    _per_container("5.31", "medium",
                    lambda c, d: _hc(c).get("UsernsMode") == "host", lambda c, d: "userns host",
                    "Run without --userns=host.")
-    _per_container(r, "5.32", "Ensure that the Docker socket is not mounted inside any containers", "high",
+    _per_container("5.32", "high",
                    lambda c, d: any("docker.sock" in str(m.get("Source") or "") for m in c.get("Mounts") or []),
                    lambda c, d: "docker.sock mounted", "Do not mount /var/run/docker.sock into containers.")
 
     # 6 Docker security operations ────────────────────────────────────────
-    _manual(r, "6.1", "Ensure that image sprawl is avoided", "low",
+    _manual("6.1", "low",
             "Remove images that no container uses (docker image prune -a after review).",
-            lambda d: f"{host(d).get('images')} images, {host(d).get('dangling')} dangling", sections=["HOST"])
-    _manual(r, "6.2", "Ensure that container sprawl is avoided", "low",
+            lambda d: f"{host(d).get('images')} images, {host(d).get('dangling')} dangling", ["HOST"])
+    _manual("6.2", "low",
             "Remove stopped containers that are no longer needed (docker container prune after review).",
             lambda d: f"{host(d).get('containers_all')} containers, {host(d).get('containers_running')} running",
-            sections=["HOST"])
+            ["HOST"])
+
     # 7 Swarm configuration ───────────────────────────────────────────────
-    _manual(r, "7.1", "Ensure that the minimum number of manager nodes have been created in a swarm", "medium",
+    _manual("7.1", "medium",
             "Run an odd number of manager nodes (at least three) so the swarm keeps a quorum.")
-    _manual(r, "7.2", "Ensure that swarm services are bound to a specific host interface", "medium",
+    _manual("7.2", "medium",
             "Publish service ports on a named host interface (--publish mode=host,target=<port>,published=<port>,...).")
-    _manual(r, "7.3", "Ensure that all Docker swarm overlay networks are encrypted", "medium",
-            "Create overlay networks with --opt encrypted.")
-    _manual(r, "7.4", "Ensure that Docker's secret management commands are used for managing secrets in a swarm cluster", "medium",
+    _manual("7.3", "medium", "Create overlay networks with --opt encrypted.")
+    _manual("7.4", "medium",
             "Store secrets with docker secret create instead of environment variables or files.")
-    _manual(r, "7.5", "Ensure that swarm manager is run in auto-lock mode", "medium",
-            "Enable auto-lock: docker swarm update --autolock=true.")
-    _manual(r, "7.6", "Ensure that the swarm manager auto-lock key is rotated periodically", "low",
-            "Rotate the key with docker swarm unlock-key --rotate on a schedule.")
-    _manual(r, "7.7", "Ensure that node certificates are rotated as appropriate", "low",
+    _manual("7.5", "medium", "Enable auto-lock: docker swarm update --autolock=true.")
+    _manual("7.6", "low", "Rotate the key with docker swarm unlock-key --rotate on a schedule.")
+    _manual("7.7", "low",
             "Set --dispatcher-heartbeat and --max-snapshots / --snapshot-interval so node certificates rotate.")
-    _manual(r, "7.8", "Ensure that CA certificates are rotated as appropriate", "low",
-            "Rotate the swarm CA with docker swarm ca --rotate.")
-    _manual(r, "7.9", "Ensure that management plane traffic is separated from data plane traffic", "medium",
+    _manual("7.8", "low", "Rotate the swarm CA with docker swarm ca --rotate.")
+    _manual("7.9", "medium",
             "Use --data-path-addr / --data-path-port so service traffic does not share the management plane.")
-    return r
+
+
+_register_specs()
+
+
+# ── editions ─────────────────────────────────────────────────────────────
+
+# Every document uploaded for this family, newest last. All four number section 1
+# and section 3 identically; section 2 gained the devicemapper control in v1.8.0
+# (which moved the controls after it up by one), and v1.9.0 dropped the Content
+# trust control from section 4 and renumbered the rest.
+EDITIONS = {
+    cis_1_6_0.BENCHMARK: cis_1_6_0,
+    cis_1_7_0.BENCHMARK: cis_1_7_0,
+    cis_1_8_0.BENCHMARK: cis_1_8_0,
+    cis_1_9_0.BENCHMARK: cis_1_9_0,
+}
+NEWEST = cis_1_9_0.BENCHMARK
+
+
+def release_of(dump: str) -> Tuple[int, int, int]:
+    """The Docker Engine release the daemon reports: "24.0.7" -> (24, 0, 7)."""
+    v = str((version(dump).get("Server") or {}).get("Version") or "")
+    m = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", v)
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)) if m else (0, 0, 0)
+
+
+def edition_for(release: Tuple[int, int, int]) -> Optional[str]:
+    """The document that covers this engine release, or None when none does.
+
+    The documents state the engine they were written for: v1.6.0 names 20.10 and
+    the three later ones all name 26.1. So an engine below 26.1 is scored against
+    v1.6.0 - the only document whose audience statement covers it - and 26.1 or
+    later against the newest document, which is what CIS itself tells an assessor
+    to do when more than one applies.
+    """
+    if release >= (26, 1, 0):
+        return cis_1_9_0.BENCHMARK
+    if release >= (20, 10, 0):
+        return cis_1_6_0.BENCHMARK
+    return None
+
+
+def benchmark_for(dump: str) -> str:
+    """The document the host's own engine release is scored against.
+
+    An engine on a release line newer than the document names is still scored
+    against it; the label then says which release the host runs, so the report
+    does not imply the host was measured against its own document.
+    """
+    release = release_of(dump)
+    edition = edition_for(release)
+    if edition is None:
+        return NEWEST
+    if release[:2] > EDITIONS[edition].RELEASE[:2]:
+        return (f"{edition}; the host runs {'.'.join(str(n) for n in release)}, "
+                f"newer than the document")
+    return edition
+
+
+def build_rules(edition: str = NEWEST) -> List[BenchmarkRule]:
+    """The rules of one document: its own numbering, levels and assessment status.
+
+    A control the document marks Automated is scored from the collected data; one
+    it marks Manual is reported with the measured state for the auditor to judge,
+    because the document says the expected state varies by environment.
+    """
+    doc = EDITIONS[edition]
+    rules: List[BenchmarkRule] = []
+    for key, section_number, level, manual, title in doc.CONTROLS:
+        spec = SPECS[key]
+        rules.append(BenchmarkRule(
+            id=f"DKR-{key}", section=section_number, title=title, severity=spec["severity"],
+            level=f"L{level}", check_fn=spec["check"], evidence_fn=spec["evidence"],
+            remediation=spec["remediation"], description=title, manual=manual,
+            data_sections=list(spec["sections"]), source="CIS"))
+    return rules
+
+
+def all_rules() -> List[BenchmarkRule]:
+    """Every control any of the four documents carries, in the newest one's order."""
+    out = build_rules(NEWEST)
+    seen = {r.id for r in out}
+    for edition in (cis_1_8_0.BENCHMARK, cis_1_7_0.BENCHMARK, cis_1_6_0.BENCHMARK):
+        for rule in build_rules(edition):
+            if rule.id not in seen:
+                out.append(rule)
+                seen.add(rule.id)
+    return out
 
 
 def rules_for(dump: str) -> List[BenchmarkRule]:
-    """The rules for a dump; ValueError when Docker is not installed or the daemon does not answer.
-    """
+    """The rules for a dump; ValueError when Docker is not installed, the daemon does not answer,
+    or the engine is older than the oldest document."""
     if section(dump, "DOCKER_VERSION").strip() == NO_DOCKER:
         raise ValueError("Docker is not installed on this host (the docker command was not found).")
     if not (version(dump).get("Server")):
         raise ValueError("The Docker daemon is not running or not reachable on this host.")
-    return build_rules()
-
-
-def all_rules() -> List[BenchmarkRule]:
-    return build_rules()
+    release = release_of(dump)
+    edition = edition_for(release)
+    if edition is None:
+        raise ValueError(f"The Docker benchmarks here cover Docker Engine 20.10 and later; the daemon reports "
+                         f"{'.'.join(str(n) for n in release)}.")
+    return build_rules(edition)
 
 
 def describe(dump: str) -> str:

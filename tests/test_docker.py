@@ -83,29 +83,56 @@ def info(**fields):
 class TestRules:
     def test_rule_set(self):
         rules = R.all_rules()
-        assert len({r.id for r in rules}) == len(rules) == 117
-        assert sum(r.manual for r in rules) == 31
+        assert len({r.id for r in rules}) == len(rules) == 118
+        # 94 controls of v1.9.0 plus the Content trust control v1.9.0 dropped.
+        assert sum(r.manual for r in rules) == 95
         assert all(r.source == "CIS" for r in rules)
         counts = {}
         for r in rules:
             counts[r.section.split(".")[0]] = counts.get(r.section.split(".")[0], 0) + 1
-        assert counts == {"1": 20, "2": 19, "3": 24, "4": 11, "5": 32, "6": 2, "7": 9}
+        assert counts == {"1": 20, "2": 19, "3": 24, "4": 12, "5": 32, "6": 2, "7": 9}
 
     def test_real_capture_evaluates_without_errors(self):
         report, st = run()
         assert report["summary"]["error_checks"] == 0
-        assert report["summary"]["passed_scored"] == 56 and report["summary"]["failed_scored"] == 30
+        # v1.9.0 marks 23 controls Automated and the other 94 Manual.
+        assert report["summary"]["total_rules_scored"] == 23
+        assert report["summary"]["manual_checks"] == 94
+        assert report["summary"]["passed_scored"] == 14 and report["summary"]["failed_scored"] == 9
 
     @pytest.mark.parametrize("rid, expected", [
-        ("DKR-1.1.1", "pass"), ("DKR-1.1.3", "fail"), ("DKR-1.1.8", "pass"), ("DKR-2.2", "fail"),
-        ("DKR-2.3", "pass"), ("DKR-2.5", "pass"), ("DKR-2.7", "pass"), ("DKR-2.8", "pass"), ("DKR-2.10", "fail"), ("DKR-2.16", "fail"),
-        ("DKR-2.17", "fail"), ("DKR-3.2", "pass"), ("DKR-3.15", "pass"), ("DKR-3.16", "pass"), ("DKR-4.1", "fail"),
-        ("DKR-4.5", "fail"), ("DKR-4.6", "pass"), ("DKR-4.9", "skipped"), ("DKR-5.1", "pass"), ("DKR-5.4", "pass"),
-        ("DKR-5.5", "fail"), ("DKR-5.6", "fail"), ("DKR-5.13", "fail"), ("DKR-5.14", "fail"), ("DKR-5.15", "pass"),
-        ("DKR-5.26", "fail"), ("DKR-5.30", "fail"), ("DKR-5.32", "pass"), ("DKR-6.1", "skipped"),
+        ("DKR-1.1.3", "fail"), ("DKR-1.1.6", "fail"), ("DKR-1.1.7", "fail"), ("DKR-1.1.8", "pass"),
+        ("DKR-1.1.9", "fail"), ("DKR-1.1.10", "fail"), ("DKR-1.1.11", "pass"), ("DKR-1.1.12", "fail"),
+        ("DKR-1.1.13", "pass"), ("DKR-1.1.14", "fail"), ("DKR-1.1.15", "pass"), ("DKR-1.1.17", "fail"),
+        ("DKR-1.1.18", "fail"), ("DKR-3.1", "pass"), ("DKR-3.2", "pass"), ("DKR-3.3", "pass"),
+        ("DKR-3.4", "pass"), ("DKR-3.5", "pass"), ("DKR-3.6", "pass"), ("DKR-3.15", "pass"),
+        ("DKR-3.16", "pass"), ("DKR-3.23", "pass"), ("DKR-3.24", "pass"),
     ])
-    def test_real_capture_verdicts(self, rid, expected):
+    def test_the_documents_automated_controls_are_scored(self, rid, expected):
         assert run()[1][rid] == expected
+
+    @pytest.mark.parametrize("rid", [
+        "DKR-1.1.1", "DKR-2.2", "DKR-2.5", "DKR-2.8", "DKR-4.1", "DKR-4.5", "DKR-5.5", "DKR-5.32", "DKR-6.1",
+    ])
+    def test_a_manual_control_is_reported_not_scored(self, rid):
+        assert run()[1][rid] == "skipped"
+        assert "Collected evidence:" in evidence(DUMP, rid)
+
+    @pytest.mark.parametrize("rid, text", [
+        ("DKR-2.2", "enable_icc = true"),
+        ("DKR-2.5", "insecure registries: none"),
+        ("DKR-2.10", "userns-remap = None"),
+        ("DKR-2.16", "LiveRestoreEnabled = False"),
+        ("DKR-2.17", "userland-proxy = true (default)"),
+        ("DKR-4.1", "ngt-web (user root (default))"),
+        ("DKR-5.5", "ngt-web (privileged)"),
+        ("DKR-5.6", "ngt-web (/etc)"),
+        ("DKR-5.13", "writable root filesystem"),
+        ("DKR-5.26", "no-new-privileges not set"),
+        ("DKR-5.30", "ngt-app (on the default bridge)"),
+    ])
+    def test_a_manual_control_still_shows_what_was_measured(self, rid, text):
+        assert text in evidence(DUMP, rid)
 
     def test_only_the_insecure_container_is_named(self):
         for rid in ("DKR-5.5", "DKR-5.6", "DKR-5.11", "DKR-5.13", "DKR-5.26", "DKR-5.29"):
@@ -114,8 +141,9 @@ class TestRules:
 
     def test_no_running_containers(self):
         _, st = run(changed(CONTAINERS="[]", CONTAINER_PROCS="NONE"))
-        runtime = [r.id for r in R.all_rules() if r.section.startswith("5.") and not r.manual and r.id != "DKR-5.1"]
-        assert all(st[rid] == "pass" for rid in runtime)
+        runtime = [r.id for r in R.all_rules() if r.section.startswith("5.")]
+        assert all(st[rid] in ("skipped", "pass") for rid in runtime)
+        assert "nothing to judge" in evidence(changed(CONTAINERS="[]", CONTAINER_PROCS="NONE"), "DKR-5.5")
 
     def test_docker_missing_is_refused(self):
         with pytest.raises(ValueError, match="Docker is not installed"):
@@ -127,33 +155,35 @@ class TestRules:
 
     def test_icc_configured_but_not_in_effect(self):
         d = changed(DAEMON_JSON={"icc": False})
-        assert run(d)[1]["DKR-2.2"] == "fail" and "not yet in effect" in evidence(d, "DKR-2.2")
+        assert "not yet in effect" in evidence(d, "DKR-2.2")
         nets = sections()["NETWORKS"].replace('enable_icc":"true"', 'enable_icc":"false"')
-        assert run(changed(NETWORKS=nets))[1]["DKR-2.2"] == "pass"
+        assert "enable_icc = false" in evidence(changed(NETWORKS=nets), "DKR-2.2")
 
     def test_tcp_listener_needs_tls(self):
         d = changed(DOCKERD_ARGS="/usr/bin/dockerd -H fd:// -H tcp://0.0.0.0:2375")
-        assert run(d)[1]["DKR-2.8"] == "fail"
+        assert "tcp://0.0.0.0:2375" in evidence(d, "DKR-2.8")
         d = changed(DOCKERD_ARGS="/usr/bin/dockerd -H tcp://0.0.0.0:2376 --tlsverify --tlscacert=/etc/docker/ca.pem "
                                  "--tlscert=/etc/docker/cert.pem --tlskey=/etc/docker/key.pem")
-        assert run(d)[1]["DKR-2.7"] == "pass"
+        assert "tlsverify = True" in evidence(d, "DKR-2.8")
 
     def test_setting_from_the_command_line(self):
         d = changed(DOCKERD_ARGS="/usr/bin/dockerd --userland-proxy=false --no-new-privileges")
-        _, st = run(d)
-        assert st["DKR-2.17"] == "pass" and st["DKR-2.15"] == "pass" and st["DKR-5.26"] == "pass"
+        assert "userland-proxy = False" in evidence(d, "DKR-2.17")
+        assert "no-new-privileges = True" in evidence(d, "DKR-2.15")
+        assert "All 2 running containers meet this check" in evidence(d, "DKR-5.26")
 
     def test_insecure_registry_from_docker_info(self):
         reg = info()["RegistryConfig"]
         reg["InsecureRegistryCIDRs"] = ["127.0.0.0/8", "10.0.0.0/8"]
-        assert run(changed(DOCKER_INFO=info(RegistryConfig=reg)))[1]["DKR-2.5"] == "fail"
+        assert "10.0.0.0/8" in evidence(changed(DOCKER_INFO=info(RegistryConfig=reg)), "DKR-2.5")
 
     def test_audit_rules(self):
         rules = ("-w /usr/bin/dockerd -p rwxa -k docker\n"
                  "-a always,exit -F path=/usr/bin/runc -F perm=rwxa -F key=docker\n"
                  "-w /var/lib/docker -p rwxa -k docker")
         _, st = run(changed(AUDIT_RULES=rules))
-        assert st["DKR-1.1.3"] == st["DKR-1.1.18"] == st["DKR-1.1.5"] == "pass"
+        assert st["DKR-1.1.3"] == st["DKR-1.1.18"] == "pass"
+        assert st["DKR-1.1.5"] == "skipped"   # v1.9.0 marks /var/lib/docker Manual
         assert st["DKR-1.1.6"] == "fail"
         assert "auditd is not installed" in evidence(DUMP, "DKR-1.1.3")
 
@@ -163,8 +193,9 @@ class TestRules:
         files = sections()["FILES"].replace("/var/run/docker.sock|root|docker|660", "/var/run/docker.sock|root|docker|600")
         assert run(changed(FILES=files))[1]["DKR-3.16"] == "pass"
         files = sections()["FILES"] + "\ntlskey|/etc/docker/key.pem|root|root|644|regular file"
-        _, st = run(changed(FILES=files))
-        assert st["DKR-3.13"] == "pass" and st["DKR-3.14"] == "fail"
+        # The key file's ownership and mode are Manual controls in v1.9.0; the
+        # measured mode is still reported.
+        assert "/etc/docker/key.pem (644)" in evidence(changed(FILES=files), "DKR-3.14")
 
     def test_sshd_in_a_container(self):
         procs = sections()["CONTAINER_PROCS"].replace("### d4c15d2fb28c\nsleep", "### d4c15d2fb28c\nsshd\nsleep")
@@ -173,15 +204,15 @@ class TestRules:
     def test_dangerous_capabilities(self):
         cs = containers()
         cs[0]["HostConfig"]["CapAdd"] = ["NET_BIND_SERVICE"]
-        assert run(changed(CONTAINERS=cs))[1]["DKR-5.4"] == "pass"
+        assert "meet this check" in evidence(changed(CONTAINERS=cs), "DKR-5.4")
         cs[0]["HostConfig"]["CapAdd"] = ["SYS_ADMIN"]
-        assert run(changed(CONTAINERS=cs))[1]["DKR-5.4"] == "fail"
+        assert "SYS_ADMIN" in evidence(changed(CONTAINERS=cs), "DKR-5.4")
 
     def test_docker_socket_mount(self):
         cs = containers()
         cs[0]["Mounts"] = [{"Type": "bind", "Source": "/var/run/docker.sock", "Destination": "/var/run/docker.sock",
                             "RW": True, "Propagation": "rprivate"}]
-        assert run(changed(CONTAINERS=cs))[1]["DKR-5.32"] == "fail"
+        assert "docker.sock mounted" in evidence(changed(CONTAINERS=cs), "DKR-5.32")
 
     def test_build_history_heuristics(self):
         assert not R._uses_add(["ADD file:4b03b5f551e3fbdf47ec609712007327828f7530cc3455c43bbcdcaf449a75a9 in / "])
@@ -192,6 +223,64 @@ class TestRules:
 
     def test_describe(self):
         assert R.describe(DUMP) == "Docker Engine 29.3.1 on Ubuntu 24.04.4 LTS, 2 running containers"
+
+
+class TestEditions:
+    """A host is scored against the document that covers its engine release."""
+
+    @pytest.mark.parametrize("engine, edition", [
+        ("20.10.20", "CIS Docker Benchmark v1.6.0"),
+        ("21.0.0", "CIS Docker Benchmark v1.6.0"),
+        ("26.0.9", "CIS Docker Benchmark v1.6.0"),
+        ("26.1.4", "CIS Docker Benchmark v1.9.0"),
+        ("29.3.1", "CIS Docker Benchmark v1.9.0"),
+    ])
+    def test_the_engine_release_selects_the_document(self, engine, edition):
+        d = changed(DOCKER_VERSION=json.dumps({"Server": {"Version": engine}}))
+        assert R.benchmark_for(d).startswith(edition)
+
+    def test_an_engine_older_than_every_document_is_refused(self):
+        d = changed(DOCKER_VERSION=json.dumps({"Server": {"Version": "19.03.15"}}))
+        with pytest.raises(ValueError, match="20.10"):
+            R.rules_for(d)
+
+    @pytest.mark.parametrize("edition, count, scored", [
+        ("CIS Docker Benchmark v1.6.0", 117, 21),
+        ("CIS Docker Benchmark v1.7.0", 117, 23),
+        ("CIS Docker Benchmark v1.8.0", 118, 23),
+        ("CIS Docker Benchmark v1.9.0", 117, 23),
+    ])
+    def test_each_document_carries_its_own_controls_and_status(self, edition, count, scored):
+        rules = R.build_rules(edition)
+        assert len(rules) == count
+        assert sum(not r.manual for r in rules) == scored
+        assert len({r.section for r in rules}) == count
+
+    def test_section_two_is_numbered_differently_after_v1_8_0(self):
+        old = {r.id: r.section for r in R.build_rules("CIS Docker Benchmark v1.6.0")}
+        new = {r.id: r.section for r in R.build_rules("CIS Docker Benchmark v1.9.0")}
+        assert old["DKR-2.8"] == "2.7" and new["DKR-2.8"] == "2.8"       # TLS
+        assert old["DKR-2.9"] == "2.8" and new["DKR-2.9"] == "2.9"       # default ulimit
+        assert old["DKR-2.10"] == "2.9" and new["DKR-2.10"] == "2.10"    # user namespace
+        assert "DKR-2.7" not in old                                       # devicemapper arrived in v1.8.0
+
+    def test_section_four_is_numbered_differently_after_v1_9_0(self):
+        old = {r.id: r.section for r in R.build_rules("CIS Docker Benchmark v1.8.0")}
+        new = {r.id: r.section for r in R.build_rules("CIS Docker Benchmark v1.9.0")}
+        assert old["DKR-4.5CT"] == "4.5" and "DKR-4.5CT" not in new
+        assert old["DKR-4.5"] == "4.6" and new["DKR-4.5"] == "4.5"       # HEALTHCHECK
+        assert old["DKR-4.11"] == "4.12" and new["DKR-4.11"] == "4.11"   # signed artifacts
+
+    def test_the_sysconfig_file_controls_are_not_swapped(self):
+        by_id = {r.id: r for r in R.build_rules("CIS Docker Benchmark v1.9.0")}
+        assert "permissions" in by_id["DKR-3.21"].title
+        assert "ownership" in by_id["DKR-3.22"].title
+
+    def test_every_control_of_every_document_has_a_remediation(self):
+        for edition in R.EDITIONS:
+            for rule in R.build_rules(edition):
+                assert rule.id in TEMPLATES.templates, rule.id
+                assert rule.remediation, rule.id
 
 
 class TestPrivacy:
@@ -348,15 +437,18 @@ def test_audit_then_fix(ctx):
     db, user, asset, host = ctx
     session = BenchmarkAuditService(SPEC).execute(db, asset.id, user.id, dict(CREDS))
     assert session.status == "completed" and session.device_type == DeviceType.DOCKER
-    assert session.passed_checks == 56 and session.failed_checks == 30
+    assert session.passed_checks == 14 and session.failed_checks == 9
     out = BenchmarkHardeningService(SPEC).batch_execute_selected(db, session.id, asset.id, dict(CREDS), [
         {"check_id": "DKR-2.16", "parameters": {}}, {"check_id": "DKR-2.17", "parameters": {}},
         {"check_id": "DKR-2.2", "parameters": {}}, {"check_id": "DKR-5.5", "parameters": {}}],
         allow_without_auto_revert=True)
     assert out["successful"] == 2 and out["failed"] == 2
     rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
+    # 2.16 and 2.17 verified their change; the two fixes that failed leave their
+    # rows as the audit left them - the document marks both controls Manual, so
+    # they are reported for review rather than scored.
     assert rows["DKR-2.16"] == rows["DKR-2.17"] == CheckStatus.PASS
-    assert rows["DKR-2.2"] == rows["DKR-5.5"] == CheckStatus.FAIL
+    assert rows["DKR-2.2"] == rows["DKR-5.5"] == CheckStatus.NOT_APPLICABLE
 
 
 def test_a_family_without_a_guard_is_refused_unless_acknowledged(ctx):

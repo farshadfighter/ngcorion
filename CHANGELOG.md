@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Changed
+
+- **Docker is scored against the document that covers the engine it runs, and against
+  that document's own numbering.** Four editions are carried — v1.6.0 (engine 20.10),
+  v1.7.0, v1.8.0 and v1.9.0 (all three written for engine 26.1) — and the daemon's own
+  version selects one: an engine below 26.1 is scored against v1.6.0, 26.1 or later
+  against v1.9.0, and an engine older than 20.10 is refused with its own version. The
+  module used to declare v1.6.0 while numbering sections 2 and 4 as v1.9.0 does.
+  - Sections 2 and 4 are renumbered between editions (v1.8.0 added the devicemapper
+    control, which moved 2.7-2.18 up by one; v1.9.0 dropped the Content trust control
+    and moved 4.6-4.12 down by one), so a rule now keeps one identity and the report
+    prints the number the edition in use actually gives it. The Content trust control
+    (4.5 in v1.6.0-v1.8.0), which the module did not carry at all, is added.
+  - The `/etc/sysconfig/docker` pair was recorded the wrong way round: 3.21 is the file's
+    permissions and 3.22 its ownership in every edition, and the module had them swapped.
+  - Each control now carries the level and the Automated/Manual status its own document
+    gives it. v1.9.0 marks 23 of its 117 controls Automated — the auditd watches and the
+    daemon's file ownership and modes — and the other 94 Manual; the module used to score
+    86 of them. A Manual control is still measured and its measured state is reported
+    (which containers are privileged, what the daemon's log level is, which files are
+    wider than they should be), but the verdict is left to the auditor, as the document
+    says the expected state varies by environment. All 118 controls of the four documents
+    keep a hardening entry: 49 automatic fixes and 69 written procedures.
+
 ### New
 
 - **Apache Tomcat is audited and hardened, against the document that matches the release

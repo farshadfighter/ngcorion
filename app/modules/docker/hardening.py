@@ -165,7 +165,7 @@ FILE_PATHS = {
 }
 assert {tag for _s, tag, *_r in R.FILE_RULES} <= set(FILE_PATHS)
 
-for _sec, _tag, _label, _owner, _group, _mode, _sev, *_lvl in R.FILE_RULES:
+for _sec, _tag, _label, _owner, _group, _mode, _sev in R.FILE_RULES:
     _paths = FILE_PATHS[_tag]
     if _owner:
         _add(_sec, f"Set the {_label} ownership to {_owner}:{_group}",
@@ -201,6 +201,8 @@ _GUIDANCE = {
     "4.3": "Remove packages the service does not need from the image.",
     "4.4": "Scan the images and rebuild them on patched base images.",
     "4.5": "Add a HEALTHCHECK instruction to each Dockerfile and rebuild.",
+    "4.5CT": "Set DOCKER_CONTENT_TRUST=1 for the account that builds and pulls images, then sign the images "
+             "(docker trust sign).",
     "4.6": "Combine the package index update with the install in one RUN instruction.",
     "4.7": "Remove setuid/setgid bits in the Dockerfile.",
     "4.8": "Replace ADD with COPY in the Dockerfiles.",
@@ -212,4 +214,7 @@ _GUIDANCE = {
 _RUNTIME = "Recreate the container with the setting described in the finding (docker run / compose file)."
 for _r in R.all_rules():
     if _r.id not in TEMPLATES.templates:
-        TEMPLATES.manual(_r.id, _GUIDANCE.get(_r.section, _RUNTIME if _r.section.startswith("5.") else _r.remediation))
+        # The id carries the canonical key, so a control keeps its guidance when an
+        # edition numbers it differently.
+        _key = _r.id[4:]
+        TEMPLATES.manual(_r.id, _GUIDANCE.get(_key, _RUNTIME if _key.startswith("5.") else _r.remediation))
