@@ -434,7 +434,7 @@ def get_supported_distros(
             {
                 "id": "ubuntu",
                 "name": "Ubuntu",
-                "versions": ["20.04 LTS", "22.04 LTS", "24.04 LTS"],
+                "versions": ["20.04 LTS", "22.04 LTS", "24.04 LTS", "26.04 LTS"],
                 "benchmark": "CIS Ubuntu Linux Benchmark",
                 "mac": "AppArmor"
             },
@@ -443,6 +443,7 @@ def get_supported_distros(
                 "name": "Rocky Linux",
                 "versions": ["8", "9", "10"],
                 "benchmark": "CIS Rocky Linux Benchmark",
+                "stig_benchmark": "The matching RHEL STIG document (same major version)",
                 "mac": "SELinux"
             },
             {
@@ -450,6 +451,7 @@ def get_supported_distros(
                 "name": "Red Hat Enterprise Linux",
                 "versions": ["8", "9", "10"],
                 "benchmark": "CIS Red Hat Enterprise Linux Benchmark",
+                "stig_benchmark": "CIS Red Hat Enterprise Linux STIG Benchmark (8 and 9)",
                 "mac": "SELinux",
                 "rhel10_notes": [
                     "Crypto policies enforced (no LEGACY/SHA1)",
@@ -463,6 +465,7 @@ def get_supported_distros(
         "notes": [
             "Distribution is auto-detected during audit",
             "CIS rules are automatically adjusted for each distribution",
+            "The STIG benchmark scores the controls the CIS benchmark of the same release defines identically and lists the rest for review; the session label gives the count",
             "Ubuntu uses AppArmor, Rocky/RHEL uses SELinux",
             "RHEL 10 includes additional checks: crypto-policies, authselect, SELinux enforcement, sudo hardening"
         ]
