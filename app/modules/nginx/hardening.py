@@ -64,11 +64,6 @@ def _add(sec, description, statements, warning=None, params=(), restart=False):
 
 
 # 2.1 Modules
-_add("2.1.3", "Turn gzip compression off", ["NGX:set http gzip off", "NGX:comment gzip_static on",
-                                             "NGX:comment gzip_static always"],
-     warning="Responses are no longer compressed: more bandwidth for text content.", params=["CONFIRM"])
-_add("2.1.4", "Turn directory listings off", ["NGX:comment autoindex on"],
-     warning="Locations that relied on directory listings (download folders) show 403 instead.", params=["CONFIRM"])
 
 # 2.2 Account
 _add("2.2.2", "Lock the nginx worker account", [WORKER + "passwd -l \"$u\" >/dev/null 2>&1 || usermod -L \"$u\""])
@@ -117,13 +112,7 @@ _add("2.5.4", "Hide X-Powered-By and Server from proxied responses",
 _add("3.2", "Turn access logging back on", ["NGX:comment access_log off --levels=http,server"])
 _add("3.3", "Log errors at the info level", ["NGX:error-level info"],
      warning="The error log grows faster at info level.")
-_add("3.4", "Rotate the nginx logs with logrotate",
-     ["[ -d /etc/logrotate.d ] && command -v logrotate >/dev/null 2>&1 || { echo 'logrotate is not installed'; "
-      "exit 1; }; [ -f /etc/logrotate.d/nginx ] || printf '%s\\n' '/var/log/nginx/*.log {' '    weekly' "
-      "'    rotate 13' '    missingok' '    notifempty' '    compress' '    delaycompress' '    sharedscripts' "
-      "'    postrotate' '        nginx -s reopen >/dev/null 2>&1 || true' '    endscript' '}' "
-      "> /etc/logrotate.d/nginx"])
-_add("3.7", "Pass the client address to proxied applications",
+_add("3.4", "Pass the client address to proxied applications",
      ["NGX:array proxy_set_header X-Real-IP $remote_addr",
       "NGX:array proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for"])
 
@@ -146,8 +135,13 @@ _add("4.1.8", "Send HSTS (Strict-Transport-Security)",
      ["NGX:array add_header Strict-Transport-Security max-age=31536000 always"],
      warning="Browsers that receive the header refuse plain HTTP for the site for a year; every name it serves "
              "must keep a valid certificate.", params=["CONFIRM"])
-_add("4.1.12", "Turn TLS session tickets off", ["NGX:set http ssl_session_tickets off"])
-_add("4.1.13", "Enable HTTP/2 on HTTPS servers", ["NGX:http2"])
+_add("4.1.11", "Set up secure session resumption",
+     ["NGX:set http ssl_session_cache shared:SSL:10m", "NGX:set http ssl_session_timeout 1d",
+      "NGX:set http ssl_session_tickets off"])
+_add("4.1.12", "Advertise HTTP/3 over Alt-Svc",
+     ["NGX:array add_header Alt-Svc h3=\":443\";ma=86400 always"],
+     warning="The header is only useful once nginx listens with quic; clients that cannot speak "
+             "HTTP/3 ignore it.")
 
 # 5 Requests
 _add("5.2.1", "Time out slow request headers and bodies after 10 seconds",

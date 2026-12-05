@@ -114,43 +114,60 @@ class TestParser:
 class TestRules:
     def test_rule_set(self):
         rules = R.all_rules()
-        assert len({r.id for r in rules}) == len(rules) == 54
-        assert sum(r.manual for r in rules) == 17
+        assert len({r.id for r in rules}) == len(rules) == 44
+        # v3.1.0 marks every one of its 44 controls Manual.
+        assert sum(r.manual for r in rules) == 44
+        assert [r.section for r in rules] == sorted(
+            (r.section for r in rules), key=lambda x: tuple(int(p) for p in x.split(".")))
 
     def test_official_image(self):
         report, _ = run(OFFICIAL)
         assert report["summary"]["error_checks"] == 0
-        assert (report["summary"]["passed_scored"], report["summary"]["failed_scored"]) == (19, 18)
+        assert (report["summary"]["total_rules_scored"], report["summary"]["manual_checks"]) == (0, 44)
         assert R.describe(OFFICIAL) == "nginx/1.27.5, 1 server blocks (0 HTTPS), 3 config files"
 
     def test_ubuntu(self):
         report, _ = run(UBUNTU)
         assert report["summary"]["error_checks"] == 0
-        assert (report["summary"]["passed_scored"], report["summary"]["failed_scored"]) == (9, 28)
+        assert (report["summary"]["total_rules_scored"], report["summary"]["manual_checks"]) == (0, 44)
         assert R.describe(UBUNTU) == "nginx/1.24.0 (Ubuntu), 3 server blocks (1 HTTPS), 4 config files"
 
-    @pytest.mark.parametrize("rid, official, ubuntu", [
-        ("2.1.2", "fail", "fail"), ("2.1.3", "pass", "fail"), ("2.1.4", "pass", "fail"), ("2.2.1", "pass", "pass"),
-        ("2.2.3", "pass", "pass"), ("2.3.2", "fail", "fail"), ("2.4.2", "fail", "fail"), ("2.4.3", "fail", "fail"),
-        ("2.5.1", "fail", "fail"), ("2.5.2", "fail", "fail"), ("2.5.4", "pass", "fail"), ("3.3", "fail", "fail"),
-        ("3.4", "fail", "pass"), ("3.7", "pass", "fail"), ("4.1.3", "pass", "fail"), ("4.1.4", "pass", "fail"),
-        ("4.1.8", "pass", "fail"), ("4.1.13", "pass", "fail"), ("5.2.2", "fail", "fail"), ("5.3.1", "fail", "fail"),
-        ("6.1", "fail", "fail"), ("4.1.1", "skipped", "skipped"),
+    @pytest.mark.parametrize("rid", [
+        "1.1.1", "2.1.1", "2.3.2", "2.4.2", "2.5.1", "3.1", "3.4", "4.1.4", "4.1.11", "4.1.12", "5.3.1",
     ])
-    def test_verdicts(self, rid, official, ubuntu):
-        assert run(OFFICIAL)[1][f"NGINX-{rid}"] == official
-        assert run(UBUNTU)[1][f"NGINX-{rid}"] == ubuntu
+    def test_every_control_is_reported_not_scored(self, rid):
+        assert run(OFFICIAL)[1][f"NGINX-{rid}"] == "skipped"
+        assert "Collected evidence:" in evidence(OFFICIAL, f"NGINX-{rid}")
+
+    @pytest.mark.parametrize("rid, official, ubuntu", [
+        ("2.2.1", "measured compliant.", "measured compliant."),
+        ("2.3.2", "measured not compliant.", "measured not compliant."),
+        ("2.4.2", "measured not compliant.", "measured not compliant."),
+        ("2.5.1", "measured not compliant.", "measured not compliant."),
+        ("3.4", "measured compliant.", "measured not compliant."),
+        ("4.1.3", "measured compliant.", "measured not compliant."),
+        ("4.1.4", "measured compliant.", "measured not compliant."),
+        ("4.1.8", "measured compliant.", "measured not compliant."),
+        ("5.2.2", "measured not compliant.", "measured not compliant."),
+        ("5.3.1", "measured not compliant.", "measured not compliant."),
+    ])
+    def test_the_measurement_is_reported_beside_the_control(self, rid, official, ubuntu):
+        assert official in evidence(OFFICIAL, f"NGINX-{rid}")
+        assert ubuntu in evidence(UBUNTU, f"NGINX-{rid}")
 
     def test_evidence(self):
-        assert evidence(UBUNTU, "NGINX-4.1.4").endswith("shop.example.com:443 (TLSv1 TLSv1.1 TLSv1.2 TLSv1.3)")
-        assert evidence(UBUNTU, "NGINX-4.1.3") == "1 private keys; too open: /etc/nginx/ssl/shop.key (root:root 644)"
-        assert evidence(UBUNTU, "NGINX-2.1.4") == "autoindex on at: /etc/nginx/sites-enabled/shop.conf:28"
-        assert evidence(UBUNTU, "NGINX-2.4.2") == ("listeners whose default server answers unknown host names: "
-                                                   "*:80 -> _:80, *:443 -> shop.example.com:443")
+        assert evidence(UBUNTU, "NGINX-4.1.4").endswith(
+            "shop.example.com:443 (TLSv1 TLSv1.1 TLSv1.2 TLSv1.3)")
+        assert evidence(UBUNTU, "NGINX-4.1.3").endswith(
+            "1 private keys; too open: /etc/nginx/ssl/shop.key (root:root 644)")
+        assert evidence(UBUNTU, "NGINX-2.4.2").endswith(
+            "listeners whose default server answers unknown host names: *:80 -> _:80, *:443 -> shop.example.com:443")
         assert "shop.example.com:443 (keepalive_timeout 75)" in evidence(UBUNTU, "NGINX-2.4.3")
-        assert evidence(OFFICIAL, "NGINX-3.4") == "logrotate is not installed"
         assert evidence(OFFICIAL, "NGINX-4.1.8").endswith("no HTTPS servers")
-        assert "location / (X-Real-IP not passed" in evidence(UBUNTU, "NGINX-3.7")
+        assert "location / (X-Real-IP not passed" in evidence(UBUNTU, "NGINX-3.4")
+        assert evidence(UBUNTU, "NGINX-4.1.11").endswith(
+            "HTTPS servers without a secure resumption setup: shop.example.com:443: no ssl_session_cache")
+        assert evidence(UBUNTU, "NGINX-4.1.12").endswith("no HTTPS server listens with quic or advertises h3 in Alt-Svc")
 
     def test_header_inheritance(self):
         # The shop server sets its own add_header: headers from http do not reach it.
@@ -358,12 +375,12 @@ class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
         auto = [cid for cid, t in TEMPLATES.templates.items() if not t.manual_only]
-        assert len(auto) == 32
+        assert len(auto) == 29
         for cid in auto:
             assert TEMPLATES.templates[cid].verify_statements == [f"NGX:check {cid}"]
 
     def test_parameters(self):
-        for rid in ("2.1.3", "2.1.4", "2.3.2", "2.4.2", "2.5.2", "4.1.4", "4.1.8"):
+        for rid in ("2.3.2", "2.4.2", "2.5.2", "4.1.4", "4.1.8"):
             assert TEMPLATES.missing(f"NGINX-{rid}", {}) == ["CONFIRM"], rid
         assert TEMPLATES.missing("NGINX-5.3.2", {}) == ["CSP_POLICY", "CONFIRM"]
         assert TEMPLATES.missing("NGINX-5.2.5", {}) == ["REQ_RATE", "REQ_BURST"]
@@ -469,14 +486,16 @@ def test_audit_then_fix(ctx):
     db, user, asset, host = ctx
     session = BenchmarkAuditService(SPEC).execute(db, asset.id, user.id, dict(CREDS))
     assert session.status == "completed" and session.device_type == DeviceType.NGINX
-    assert session.passed_checks == 9 and session.failed_checks == 28
+    # v3.1.0 scores none of its controls, so every row starts as not applicable.
+    assert session.passed_checks == 0 and session.failed_checks == 0
     out = BenchmarkHardeningService(SPEC).batch_execute_selected(db, session.id, asset.id, dict(CREDS), [
         {"check_id": "NGINX-2.5.1", "parameters": {}}, {"check_id": "NGINX-4.1.4", "parameters": {"CONFIRM": "yes"}},
-        {"check_id": "NGINX-5.2.2", "parameters": {"MAX_BODY_SIZE": "10m"}}, {"check_id": "NGINX-6.1", "parameters": {}}])
+        {"check_id": "NGINX-5.2.2", "parameters": {"MAX_BODY_SIZE": "10m"}},
+        {"check_id": "NGINX-1.2.1", "parameters": {}}])
     assert out["successful"] == 3 and out["failed"] == 1
     rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
     assert rows["NGINX-2.5.1"] == rows["NGINX-4.1.4"] == rows["NGINX-5.2.2"] == CheckStatus.PASS
-    assert rows["NGINX-6.1"] == CheckStatus.FAIL
+    assert rows["NGINX-1.2.1"] == CheckStatus.NOT_APPLICABLE
 
 
 def test_integration_and_classification():

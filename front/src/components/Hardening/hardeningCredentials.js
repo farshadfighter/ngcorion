@@ -76,7 +76,7 @@ export const roleBenchmark = (dt) => ({
     postgresql: t("CIS PostgreSQL"),
     redis: t("CIS Redis"),
     esxi: t("CIS VMware ESXi 7/8"),
-    nginx: t("CIS NGINX Benchmark"),
+    nginx: t("CIS NGINX Benchmark v3.1.0"),
     sophos: t("Sophos Firewall hardening guidance"),
 })[dt];
 export const isWindowsRole = (dt) => WINDOWS_ROLES.includes(dt);

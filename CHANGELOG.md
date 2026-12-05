@@ -46,6 +46,23 @@
   written procedures, including the fixes the archive documents need (re-enabling TLS 1.0
   and 1.1, disabling RC2 and 3DES).
 
+### Changed
+
+- **NGINX is audited against the v3.1.0 document, which is the one that was uploaded.** The
+  module was written for v2.0.0: it numbered 54 controls, scored 52 of them, and carried ten
+  that v3.1.0 does not have (WebDAV, gzip, autoindex, core-dump directory, log rotation, the
+  two remote-syslog controls, HSTS preload, a PFS-cipher control and the mandatory-access-control
+  check). v3.1.0 numbers 44 controls in three levels and marks **every one of them Manual** —
+  it leaves the verdict to the auditor because the expected state depends on whether the server
+  is deployed as a web server, a proxy or a load balancer. So each control is now reported with
+  what was measured on the host (the directive and its effective value per server block, the
+  account, the file owners and modes, the SCHANNEL and TLS settings) and nothing is scored:
+  the session records the document and the measured state, not a verdict the document does not
+  define. Two controls changed meaning with the edition and are implemented from the new text:
+  4.1.11 now asks for *secure* session resumption (a shared session cache with the tickets off)
+  and 4.1.12 asks for HTTP/3, where the old module asked for resumption to be disabled and for
+  HTTP/2. All 44 controls keep a hardening entry: 29 automatic fixes and 15 written procedures.
+
 ### New
 
 - **Apache Tomcat is audited and hardened, against the document that matches the release

@@ -1,14 +1,18 @@
 """
-nginx rules after the CIS NGINX Benchmark: 1 installation and updates,
+nginx rules after the CIS NGINX Benchmark v3.1.0: 1 installation and updates,
 2 basic configuration (modules, account, permissions, network, information
-disclosure), 3 logging, 4 TLS, 5 request filtering and limits, 6 mandatory
-access control.
+disclosure), 3 logging, 4 TLS, 5 request filtering and limits.
 
-Settings are judged as nginx applies them: per server block (and per
-location where a location can override), with inheritance from the levels
-above, so a value set in http and overridden in one server is reported for
-that server. Item numbers follow the benchmark's content rather than a
-specific edition's PDF and can differ slightly from the edition in use.
+The document numbers its 44 controls in three levels (1.1.1, 2.5.4, 4.1.12) and
+marks every one of them Manual: it leaves the verdict to the auditor because the
+expected state depends on how the server is deployed (web server, proxy or load
+balancer). So each rule reports what was measured on the host - the directive
+and its effective value per server block, the account and file permissions, the
+SCHANNEL and TLS settings - and the auditor decides.
+
+Settings are judged as nginx applies them: per server block (and per location
+where a location can override), with inheritance from the levels above, so a
+value set in http and overridden in one server is reported for that server.
 """
 
 import re
@@ -163,16 +167,26 @@ def proxied(d) -> List[Tuple[str, Directive]]:
 # ── rule builders ────────────────────────────────────────────────────────
 
 def _rule(rules, sec, title, severity, check, evidence, remediation, sections=("NGINX_T",), level="L1",
-          manual=False):
+          manual=True, measured=True):
+    """Every control of the v3.1.0 document is Manual, so a rule is reported with what
+    was measured and the verdict is left to the auditor."""
+    def with_verdict(d):
+        try:
+            verdict = "measured compliant" if check(d) else "measured not compliant"
+        except Exception:  # noqa: BLE001 - a broken measurement must not hide the evidence
+            verdict = "could not be measured"
+        return f"{verdict}. {evidence(d)}"
+
     rules.append(BenchmarkRule(
         id=f"NGINX-{sec}", section=sec, title=title, severity=severity, level=level, check_fn=check,
-        evidence_fn=evidence, remediation=remediation, description=title, manual=manual,
+        evidence_fn=with_verdict if measured else evidence, remediation=remediation, description=title,
+        manual=manual,
         data_sections=list(sections), source="CIS"))
 
 
 def _manual(rules, sec, title, severity, guidance, evidence=None, sections=("NGINX_T",), level="L1"):
     _rule(rules, sec, title, severity, lambda d: False, evidence or (lambda d: "Review the configuration."),
-          guidance, sections, level=level, manual=True)
+          guidance, sections, level=level, manual=True, measured=False)
 
 
 def _per_scope(rules, sec, title, severity, bad_fn, what, remediation, *, scope="servers", level="L1", empty_ok=True,
@@ -241,7 +255,7 @@ def _header_rule(rules, sec, title, severity, name, ok, what, remediation, scope
 
 
 def build_rules() -> List[BenchmarkRule]:
-    """Every rule of the module, in CIS NGINX Benchmark order."""
+    """The 44 controls of the v3.1.0 document, in its order."""
     r: List[BenchmarkRule] = []
     V = ("NGINX_VERSION",)
 
@@ -263,25 +277,6 @@ def build_rules() -> List[BenchmarkRule]:
     _manual(r, "2.1.1", "Ensure only required modules are installed", "medium",
             "Build or install nginx with only the modules the sites use; remove unused load_module lines.",
             lambda d: f"compiled in: {_names(modules(d)[0], 40)}; loaded: {_names(modules(d)[1])}", V + ("NGINX_T",))
-    _rule(r, "2.1.2", "Ensure HTTP WebDAV module is not installed", "medium",
-          lambda d: not built_with(d, "http_dav_module"),
-          lambda d: ("built with http_dav_module" if built_with(d, "http_dav_module") else "not built with http_dav_module")
-          + f"; dav_methods used in: {_names(server_label(x) for x in servers(d) if any(l.name == 'dav_methods' and l.args != ['off'] for l in x.walk()))}",
-          "Use an nginx build without --with-http_dav_module (the stock distribution and nginx.org builds include "
-          "it; until then make sure no dav_methods directive is enabled).", V + ("NGINX_T",), level="L2")
-
-    def gzip_on(d):
-        return [f"{x.name} {' '.join(x.args)} ({x.file}:{x.line})" for x in cfg(d).all()
-                if x.name in ("gzip", "gzip_static") and x.args and x.args[0] in ("on", "always")]
-    _rule(r, "2.1.3", "Ensure modules with gzip functionality are disabled", "medium", lambda d: not gzip_on(d),
-          lambda d: "gzip enabled at: " + _names(gzip_on(d)),
-          "Set gzip off (compression of responses with secrets allows BREACH-style attacks).", level="L2")
-
-    def autoindex_on(d):
-        return [f"{x.file}:{x.line}" for x in cfg(d).all("autoindex") if x.args[:1] == ["on"]]
-    _rule(r, "2.1.4", "Ensure the autoindex module is disabled", "medium", lambda d: not autoindex_on(d),
-          lambda d: "autoindex on at: " + _names(autoindex_on(d)), "Remove 'autoindex on' (directory listings).")
-
     # 2.2 Account ─────────────────────────────────────────────────────────
     def account_problems(d):
         """What is wrong with the worker account: running as root, missing, a login shell, no lock.
@@ -346,30 +341,6 @@ def build_rules() -> List[BenchmarkRule]:
           lambda d: f"{pid_file(d)[0]}: " + (f"{pid_file(d)[1][0]}:{pid_file(d)[1][1]} {pid_file(d)[1][2]:o}"
                                               if pid_file(d)[1] and pid_file(d)[1][3] != "missing" else "missing"),
           "chown root:root <pid file>; chmod u-x,go-wx <pid file>", ("NGINX_T", "PATHS"))
-
-    def core_dir(d):
-        """The working_directory (core dumps) and what is wrong with it."""
-        wd = cfg(d).main_value("working_directory")
-        if not wd:
-            return None, []
-        info = paths(d).get(wd)
-        problems = []
-        if not info or info[3] == "missing":
-            problems.append("does not exist")
-        else:
-            if info[0] != "root":
-                problems.append(f"owner {info[0]}")
-            if info[2] & 0o007:
-                problems.append(f"mode {info[2]:o}")
-        roots = [x.args[0] for x in cfg(d).all("root") if x.args]
-        if any(wd.rstrip("/").startswith(rt.rstrip("/")) for rt in roots):
-            problems.append("inside a document root")
-        return wd, problems
-    _rule(r, "2.3.4", "Ensure the core dump directory is secured", "low", lambda d: not core_dir(d)[1],
-          lambda d: (f"working_directory {core_dir(d)[0]}: " + (", ".join(core_dir(d)[1]) or "secured"))
-          if core_dir(d)[0] else "working_directory not set (no core dump directory configured)",
-          "Keep working_directory outside document roots, owned by root, not accessible to others.",
-          ("NGINX_T", "PATHS"))
 
     # 2.4 Network ─────────────────────────────────────────────────────────
     _manual(r, "2.4.1", "Ensure NGINX only listens for network connections on authorized ports", "medium",
@@ -452,32 +423,7 @@ def build_rules() -> List[BenchmarkRule]:
                                             for a in error_logs(d)) if error_logs(d) else "not set at main level"),
           "error_log /var/log/nginx/error.log info;")
 
-    def logrotate(d):
-        """What is missing from the nginx logrotate configuration."""
-        text = section(d, "LOGROTATE")
-        problems = []
-        if "NO_LOGROTATE_FILE" in text:
-            problems.append("no /etc/logrotate.d/nginx")
-        elif not re.search(r"^\s*rotate\s+\d+", text, re.M):
-            problems.append("no rotate count")
-        if "### logrotate missing" in text:
-            problems.append("logrotate is not installed")
-        return problems
-    _rule(r, "3.4", "Ensure log files are rotated", "medium", lambda d: not logrotate(d),
-          lambda d: "; ".join(logrotate(d)) or "rotation: " + " ".join(
-              ln.strip() for ln in section(d, "LOGROTATE").splitlines()
-              if re.match(r"\s*(daily|weekly|monthly|rotate)\b", ln)),
-          "Rotate /var/log/nginx/*.log with logrotate (weekly, 13 rotations).", ("LOGROTATE",))
-
-    def to_syslog(d, name):
-        return [" ".join(x.args) for x in cfg(d).all(name) if x.args and x.args[0].startswith("syslog:")]
-    _manual(r, "3.5", "Ensure error logs are sent to a remote syslog server", "low",
-            "error_log syslog:server=<collector>:514 info;",
-            lambda d: "error_log to syslog: " + _names(to_syslog(d, "error_log")), level="L2")
-    _manual(r, "3.6", "Ensure access logs are sent to a remote syslog server", "low",
-            "access_log syslog:server=<collector>:514,facility=local7,tag=nginx,severity=info combined;",
-            lambda d: "access_log to syslog: " + _names(to_syslog(d, "access_log")), level="L2")
-    _per_scope(r, "3.7", "Ensure proxies pass source IP information", "medium",
+    _per_scope(r, "3.4", "Ensure proxies pass source IP information", "medium",
                lambda b: ", ".join(f"{h} not passed" for h in ("X-Real-IP", "X-Forwarded-For")
                                    if h.lower() not in array_values(b, "proxy_set_header")) or None,
                "proxied locations passing X-Real-IP and X-Forwarded-For",
@@ -554,23 +500,34 @@ def build_rules() -> List[BenchmarkRule]:
             "proxy_ssl_verify on; proxy_ssl_trusted_certificate <CA bundle>;",
             lambda d: "proxy_ssl_verify on in: " + _names(f"{x.file}:{x.line}" for x in cfg(d).all("proxy_ssl_verify")
                                                          if x.args[:1] == ["on"]), level="L2")
-    _manual(r, "4.1.11", "Ensure your domain is preloaded", "low",
-            "Add includeSubDomains; preload to HSTS and submit the domain to hstspreload.org.")
-    _per_scope(r, "4.1.12", "Ensure session resumption is disabled to enable perfect forward security", "medium",
-               lambda b: None if effective_value(b, "ssl_session_tickets", "on") == "off"
-               else f"ssl_session_tickets {effective_value(b, 'ssl_session_tickets') or 'on (default)'}",
-               "HTTPS servers with session tickets off", "ssl_session_tickets off;", scope="ssl",
-               empty_note="no HTTPS servers", level="L2")
-    _per_scope(r, "4.1.13", "Ensure HTTP/2.0 is used", "low",
-               lambda b: None if (effective_value(b, "http2") == "on"
-                                  or any("http2" in p for _k, p in listens(b))) else "HTTP/2 not enabled",
-               "HTTPS servers with HTTP/2", "http2 on; (nginx 1.25.1+) or listen 443 ssl http2;", scope="ssl",
-               empty_note="no HTTPS servers")
-    _manual(r, "4.1.14", "Ensure only Perfect Forward Secrecy Ciphers are Leveraged", "medium",
-            "Use ECDHE/DHE key exchange ciphers only.",
-            lambda d: "ssl_ciphers: " + _names(sorted({effective_value(s, 'ssl_ciphers') or 'default'
-                                                       for s in ssl_servers(d)})))
+    # v3.1.0 asks for secure session resumption (a shared session cache with the
+    # tickets off) and for HTTP/3; the edition this module was written from asked
+    # for session resumption to be disabled and for HTTP/2.
+    def resumption(d):
+        """How session resumption is configured on the HTTPS servers."""
+        out = []
+        for b in ssl_servers(d):
+            cache = effective_value(b, "ssl_session_cache")
+            tickets = effective_value(b, "ssl_session_tickets") or "on (default)"
+            if not cache:
+                out.append(f"{server_label(b)}: no ssl_session_cache")
+            elif tickets != "off":
+                out.append(f"{server_label(b)}: ssl_session_tickets {tickets}")
+        return out
+    _manual(r, "4.1.11", "Ensure secure session resumption is enabled", "medium",
+            "ssl_session_cache shared:SSL:10m; ssl_session_timeout 1d; ssl_session_tickets off;",
+            lambda d: ("HTTPS servers without a secure resumption setup: " + _names(resumption(d)))
+            if resumption(d) else f"{len(ssl_servers(d))} HTTPS servers with a shared session cache and tickets off")
 
+    def http3_servers(d):
+        """HTTPS servers that speak HTTP/3 (a quic listener or an Alt-Svc advertisement)."""
+        return [server_label(b) for b in ssl_servers(d)
+                if any("quic" in p or "http3" in p for _k, p in listens(b))
+                or "h3" in (headers(b).get("alt-svc") or "")]
+    _manual(r, "4.1.12", "Ensure HTTP/3 is used", "low",
+            "listen 443 ssl; listen 443 quic reuseport; add_header Alt-Svc 'h3=\":443\"; ma=86400'; (nginx 1.25.0+)",
+            lambda d: ("HTTPS servers speaking HTTP/3: " + _names(http3_servers(d))) if http3_servers(d)
+            else "no HTTPS server listens with quic or advertises h3 in Alt-Svc", level="L2")
     # 5 Request filtering and limits ──────────────────────────────────────
     _manual(r, "5.1.1", "Ensure allow and deny filters limit access to specific IP addresses", "medium",
             "Restrict administrative locations with allow <network>; deny all;",
@@ -627,18 +584,6 @@ def build_rules() -> List[BenchmarkRule]:
         apparmor = re.search(r"apparmor=(\S+)", text)
         contexts = {p["context"] for p in procs(d) if p["context"]}
         return (selinux.group(1) if selinux else "absent", apparmor.group(1) if apparmor else "absent", contexts)
-
-    def confined(d):
-        """Whether nginx runs confined by SELinux (httpd_t) or an enforcing AppArmor profile."""
-        selinux, _apparmor, contexts = mac(d)
-        if selinux == "Enforcing":
-            return any(":httpd_t:" in c for c in contexts) or not contexts
-        return any(c and c not in ("unconfined", "kernel") and "(enforce)" in c for c in contexts)
-    _rule(r, "6.1", "Ensure a mandatory access control profile confines NGINX (SELinux or AppArmor)", "medium",
-          confined,
-          lambda d: f"SELinux {mac(d)[0]}, AppArmor {mac(d)[1]}, nginx process contexts: {_names(sorted(mac(d)[2]))}",
-          "Run nginx under SELinux (httpd_t, enforcing) or an enforcing AppArmor profile.", ("MAC", "PROCS"),
-          level="L2")
 
     r.sort(key=lambda x: tuple(int(p) for p in x.section.split(".")))
     return r
