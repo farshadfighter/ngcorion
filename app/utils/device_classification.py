@@ -25,13 +25,14 @@ logger = logging.getLogger(__name__)
 
 # Canonical device families. These line up with the audit/hardening DeviceType
 # enum (cisco/linux/windows/fortinet/apache/mongodb/mssql).
-FAMILIES = ("fortinet", "sophos", "pfsense", "cisco", "nxos", "iosxr", "junos", "panos", "bigip", "gaia", "huawei", "h3c", "mikrotik", "mongodb", "mssql", "mysql", "mariadb", "oracle", "postgresql", "redis", "apache", "tomcat", "active_directory", "dns_server", "dhcp_server", "iis", "exchange", "docker", "kubernetes", "esxi", "vcenter", "nginx", "windows", "linux")
+FAMILIES = ("fortinet", "sophos", "pfsense", "cisco", "nxos", "iosxr", "junos", "panos", "bigip", "gaia", "huawei", "h3c", "mikrotik", "mongodb", "mssql", "mysql", "mariadb", "oracle", "postgresql", "redis", "apache", "tomcat", "sharepoint", "active_directory", "dns_server", "dhcp_server", "iis", "exchange", "docker", "kubernetes", "esxi", "vcenter", "nginx", "windows", "linux")
 
 # Windows Server roles audited as their own target. A host carrying one of
 # these roles is still a Windows Server: it stays in the Windows target's
 # asset list (and gets its Windows version), and Windows hosts stay in the
 # role's list, since the role may run on any of them.
-WINDOWS_ROLE_FAMILIES = {"active_directory", "dns_server", "dhcp_server", "iis", "exchange"}
+WINDOWS_ROLE_FAMILIES = {"active_directory", "dns_server", "dhcp_server", "iis", "exchange",
+                         "sharepoint"}
 
 # Platforms that run on a Linux host and are audited as their own target. A
 # Docker host or Kubernetes node stays in the Linux target's list, and Linux hosts stay in the
@@ -81,6 +82,7 @@ _FAMILY_KEYWORDS = [
     ("dhcp_server", ("dhcp",)),
     ("iis", ("iis", "internet information services")),
     ("exchange", ("exchange server", "microsoft exchange", "owa")),
+    ("sharepoint", ("sharepoint", "share point")),
     ("kubernetes", ("kubernetes", "k8s", "kubeadm", "kubelet")),
     ("docker", ("docker", "container host")),
     ("windows", ("windows",)),

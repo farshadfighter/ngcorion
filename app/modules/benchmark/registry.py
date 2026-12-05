@@ -33,12 +33,13 @@ def specs() -> List[ModuleSpec]:
     from app.modules.h3c.spec import SPEC as h3c
     from app.modules.mikrotik.spec import SPEC as mikrotik
     from app.modules.exchange.spec import SPEC as exchange
+    from app.modules.sharepoint.spec import SPEC as sharepoint
     from app.modules.vcenter.spec import SPEC as vcenter
     from app.modules.sophos.spec import SPEC as sophos
     from app.modules.pfsense.spec import SPEC as pfsense
     return [active_directory, dns_server, dhcp_server, iis, docker, kubernetes, mysql, mariadb, postgresql,
             redis, oracle, nxos, iosxr, junos, panos, bigip, gaia, huawei, h3c, mikrotik,
-            exchange, vcenter, esxi, nginx, sophos, pfsense]
+            exchange, sharepoint, vcenter, esxi, nginx, sophos, pfsense]
 
 
 def spec_map() -> Dict[str, ModuleSpec]:

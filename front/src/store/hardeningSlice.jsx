@@ -73,6 +73,7 @@ const DEVICE_API_PATH_MAP = {
 
     // Microsoft Exchange Server
     "exchange": "exchange",
+    "sharepoint": "sharepoint",
 
     // VMware vCenter
     "vcenter": "vcenter",
@@ -158,6 +159,7 @@ export const getDeviceName = (deviceType) => {
         "h3c":              "H3C Comware",
         "mikrotik":         "MikroTik RouterOS",
         "exchange":         "Microsoft Exchange Server",
+        "sharepoint":       "Microsoft SharePoint Server",
         "vcenter":          "VMware vCenter",
 
         // Fortinet
@@ -363,6 +365,7 @@ export const buildCredentialsPayload = (deviceType, credentials) => {
 
         case "windows":
         case "exchange":
+        case "sharepoint":
         case "active_directory":
         case "dns_server":
         case "dhcp_server":

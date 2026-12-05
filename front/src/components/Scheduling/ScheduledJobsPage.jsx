@@ -94,6 +94,7 @@ const TECH_FIELDS = {
         { key: "windows_password", label: tr("Windows Password"), type: "password", required: true },
         { key: "winrm_port", label: tr("WinRM Port"), type: "number", default: 5985 },
     ],
+    sharepoint: WINRM_FIELDS,
     active_directory: WINRM_FIELDS,
     dns_server: WINRM_FIELDS,
     dhcp_server: WINRM_FIELDS,

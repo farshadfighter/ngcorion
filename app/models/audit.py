@@ -38,6 +38,7 @@ class DeviceType(str, enum.Enum):
     H3C = "h3c"
     MIKROTIK = "mikrotik"
     EXCHANGE = "exchange"
+    SHAREPOINT = "sharepoint"
     VCENTER = "vcenter"
     PFSENSE = "pfsense"
     LINUX = "linux"

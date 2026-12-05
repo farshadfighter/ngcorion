@@ -12,6 +12,7 @@ export const TECHS = {
     linux: "Linux",
     apache: "Apache",
     tomcat: "Apache Tomcat",
+    sharepoint: "SharePoint",
     mongodb: "MongoDB",
     mssql: "SQL Server",
     windows: "Windows Server",

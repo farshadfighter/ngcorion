@@ -27,6 +27,22 @@
 - **Tomcat appears in the target picker, the scheduling form, the backup/restore flow
   and the session listings** under its own device type; the version is read from the
   host rather than chosen in advance.
+- **Microsoft SharePoint Server 2016 and 2019 are audited, each against its own
+  document.** Two editions are carried — CIS SharePoint 2016 v1.1.0 (38 controls) and
+  SharePoint 2019 v1.0.0 (37) — and the farm build selects the one that applies. The
+  two documents number section 2 differently (2016 has a separate "prohibit the
+  transfer of unsanctioned content" control), so the inventory is keyed by control.
+  The collector runs the SharePoint management snap-in over WinRM and reads the farm
+  build, every web application (claims, browser file handling, blocked extensions,
+  form-digest and antivirus settings), the Central Administration site's bindings and
+  IP restrictions, site-collection administrators, the My Site host, the farm
+  account's local WSS_* groups, each IIS site's authentication and connection limits,
+  and each site's web.config SafeMode/PageParserPaths/WebPartLimits/SafeControls. No
+  document, list item or credential is read. Controls whose decision needs the
+  organisation's own baseline or a network fact (the blocked-file-type list, the
+  diagnostic categories, DMZ placement) are reported with their evidence for review,
+  never scored, and every control carries the exact Central Administration path or
+  PowerShell step as its remediation.
 - **Every family can score a host against its own benchmark edition, the way Windows
   Server always has.** `app/modules/benchmark/versions.py` gives a module an `Edition`
   per supported release: its label, the release line it covers, the sections that
