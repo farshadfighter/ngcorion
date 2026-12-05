@@ -22,11 +22,13 @@ from app.modules.linux.common.ssh_client import LinuxSSHClient, redact_sensitive
 from app.modules.software.hooks import collect_linux as collect_linux_software, save_linux as save_linux_software
 from .audit_commands import get_linux_audit_commands
 from .rules import (
-    build_linux_cis_rules,
-    filter_rules_by_profile,
-    filter_rules_by_distro,
+    benchmark_label as _benchmark_label,
+    build_linux_rules_for_profile,
     evaluate_compliance,
-    LinuxCISRule
+    filter_rules_by_distro,
+    filter_rules_by_profile,
+    stig_label as _stig_label,
+    LinuxCISRule,
 )
 from app.core.dependencies import owned_sessions
 
@@ -53,28 +55,6 @@ class LinuxAuditValidationError(LinuxAuditError):
     pass
 
 
-from .engine import BENCHMARK_LABELS as _LINUX_BENCHMARKS
-
-
-def _benchmark_label(profile: str) -> str:
-    """The CIS Linux benchmark a distro profile is scored against.
-
-    An unknown distribution (Debian, SUSE, Kylin, ...) is scored against the shared
-    Linux rules, and the label says so rather than naming a benchmark it was not.
-    """
-    from .rules import nearest_profile
-
-    resolved = nearest_profile(profile)
-    if resolved in _LINUX_BENCHMARKS:
-        label = _LINUX_BENCHMARKS[resolved]
-        if resolved != profile:
-            return f"{label} (nearest supported release for {profile or 'unknown'})"
-        return label
-    # Debian, SUSE, Kylin, UOS and anything else run the shared Linux checks; the label
-    # says so rather than naming a benchmark the rules were not written against.
-    return f"CIS Linux Benchmark (shared rules; distribution profile {profile or 'unknown'})"
-
-
 class LinuxAuditService:
     """Service for executing and managing Linux CIS security audits."""
 
@@ -99,18 +79,23 @@ class LinuxAuditService:
             logger.info(f"Completed: {operation_name} ({elapsed:.2f}s)")
 
     @staticmethod
-    def _get_cached_rules(profile: str, distro_profile: str) -> List[LinuxCISRule]:
+    def _get_cached_rules(profile: str, distro_profile: str, benchmark: str = "cis",
+                          rules_profile: Optional[str] = None) -> List[LinuxCISRule]:
         """
-        Get CIS rules from cache or build fresh.
+        Get CIS/STIG rules from cache or build fresh.
 
         Args:
             profile: CIS profile (L1 or FULL)
             distro_profile: Distribution profile (ubuntu_22, rocky_8, etc.)
+            benchmark: "cis" or "stig"
+            rules_profile: The document profile to build and filter against, when it
+                differs from the host's own profile (a STIG applied to Rocky 9).
 
         Returns:
-            List of filtered CIS rules
+            List of filtered rules
         """
-        cache_key = f"linux_{profile}_{distro_profile}"
+        rules_profile = rules_profile or distro_profile
+        cache_key = f"linux_{benchmark}_{profile}_{rules_profile}"
         current_time = time.time()
 
         if (cache_key in LinuxAuditService._rules_cache and
@@ -121,11 +106,15 @@ class LinuxAuditService:
                 logger.debug(f"Using cached rules for {cache_key} (age: {cache_age:.1f}s)")
                 return LinuxAuditService._rules_cache[cache_key]
 
-        logger.info(f"Building fresh CIS rules for {cache_key}")
-        with LinuxAuditService._timed_operation(f"Build Linux CIS rules ({cache_key})"):
-            all_rules = build_linux_cis_rules()
-            filtered_rules = filter_rules_by_profile(all_rules, profile)
-            filtered_rules = filter_rules_by_distro(filtered_rules, distro_profile)
+        logger.info(f"Building fresh {benchmark} rules for {cache_key}")
+        with LinuxAuditService._timed_operation(f"Build Linux {benchmark} rules ({cache_key})"):
+            all_rules = build_linux_rules_for_profile(rules_profile, benchmark)
+            # CIS documents are published as Level 1 / Level 2; the STIG ones carry
+            # DISA categories (CAT I-III) or none at all, so the level filter is a
+            # CIS-benchmark concept and does not apply to that family.
+            if benchmark != "stig":
+                all_rules = filter_rules_by_profile(all_rules, profile)
+            filtered_rules = filter_rules_by_distro(all_rules, rules_profile)
 
         LinuxAuditService._rules_cache[cache_key] = filtered_rules
         LinuxAuditService._cache_timestamp[cache_key] = current_time
@@ -193,6 +182,7 @@ class LinuxAuditService:
         job_name: Optional[str] = None,
         ssh_port: int = 22,
         sub_device_type: Optional[str] = None,
+        benchmark: str = "cis",
     ) -> AuditSession:
         """
         Execute CIS audit on a Linux server.
@@ -205,6 +195,9 @@ class LinuxAuditService:
             ssh_password: SSH password
             sudo_password: Sudo password (defaults to ssh_password)
             profile: CIS profile (L1 or FULL)
+            benchmark: "cis" (default) or "stig"; the STIG documents are only encoded
+                for RHEL 8 and RHEL 9, and RHEL-compatible distributions of the same
+                major version are scored against the matching one
 
         Returns:
             AuditSession: Completed audit session with results
@@ -260,6 +253,15 @@ class LinuxAuditService:
                 distro_profile = distro_info.get("profile", "linux_generic")
                 distro_id = distro_info.get("id", "ubuntu")
 
+                rules_profile = distro_profile
+                if benchmark == "stig":
+                    from .rules import stig_profile_for
+                    rules_profile = stig_profile_for(distro_profile)
+                    if not rules_profile:
+                        raise LinuxAuditValidationError(
+                            f"No STIG benchmark document is encoded for {distro_profile}; "
+                            "the STIG documents cover RHEL 8 and RHEL 9.")
+
                 logger.info(f"Detected: {distro_info.get('name')} (profile: {distro_profile})")
 
                 _PROFILE_TO_SUB_DEVICE = {
@@ -281,8 +283,8 @@ class LinuxAuditService:
                     session.sub_device_type = detected_sub
                     db.commit()
 
-                # 5. Get audit commands for this distro
-                audit_commands = get_linux_audit_commands(distro_id, distro_profile)
+                # 5. Get audit commands for this distro and this document
+                audit_commands = get_linux_audit_commands(distro_id, distro_profile, benchmark)
 
                 # 6. Collect audit data
                 with LinuxAuditService._timed_operation(f"Collect {len(audit_commands)} commands"):
@@ -302,16 +304,19 @@ class LinuxAuditService:
                 redacted_value = redact_sensitive_linux_data(value)
                 redacted_dump += f"## {key}\n{redacted_value}\n\n"
 
-            # 8. Get CIS rules from cache
-            rules = LinuxAuditService._get_cached_rules(profile, distro_profile)
+            # 8. Get the document's rules from cache
+            rules = LinuxAuditService._get_cached_rules(
+                profile, distro_profile, benchmark, rules_profile=rules_profile)
 
             # 9. Evaluate compliance
-            with LinuxAuditService._timed_operation(f"Evaluate {len(rules)} CIS rules"):
-                report = evaluate_compliance(audit_data, rules, distro_profile)
+            with LinuxAuditService._timed_operation(f"Evaluate {len(rules)} {benchmark} rules"):
+                report = evaluate_compliance(audit_data, rules, rules_profile)
 
             # 10. Update session with results
             session.status = "completed"
-            session.benchmark_version = _benchmark_label(distro_profile)
+            session.benchmark_version = (
+                _stig_label(distro_profile, rules) if benchmark == "stig"
+                else _benchmark_label(distro_profile))
             session.completed_at = datetime.now(timezone.utc)
             session.total_checks = report["summary"]["total_rules_scored"]
             session.passed_checks = report["summary"]["passed_scored"]

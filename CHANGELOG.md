@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+### Added
+
+- **A Linux audit can now be run against the CIS STIG benchmark.** The uploaded
+  `CIS Red Hat Enterprise Linux 8 STIG v2.0.0` (556 controls) and
+  `CIS Red Hat Enterprise Linux 9 STIG v1.0.0` (452) documents are a separate
+  benchmark family, not another edition of the CIS benchmark: their own numbering,
+  their own control set, and checks derived from DISA rules.
+  - The audit request takes `benchmark: cis | stig` (default `cis`), and the audit
+    form offers it for Linux targets. The host is scored against the STIG document of
+    its own release; RHEL 8/9 are the encoded documents and a RHEL-compatible
+    distribution of the same major version (Rocky, Oracle, CentOS, Alma) uses the
+    matching one. Any other distribution gets a clear error instead of a silent CIS run.
+  - A STIG control is scored only when the CIS benchmark of the same release defines
+    it identically — same title, same document family — so the check is the CIS check
+    rather than an interpretation of it: 200 of 556 controls for RHEL 8. Every other
+    control is listed for review with its own identifier (RHEL-08-…/RHEL-09-…) and is
+    never scored, because those checks need collectors the Linux audit does not have.
+    The session's benchmark label states that split, e.g. "200 of 556 controls
+    automated; 356 listed for manual review".
+  - RHEL 9's STIG document identifies its rules by STIG id rather than by a CIS section
+    number (it numbers them flat, 1.1 … 1.452), so its rules carry that id as their
+    section. Its wording is DISA's ("RHEL 9 must …") where the CIS document for the
+    same release says "Ensure …", so none of its 452 controls pairs with a CIS control
+    yet and all of them are review items. Finishing that document is a collector and
+    mechanism job (GDM, UEFI, fapolicyd, PAM faillock options, audit rules), not a
+    re-wording: the session label says "0 of 452 controls automated".
+  - The collector is derived from the selected document, so a STIG run collects only
+    what its own rules read (97 commands instead of 164 for RHEL 8).
+  - The CIS benchmark is unchanged: `build_linux_cis_rules`, its rule ids and the
+    level filter behave exactly as before.
+
 ### Changed
 
 - **Windows hosts outside a domain are scored against their Stand-alone document.**

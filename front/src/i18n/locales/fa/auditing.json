@@ -183,5 +183,10 @@
   "Windows Password": "رمز عبور Windows",
   "Windows Username": "نام کاربری Windows",
   "WinRM Port": "پورت WinRM",
-  "Yes, Clear All": "بله، همه پاک شود"
+  "Yes, Clear All": "بله، همه پاک شود",
+  "Benchmark": "بنچمارک",
+  "CIS Benchmark (release-specific)": "بنچمارک CIS (وابسته به نسخه)",
+  "CIS STIG Benchmark (RHEL 8 / 9)": "بنچمارک CIS STIG (RHEL 8 / 9)",
+  "The STIG documents are written for RHEL 8 and RHEL 9. A control the CIS benchmark of the same release defines identically is scored automatically; the DISA-specific ones are listed for review, and the session says how many of each.": "سندهای STIG برای RHEL 8 و RHEL 9 نوشته شده‌اند. کنترلی که بنچمارک CIS همان نسخه عیناً تعریف کرده باشد خودکار سنجیده می‌شود؛ بقیه که مخصوص DISA هستند برای بازبینی فهرست می‌شوند و نشست تعداد هر کدام را می‌گوید.",
+  "The host is scored against the CIS Benchmark of its own detected release.": "میزبان با بنچمارک CIS نسخهٔ شناسایی‌شدهٔ خودش سنجیده می‌شود."
 }

@@ -1,19 +1,25 @@
 """
-Linux CIS Benchmark Rules
+Linux CIS / STIG Benchmark Rules
 
 CIS security compliance rules for Linux distributions:
 - Ubuntu 20.04 LTS (CIS Benchmark v2.0.1)
 - Ubuntu 22.04 LTS (CIS Benchmark v1.0.0)
 - Ubuntu 24.04 LTS
-- Rocky Linux 8 / 9 / 10 (CIS Benchmark v2.0.0)
-- Red Hat Enterprise Linux 8 / 9 (CIS Benchmark v3.0.0)
+- Rocky Linux 8 / 9 / 10
+- Red Hat Enterprise Linux 8 / 9
 - Red Hat Enterprise Linux 10 (CIS Benchmark v1.0.0)
+- Oracle Linux 8 / 9
+
+and the CIS STIG benchmarks for Red Hat Enterprise Linux 8 and 9. The STIG
+documents are a separate family (``benchmark="stig"``): their own numbering,
+their own control set, and only the controls the CIS benchmark of the same
+release defines identically are scored — the rest are review items.
 
 Each rule includes:
-- Unique ID (e.g., LNX-L1-1.1.1)
+- Unique ID (e.g., LNX-RHEL8-1.1.1 or LNX-RHEL8STIG-1.1.1)
 - Title and description
 - Severity level (high/medium/low/info)
-- Level (L1/L2/INFO)
+- Level (L1/L2/INFO, or the STIG document's own category)
 - Check function (returns True if compliant)
 - Evidence extraction function
 - Rationale and remediation guidance
@@ -25,6 +31,9 @@ from typing import List, Dict, Any, Optional, Callable
 from dataclasses import dataclass, field
 
 from .engine import INVENTORIES as _LINUX_INVENTORIES
+from .engine import STIG_INVENTORIES as _LINUX_STIG_INVENTORIES
+from .engine import BENCHMARK_LABELS as _LINUX_BENCHMARKS
+from .engine import STIG_BENCHMARK_LABELS as _LINUX_STIG_BENCHMARKS
 
 
 # ========================= RULE DATACLASS =========================
@@ -403,6 +412,83 @@ def build_linux_cis_rules() -> List[LinuxCISRule]:
     return rules
 
 
+def build_linux_stig_rules() -> List[LinuxCISRule]:
+    """Every control of every STIG benchmark document encoded for RHEL.
+
+    The STIG documents carry their own numbering and their own control set, so
+    they are a separate family rather than an edition of the CIS set. A control
+    the CIS document of the same release defines identically is scored through
+    that mechanism; the DISA-derived ones are review items.
+    """
+    from .engine import build_rules_for_profile
+
+    rules: List[LinuxCISRule] = []
+    for profile in _LINUX_STIG_INVENTORIES:
+        rules.extend(build_rules_for_profile(profile, benchmark='stig'))
+    return rules
+
+
+def build_linux_rules_for_profile(profile: str, benchmark: str = 'cis') -> List[LinuxCISRule]:
+    """The rule set a single document contributes (one rule per control)."""
+    from .engine import build_rules_for_profile
+
+    return build_rules_for_profile(profile, benchmark=benchmark)
+
+
+# The STIG documents are written for RHEL releases; another RHEL-compatible
+# distribution of the same major version is scored against the matching one.
+_STIG_PROFILES = set(_LINUX_STIG_INVENTORIES)
+_STIG_COMPATIBLE = ('rhel', 'rocky', 'oracle', 'centos', 'almalinux', 'redhat')
+
+
+def stig_profile_for(distro_profile: str) -> Optional[str]:
+    """The STIG document a host is scored against, or None when there is none."""
+    profile = nearest_profile(distro_profile)
+    if profile in _STIG_PROFILES:
+        return profile
+    family, _, major = profile.partition("_")
+    candidate = f"rhel_{major}"
+    if family in _STIG_COMPATIBLE and candidate in _STIG_PROFILES:
+        return candidate
+    return None
+
+
+def benchmark_label(profile: str, benchmark: str = "cis") -> str:
+    """The benchmark a distro profile is scored against.
+
+    An unknown distribution (Debian, SUSE, Kylin, ...) is scored against the shared
+    Linux rules, and the label says so rather than naming a benchmark it was not.
+    """
+    labels = _LINUX_STIG_BENCHMARKS if benchmark == "stig" else _LINUX_BENCHMARKS
+    resolved = nearest_profile(profile)
+    if resolved in labels:
+        label = labels[resolved]
+        if resolved != profile:
+            return f"{label} (nearest supported release for {profile or 'unknown'})"
+        return label
+    # Debian, SUSE, Kylin, UOS and anything else run the shared Linux checks; the label
+    # says so rather than naming a benchmark the rules were not written against.
+    return f"CIS Linux Benchmark (shared rules; distribution profile {profile or 'unknown'})"
+
+
+def stig_label(profile: str, rules: List[LinuxCISRule]) -> str:
+    """The STIG document plus how much of it this engine can decide by itself.
+
+    The DISA-derived checks mostly need collectors the Linux audit does not have, so a
+    control is scored only where the CIS benchmark of the same release defines it
+    identically. The label states that split instead of implying full coverage.
+    """
+    document = stig_profile_for(profile) or profile
+    label = benchmark_label(document, benchmark="stig")
+    host = nearest_profile(profile)
+    applied = f" applied to {host}" if host != document else ""
+    scored = sum(1 for r in rules if not r.manual)
+    if scored == len(rules):
+        return f"{label}{applied} ({len(rules)} controls)"
+    return (f"{label}{applied} ({scored} of {len(rules)} controls automated; "
+            f"{len(rules) - scored} listed for manual review)")
+
+
 _RULE_CATALOG: Dict[str, LinuxCISRule] = {}
 
 
@@ -410,11 +496,12 @@ def get_linux_rule_catalog() -> Dict[str, LinuxCISRule]:
     """
     Rule lookup by ID, built once. Used at API-read time to enrich stored
     AuditResult rows with expected_value / remediation / rationale without a
-    DB schema change.
+    DB schema change. Both benchmark families are in it: a stored result names
+    its own document in the id.
     """
     global _RULE_CATALOG
     if not _RULE_CATALOG:
-        _RULE_CATALOG = {r.id: r for r in build_linux_cis_rules()}
+        _RULE_CATALOG = {r.id: r for r in build_linux_cis_rules() + build_linux_stig_rules()}
     return _RULE_CATALOG
 
 

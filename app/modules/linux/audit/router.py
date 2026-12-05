@@ -38,6 +38,9 @@ class LinuxAuditRequest(BaseModel):
     ssh_port: int = Field(22, ge=1, le=65535, description="SSH port (default 22)")
     sudo_password: Optional[str] = Field(None, description="Sudo password (defaults to SSH password)")
     profile: str = Field("L1", pattern="^(L1|FULL)$", description="CIS profile: L1 or FULL")
+    benchmark: str = Field(
+        "cis", pattern="^(cis|stig)$",
+        description="Benchmark document family: CIS (default) or the CIS STIG benchmark")
     job_name: Optional[str] = Field(None, max_length=200, description="User-friendly job name")
     sub_device_type: Optional[str] = Field(None, description="UI device type variant, e.g. linux-ubuntu-22")
 
@@ -165,6 +168,7 @@ def execute_linux_audit(
             sudo_password=audit_request.sudo_password,
             profile=audit_request.profile,
             job_name=audit_request.job_name,
+            benchmark=audit_request.benchmark,
             ssh_port=audit_request.ssh_port,
             sub_device_type=audit_request.sub_device_type,
         )

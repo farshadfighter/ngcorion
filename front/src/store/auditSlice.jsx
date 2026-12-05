@@ -44,6 +44,10 @@ export const executeAudit = createAsyncThunk(
             if (formData.ssh_username)  payload.ssh_username  = formData.ssh_username;
             if (formData.ssh_password)  payload.ssh_password  = formData.ssh_password;
             if (formData.ssh_port)      payload.ssh_port      = parseInt(formData.ssh_port) || 22;
+            // The Linux audit is the only family with two document families; every
+            // other schema rejects the field, so it is sent only where it applies.
+            if (String(deviceType || "").startsWith("linux") && formData.linux_benchmark)
+                payload.benchmark = formData.linux_benchmark;
             if (formData.ssh_secret)    payload.ssh_secret    = formData.ssh_secret;
             if (formData.vdom)          payload.vdom          = formData.vdom;
             if (formData.sudo_password) payload.sudo_password = formData.sudo_password;

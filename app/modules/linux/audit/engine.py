@@ -9,6 +9,12 @@ that was collected for it.
 
 Rule ids are ``LNX-<PROFILE>-<section>``, where the section is the number the
 benchmark document itself uses.
+
+Two benchmark families are encoded for RHEL: the CIS benchmark (``cis``) and the
+CIS STIG benchmark (``stig``). They are separate documents with their own
+numbering and their own control set, so the selected family picks the inventory
+(``inventories_for``) — a STIG control that the CIS document defines identically
+is scored through the CIS mechanism, everything else is a review item.
 """
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -19,6 +25,7 @@ from .inventories import (
     cis_rhel_8, cis_rhel_9, cis_rhel_10,
     cis_rocky_8, cis_rocky_9, cis_rocky_10,
     cis_oracle_8, cis_oracle_9,
+    stig_rhel_8, stig_rhel_9,
 )
 
 # profile -> the document that profile is scored against
@@ -37,12 +44,31 @@ INVENTORIES = {
     'oracle_9': cis_oracle_9,
 }
 
+# The STIG benchmarks are only written for RHEL releases; a host of another
+# distribution has no STIG document here and keeps the CIS rules.
+STIG_INVENTORIES = {
+    'rhel_8': stig_rhel_8,
+    'rhel_9': stig_rhel_9,
+}
+
+BENCHMARKS = {'cis': INVENTORIES, 'stig': STIG_INVENTORIES}
+
 BENCHMARK_LABELS = {profile: module.BENCHMARK_LABEL for profile, module in INVENTORIES.items()}
+
+STIG_BENCHMARK_LABELS = {profile: module.BENCHMARK_LABEL
+                          for profile, module in STIG_INVENTORIES.items()}
+
+
+def inventories_for(benchmark: str = 'cis') -> Dict[str, Any]:
+    """The inventory family a benchmark names (``cis`` or ``stig``)."""
+    return BENCHMARKS.get(benchmark, INVENTORIES)
+
 
 # Which distributions a profile's document is written for (used by the collector)
 DEBIAN_PROFILES = {p for p in INVENTORIES if p.startswith('ubuntu')}
 
-KIND_SEVERITY = {'L1': 'high', 'L2': 'medium'}
+# CIS levels and DISA categories both end up as a severity for the finding.
+KIND_SEVERITY = {'L1': 'high', 'L2': 'medium', 'L3': 'low'}
 
 
 def _strip_designation(title: str) -> str:
@@ -862,35 +888,43 @@ def _expected(kind: str, args) -> str:
 # rule assembly
 # --------------------------------------------------------------------------
 
-def build_rules_for_profile(profile: str):
+def build_rules_for_profile(profile: str, benchmark: str = 'cis'):
     """Every control of the document this profile is scored against."""
     from .rules import LinuxCISRule  # local import: rules.py imports this module
 
-    module = INVENTORIES.get(profile)
+    module = inventories_for(benchmark).get(profile)
     if module is None:
         return []
+    tag = profile.upper().replace('_', '') + ('STIG' if benchmark == 'stig' else '')
+    stig_ids = getattr(module, 'STIG_IDS', {})
     rules = []
     for section, level, kind, title, args in module.CONTROLS:
         clean_title = _strip_designation(title)
         manual = kind not in CHECKS
         check_fn = CHECKS.get(kind)
+        identifier = stig_ids.get(section)
+        hint = f'{identifier} — {clean_title}' if identifier else (
+            args[0] if not manual and args else clean_title)
         if manual:
-            def _check(data, _p, hint=args[0] if args else clean_title):
+            def _check(data, _p, hint=hint):
                 return False
-            def _ev(data, _p, hint=args[0] if args else clean_title):
+            def _ev(data, _p, hint=hint):
                 return f'Manual verification required. {hint}'
         else:
             def _check(data, _p, k=kind, a=args, f=check_fn):
                 return bool(f(a, data))
             def _ev(data, _p, k=kind, a=args):
                 return _evidence(k, a, data)
+        rationale = f'{module.BENCHMARK_LABEL} control {section}.'
+        if identifier and identifier != section:
+            rationale = f'{module.BENCHMARK_LABEL} control {section} ({identifier}).'
         rules.append(LinuxCISRule(
-            id=f'LNX-{profile.upper().replace("_", "")}-{section}',
+            id=f'LNX-{tag}-{section}',
             cis_section=section,
             title=clean_title,
             severity=KIND_SEVERITY.get(level, 'medium'),
             level=level,
-            rationale=f'CIS {module.BENCHMARK_LABEL} control {section}.',
+            rationale=rationale,
             remediation=_remediation(kind, args, clean_title) if not manual else (args[0] or clean_title),
             check=_check,
             evidence=_ev,

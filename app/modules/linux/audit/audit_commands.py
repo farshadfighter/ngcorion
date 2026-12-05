@@ -16,25 +16,31 @@ Each command includes:
 
 from typing import Any, Dict, List, Optional
 
-from .engine import DEBIAN_PROFILES, INVENTORIES
+from .engine import DEBIAN_PROFILES, INVENTORIES, inventories_for
 
 # The distribution families a profile belongs to, for the package-manager split.
 _RHEL_PROFILES = {p for p in INVENTORIES if not p.startswith('ubuntu')}
 
 
-def _profiles_for(distro_id: str, profile: Optional[str]) -> List[str]:
+def _profiles_for(distro_id: str, profile: Optional[str], benchmark: str = 'cis') -> List[str]:
+    inventory = inventories_for(benchmark)
     if profile:
         from .rules import nearest_profile
-        return [nearest_profile(profile)]
+        resolved = nearest_profile(profile)
+        if benchmark == 'stig' and resolved not in inventory:
+            # The STIG documents only exist for some RHEL releases; a host whose own
+            # release has none keeps the CIS commands.
+            return []
+        return [resolved]
     if distro_id in ('ubuntu', 'debian'):
-        return [p for p in INVENTORIES if p in DEBIAN_PROFILES]
+        return [p for p in inventory if p in DEBIAN_PROFILES]
     if distro_id in ('rhel', 'redhat', 'rocky', 'centos', 'oracle', 'almalinux', 'fedora'):
-        return [p for p in INVENTORIES if p in _RHEL_PROFILES]
-    return list(INVENTORIES)
+        return [p for p in inventory if p in _RHEL_PROFILES]
+    return list(inventory)
 
 
-def _commands_for(profile: str, debian: bool) -> List[Dict[str, Any]]:
-    module = INVENTORIES[profile]
+def _commands_for(profile: str, debian: bool, benchmark: str = 'cis') -> List[Dict[str, Any]]:
+    module = inventories_for(benchmark)[profile]
     out: List[Dict[str, Any]] = []
 
     def add(cmd: str, key: str, section: str, sudo: bool = False, description: str = '') -> None:
@@ -198,7 +204,8 @@ def _commands_for(profile: str, debian: bool) -> List[Dict[str, Any]]:
     return out
 
 
-def get_linux_audit_commands(distro_id: str = "ubuntu", profile: Optional[str] = None) -> List[Dict[str, Any]]:
+def get_linux_audit_commands(distro_id: str = "ubuntu", profile: Optional[str] = None,
+                             benchmark: str = "cis") -> List[Dict[str, Any]]:
     """
     Get the audit commands a Linux host needs for its benchmark document.
 
@@ -207,16 +214,18 @@ def get_linux_audit_commands(distro_id: str = "ubuntu", profile: Optional[str] =
         profile: Distribution profile (ubuntu_22, rhel_9, ...). When omitted, the
             union of every profile of the same family is collected, so the call
             works before the exact release is known.
+        benchmark: ``cis`` (default) or ``stig``; the commands follow the controls
+            of the selected document, so nothing is collected that no rule reads.
 
     Returns:
         List of command dictionaries, deduplicated by key.
     """
-    profiles = _profiles_for(distro_id, profile)
+    profiles = _profiles_for(distro_id, profile, benchmark)
     debian = distro_id in ('ubuntu', 'debian')
     commands: List[Dict[str, Any]] = []
     seen = set()
     for p in profiles:
-        for cmd in _commands_for(p, debian):
+        for cmd in _commands_for(p, debian, benchmark):
             if cmd['key'] in seen:
                 continue
             seen.add(cmd['key'])

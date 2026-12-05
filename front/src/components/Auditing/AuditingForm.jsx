@@ -22,6 +22,7 @@ import {
     isESXi,
     isMssql,
     isSophos,
+    isLinux,
     usesWinRM,
     needsSudo,
 } from "../Hardening/hardeningCredentials";
@@ -46,6 +47,7 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
         ssh_username:     "",
         ssh_password:     "",
         ssh_port:         "22",
+        linux_benchmark:  "cis",
         enable_password:  "",
         vdom:             "",
         sudo_password:    "",
@@ -181,6 +183,7 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
             ssh_username:     formData.ssh_username,
             ssh_password:     formData.ssh_password,
             ssh_port:         formData.ssh_port,
+            linux_benchmark:  formData.linux_benchmark,
             ssh_secret:       formData.enable_password,
             vdom:             formData.vdom,
             sudo_password:    formData.sudo_password,
@@ -427,6 +430,25 @@ export const AuditingForm = ({ onSubmit, onCancel, onError }) => {
                                         placeholder={t("Sudo password (optional)")}
                                         autoComplete="off"
                                     />
+                                </div>
+                            )}
+
+                            {isLinux(dt) && (
+                                <div className="form-group form-group-full">
+                                    <label>{t("Benchmark")}</label>
+                                    <select
+                                        name="linux_benchmark"
+                                        value={formData.linux_benchmark}
+                                        onChange={handleChange}
+                                    >
+                                        <option value="cis">{t("CIS Benchmark (release-specific)")}</option>
+                                        <option value="stig">{t("CIS STIG Benchmark (RHEL 8 / 9)")}</option>
+                                    </select>
+                                    <small className="form-hint">
+                                        {formData.linux_benchmark === "stig"
+                                            ? t("The STIG documents are written for RHEL 8 and RHEL 9. A control the CIS benchmark of the same release defines identically is scored automatically; the DISA-specific ones are listed for review, and the session says how many of each.")
+                                            : t("The host is scored against the CIS Benchmark of its own detected release.")}
+                                    </small>
                                 </div>
                             )}
 
