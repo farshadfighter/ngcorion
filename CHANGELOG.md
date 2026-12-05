@@ -27,6 +27,14 @@
 - **Tomcat appears in the target picker, the scheduling form, the backup/restore flow
   and the session listings** under its own device type; the version is read from the
   host rather than chosen in advance.
+- **Exchange Server 2016 is audited against its own document.** The module used to reject a
+  15.1 server ("this benchmark covers 2019"). It now carries both editions and picks one from
+  the build: CIS Exchange Server 2016 v1.0.0 (50 controls, 1.1-1.18, 2.1-2.21, 3.1-3.11) and
+  the existing 2019 set (55). The 2016 document asks for settings the 2019 one does not, so
+  the collector gained the POP3 and IMAP4 login type, the UM service start-up mode, the dial
+  plan and mailbox-policy settings and the execution policy, plus the pickup-directory
+  recipient limit, the audited cmdlet list and OWA basic authentication. Each 2016 control
+  has its own remediation command; the client-certificate control is the only manual one.
 - **Microsoft SharePoint Server 2016 and 2019 are audited, each against its own
   document.** Two editions are carried — CIS SharePoint 2016 v1.1.0 (38 controls) and
   SharePoint 2019 v1.0.0 (37) — and the farm build selects the one that applies. The

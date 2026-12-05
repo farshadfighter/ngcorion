@@ -32,6 +32,7 @@ SPEC = ModuleSpec(
     rules_for=R.rules_for,
     all_rules=R.all_rules,
     templates=TEMPLATES,
+    benchmark_for=R.benchmark_for,
     json_sections=R.JSON_SECTIONS,
     redact=redact_sensitive_windows_data,
     describe=R.describe,

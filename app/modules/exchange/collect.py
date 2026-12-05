@@ -63,8 +63,8 @@ COMMANDS: Dict[str, str] = {
                               "IgnoreStartTLS, DomainSecureEnabled, ProtocolLoggingLevel | "
                               "ConvertTo-Json -Depth 3 -Compress"),
     "EX_OWA": guarded(_EX + "Get-OwaVirtualDirectory | Select-Object Name, InternalAuthenticationMethods, "
-                             "ExternalAuthenticationMethods, InternalUrl, ExternalUrl, SMimeEnabled | "
-                             "ConvertTo-Json -Depth 4 -Compress"),
+                             "ExternalAuthenticationMethods, InternalUrl, ExternalUrl, SMimeEnabled, "
+                             "BasicAuthentication | ConvertTo-Json -Depth 4 -Compress"),
     "EX_ECP": guarded(_EX + "Get-EcpVirtualDirectory | Select-Object Name, InternalAuthenticationMethods, "
                              "ExternalAuthenticationMethods, InternalUrl, ExternalUrl | "
                              "ConvertTo-Json -Depth 4 -Compress"),
@@ -73,8 +73,8 @@ COMMANDS: Dict[str, str] = {
                              "InternalUrl, ExternalUrl | ConvertTo-Json -Depth 4 -Compress"),
     "EX_AGENTS": guarded(_EX + "Get-TransportAgent | Select-Object Name, Enabled | "
                                 "ConvertTo-Json -Depth 3 -Compress"),
-    "EX_AUDIT": guarded(_EX + "Get-AdminAuditLogConfig | Select-Object AdminAuditLogEnabled, LogLevel | "
-                               "ConvertTo-Json -Compress"),
+    "EX_AUDIT": guarded(_EX + "Get-AdminAuditLogConfig | Select-Object AdminAuditLogEnabled, LogLevel, "
+                               "AdminAuditLogCmdlets | ConvertTo-Json -Depth 3 -Compress"),
     "EX_ROLES": guarded(_EX + "Get-RoleGroup 'Organization Management' | Select-Object -ExpandProperty "
                                "Members | ConvertTo-Json -Compress"),
     "EX_REGISTRY": registry_script(EX_REGISTRY_PROPS),
@@ -125,8 +125,19 @@ COMMANDS: Dict[str, str] = {
     "EX_SERVICES": guarded("Get-Service MSExchangePOP3*, MSExchangeImap4* | Select-Object Name, "
                            "Status, StartType | ConvertTo-Json -Depth 3 -Compress"),
     "EX_TSERVICE": guarded(_EX + "Get-TransportService | Select-Object Name, PickupDirectoryPath, "
-                                 "ConnectivityLogEnabled, MessageTrackingLogEnabled | "
+                                 "PickupDirectoryMaxRecipientsPerMessage, ConnectivityLogEnabled, "
+                                 "MessageTrackingLogEnabled | ConvertTo-Json -Depth 3 -Compress"),
+    "EX_POP": guarded(_EX + "Get-PopSettings | Select-Object Name, LoginType, X509CertificateName | "
+                            "ConvertTo-Json -Depth 3 -Compress"),
+    "EX_IMAP": guarded(_EX + "Get-ImapSettings | Select-Object Name, LoginType, X509CertificateName | "
+                             "ConvertTo-Json -Depth 3 -Compress"),
+    "EX_UM": guarded(_EX + "Get-UMService | Select-Object Name, UMStartUpMode | "
+                           "ConvertTo-Json -Depth 3 -Compress"),
+    "EX_UMDIALPLAN": guarded(_EX + "Get-UMDialPlan | Select-Object Name, VoIPSecurity, "
+                                   "NumberOfDigitsInExtension | ConvertTo-Json -Depth 3 -Compress"),
+    "EX_UMPOLICY": guarded(_EX + "Get-UMMailboxPolicy | Select-Object Name, AllowPinlessVoiceMailAccess | "
                                  "ConvertTo-Json -Depth 3 -Compress"),
+    "EX_EXECPOLICY": guarded("[string](Get-ExecutionPolicy)"),
 }
 
 

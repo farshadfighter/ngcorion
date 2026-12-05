@@ -84,3 +84,66 @@ TEMPLATES.manual("EXCH-4.2", "Set-AdminAuditLogConfig -AdminAuditLogEnabled $tru
 TEMPLATES.manual("EXCH-4.3", "Set-TransportService <server> -ConnectivityLogEnabled $true")
 TEMPLATES.manual("EXCH-4.4", "Set-SendConnector <name> -ProtocolLoggingLevel Verbose")
 TEMPLATES.manual("EXCH-4.5", "Set-TransportService <server> -MessageTrackingLogEnabled $true")
+
+# ── Exchange Server 2016 (v1.0.0) ─────────────────────────────────────────
+TEMPLATES.manual("EXCH16-1.1", "Set-SendConnector <name> -MaxMessageSize 10240KB")
+TEMPLATES.manual("EXCH16-1.2", "Set-TransportConfig -MaxReceiveSize 10240KB")
+TEMPLATES.manual("EXCH16-1.3", "Set-SenderIdConfig -Enabled $true")
+TEMPLATES.manual("EXCH16-1.4", "Set-SendConnector <name> -DNSRoutingEnabled $true")
+TEMPLATES.manual("EXCH16-1.5", "Set-SenderFilterConfig -Enabled $true")
+TEMPLATES.manual("EXCH16-1.6", "Set-SenderReputationConfig -SenderBlockingEnabled $true "
+                               "-OpenProxyDetectionEnabled $true")
+TEMPLATES.manual("EXCH16-1.7", "Set-TransportService <server> "
+                               "-PickupDirectoryMaxRecipientsPerMessage 5000")
+TEMPLATES.manual("EXCH16-1.8", "Set-SendConnector <name> -IgnoreStartTLS $false")
+TEMPLATES.manual("EXCH16-1.9", "Set-PopSettings -LoginType SecureLogin")
+TEMPLATES.manual("EXCH16-1.10", "Set-ReceiveConnector <name> -ProtocolLoggingLevel Verbose")
+TEMPLATES.manual("EXCH16-1.11", "Set-SendConnector <name> -ProtocolLoggingLevel Verbose")
+TEMPLATES.manual("EXCH16-1.12", "Set-SendConnector <name> -DomainSecureEnabled $true")
+TEMPLATES.manual("EXCH16-1.13", "Set-TransportService <server> -MessageTrackingLogEnabled $true")
+TEMPLATES.manual("EXCH16-1.14", "Set-TransportService <mailbox server> "
+                               "-MessageTrackingLogEnabled $true")
+TEMPLATES.manual("EXCH16-1.15", "Set-ImapSettings -LoginType SecureLogin")
+TEMPLATES.manual("EXCH16-1.16", "Set-TransportService <server> -ConnectivityLogEnabled $true")
+TEMPLATES.manual("EXCH16-1.17", "Set-TransportConfig -MaxSendSize 10240KB")
+TEMPLATES.manual("EXCH16-1.18", "Set-ReceiveConnector <name> -MaxMessageSize 10240KB")
+TEMPLATES.manual("EXCH16-2.1", "Set-MailboxDatabase <name> -IssueWarningQuota 1991680KB")
+TEMPLATES.manual("EXCH16-2.2", "Set-MailboxDatabase <name> -ProhibitSendReceiveQuota 2411520KB")
+TEMPLATES.manual("EXCH16-2.3", "Set-MailboxDatabase <name> -ProhibitSendQuota 2097152KB")
+TEMPLATES.manual("EXCH16-2.4", "Set-MailboxDatabase <name> -MailboxRetention 30.00:00:00")
+TEMPLATES.manual("EXCH16-2.5", "Set-MailboxDatabase <name> -RetainDeletedItemsUntilBackup $true")
+TEMPLATES.manual("EXCH16-2.6", "Set-MobileDeviceMailboxPolicy <name> -AllowSimplePassword $false")
+TEMPLATES.manual("EXCH16-2.7", "Set-MobileDeviceMailboxPolicy <name> -PasswordHistory 4")
+TEMPLATES.manual("EXCH16-2.8", "Set-MobileDeviceMailboxPolicy <name> "
+                               "-PasswordExpiration 90.00:00:00")
+TEMPLATES.manual("EXCH16-2.9", "Set-MobileDeviceMailboxPolicy <name> -MinPasswordLength 4")
+TEMPLATES.manual("EXCH16-2.10", "Set-UMService <server> -UMStartUpMode TLS")
+TEMPLATES.manual("EXCH16-2.11", "Set-MobileDeviceMailboxPolicy <name> "
+                                "-DevicePolicyRefreshInterval 1.00:00:00")
+TEMPLATES.manual("EXCH16-2.12", "Set-UMDialPlan <name> -VoIPSecurity Secured")
+TEMPLATES.manual("EXCH16-2.13", "Set-UMMailboxPolicy <name> -AllowPinlessVoiceMailAccess $false")
+TEMPLATES.manual("EXCH16-2.14", "Set-MailboxDatabase <name> -DeletedItemRetention 14.00:00:00")
+TEMPLATES.manual("EXCH16-2.15", "Set-MobileDeviceMailboxPolicy <name> "
+                                "-AllowNonProvisionableDevices $false")
+TEMPLATES.manual("EXCH16-2.16", "Set-MobileDeviceMailboxPolicy <name> "
+                                "-RequireDeviceEncryption $true")
+TEMPLATES.manual("EXCH16-2.17", "Set-MobileDeviceMailboxPolicy <name> "
+                                "-MaxInactivityTimeLock 00:15:00")
+TEMPLATES.manual("EXCH16-2.18", "Set-MobileDeviceMailboxPolicy <name> "
+                                "-AlphanumericPasswordRequired $true")
+TEMPLATES.manual("EXCH16-2.19", "Set-RpcClientAccess -Server <server> -EncryptionRequired $true")
+TEMPLATES.manual("EXCH16-2.20", "Set-MobileDeviceMailboxPolicy <name> "
+                                "-MaxPasswordFailedAttempts 10")
+TEMPLATES.manual("EXCH16-2.21", "Set-MobileDeviceMailboxPolicy <name> -PasswordEnabled $true")
+TEMPLATES.manual("EXCH16-3.1", "Set-AdminAuditLogConfig -AdminAuditLogCmdlets *")
+TEMPLATES.manual("EXCH16-3.2", "In IIS Manager require client certificates on the Exchange "
+                               "virtual directories and publish the client CA.")
+TEMPLATES.manual("EXCH16-3.3", "Set-ExecutionPolicy RemoteSigned")
+TEMPLATES.manual("EXCH16-3.4", "Set-AdminAuditLogConfig -AdminAuditLogEnabled $true")
+TEMPLATES.manual("EXCH16-3.5", "Set-RemoteDomain <name> -AutoReplyEnabled $false")
+TEMPLATES.manual("EXCH16-3.6", "Set-OwaVirtualDirectory <name> -BasicAuthentication $false")
+TEMPLATES.manual("EXCH16-3.7", "Set-RemoteDomain <name> -NDREnabled $false")
+TEMPLATES.manual("EXCH16-3.8", "Set-RemoteDomain <name> -AllowedOOFType None")
+TEMPLATES.manual("EXCH16-3.9", "Set-RemoteDomain <name> -AutoForwardEnabled $false")
+TEMPLATES.manual("EXCH16-3.10", "Set-OwaVirtualDirectory <name> -SMimeEnabled $true")
+TEMPLATES.manual("EXCH16-3.11", "Set-AdminAuditLogConfig -AdminAuditLogEnabled $true")
