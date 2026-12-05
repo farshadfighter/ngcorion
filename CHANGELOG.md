@@ -4,6 +4,29 @@
 
 ### New
 
+- **Apache Tomcat is audited and hardened, against the document that matches the release
+  on the host.** Five editions are carried — Tomcat 7, 8, 9, 10 and 10.1 — and each one
+  keeps its own numbering: 4.8 is catalina.policy in Tomcat 7 and catalina.properties in
+  Tomcat 8, and the 10.1 document dropped the SecurityManager control that 7–10 carry.
+  The version `bin/version.sh` reports picks the edition, so a 9.0 host is scored against
+  the Tomcat 9 document and a 10.1 host against 10.1. CATALINA_HOME/CATALINA_BASE are
+  discovered from the running JVM and the usual prefixes, and every control is decided
+  from the files themselves: server.xml Connector/Server/Host/Listener attributes,
+  conf and per-application context.xml/web.xml/logging.properties, catalina.properties,
+  the startup scripts, and the owner/group/mode of each restricted path. Controls the
+  older documents call "Not Scored" are evaluated and shown but stay out of the
+  percentage, exactly as the document says.
+- **Every Tomcat control has a hardening state.** 183 automatic fixes (Connector
+  attributes, the shutdown port, permissions, package.access, Host deployment flags, the
+  startup `-D` properties, the security listeners) and 126 explicit manual procedures
+  with the exact step — no silent gaps. A fix that leaves Tomcat dead after its restart
+  is reported as failed, not passed.
+- **The hardening guard covers Tomcat.** It resolves the installation on the host first,
+  snapshots the concrete configuration files and starts the revert timer before anything
+  is written, so a change to a custom prefix is still rolled back.
+- **Tomcat appears in the target picker, the scheduling form, the backup/restore flow
+  and the session listings** under its own device type; the version is read from the
+  host rather than chosen in advance.
 - **Every family can score a host against its own benchmark edition, the way Windows
   Server always has.** `app/modules/benchmark/versions.py` gives a module an `Edition`
   per supported release: its label, the release line it covers, the sections that

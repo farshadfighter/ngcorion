@@ -39,7 +39,7 @@ KINDS: Dict[str, Dict] = {
 TRANSPORTS = ("ntlm", "kerberos", "credssp", "basic")
 
 TECH_KIND = {
-    **{t: "ssh" for t in ("cisco", "fortinet", "linux", "apache", "mongodb", "docker", "kubernetes",
+    **{t: "ssh" for t in ("cisco", "fortinet", "linux", "apache", "tomcat", "mongodb", "docker", "kubernetes",
                           "mysql", "esxi", "nginx")},
     **{t: "winrm" for t in ("windows", "active_directory", "dns_server", "dhcp_server", "iis")},
     "mssql": "mssql",
@@ -53,6 +53,7 @@ _CORE = {
     "fortinet": ("app.modules.fortinet.audit.service", "FortinetAuditService", "execute_fortinet_audit"),
     "linux": ("app.modules.linux.audit.service", "LinuxAuditService", "execute_linux_audit"),
     "apache": ("app.modules.apache.audit.service", "ApacheAuditService", "execute_apache_audit"),
+    "tomcat": ("app.modules.tomcat.audit.service", "TomcatAuditService", "execute_tomcat_audit"),
     "mongodb": ("app.modules.mongodb.audit.service", "MongoDBSHAuditService", "execute_mongodb_audit"),
     "mssql": ("app.modules.mssql.audit.service", "MSSQLAuditService", "execute_mssql_audit"),
     "windows": ("app.modules.windows.audit.service", "WindowsAuditService", "execute_windows_audit"),

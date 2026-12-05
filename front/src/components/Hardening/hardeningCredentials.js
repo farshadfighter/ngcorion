@@ -28,6 +28,7 @@ export const isNXOS     = (dt) => dt === "nxos";
 export const isIOSXR    = (dt) => dt === "iosxr";
 export const isFortinet = (dt) => dt === "fortinet";
 export const isApache   = (dt) => dt === "apache";
+export const isTomcat   = (dt) => dt === "tomcat";
 export const isMongo    = (dt) => dt === "mongodb";
 export const isMySQL    = (dt) => dt === "mysql";
 export const isMariaDB  = (dt) => dt === "mariadb";
@@ -42,7 +43,7 @@ export const isSophos   = (dt) => dt === "sophos";
 export const isMssql    = (dt) => dt === "mssql" || dt?.startsWith("mssql-");
 export const isWindows  = (dt) => dt === "windows" || dt?.startsWith("windows-");
 export const needsSecret = (dt) => isCisco(dt) || isNXOS(dt) || isIOSXR(dt);
-export const needsSudo  = (dt) => isLinux(dt) || isApache(dt) || isMongo(dt) || isMySQL(dt) || isMariaDB(dt) || isOracle(dt) || isPostgres(dt) || isRedis(dt) || isNginx(dt) || isLinuxRole(dt);
+export const needsSudo  = (dt) => isLinux(dt) || isApache(dt) || isTomcat(dt) || isMongo(dt) || isMySQL(dt) || isMariaDB(dt) || isOracle(dt) || isPostgres(dt) || isRedis(dt) || isNginx(dt) || isLinuxRole(dt);
 
 // Windows Server roles audited as their own target (app/core/target_catalog.py).
 // They connect the way Windows Server does: WinRM with a Windows account.

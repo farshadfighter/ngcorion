@@ -15,7 +15,7 @@ const GROUPS = [
 ];
 const PERIODS = [[30, tr("Last 30 days")], [90, tr("Last 90 days")], [365, tr("Last 12 months")], [0, tr("All time")]];
 const PAGE = 25;
-const FAMILY = { cisco: "Cisco", fortinet: "Fortinet", linux: "Linux", apache: "Apache", mongodb: "MongoDB" };
+const FAMILY = { cisco: "Cisco", fortinet: "Fortinet", linux: "Linux", apache: "Apache", tomcat: "Apache Tomcat", mongodb: "MongoDB" };
 
 /** Backup & Restore › Restore History. */
 export function RestoreHistory() {

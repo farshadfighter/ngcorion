@@ -10,7 +10,7 @@ import "../../assets/BackupModule.css";
 import { t, uiLocale, n } from "../../i18n";
 import { ReportShortcut } from "../Reports/ReportShortcut.jsx";
 
-const FAMILY_LABEL = { cisco: "Cisco", fortinet: "Fortinet", linux: "Linux", apache: "Apache", mongodb: "MongoDB" };
+const FAMILY_LABEL = { cisco: "Cisco", fortinet: "Fortinet", linux: "Linux", apache: "Apache", tomcat: "Apache Tomcat", mongodb: "MongoDB" };
 const ATTENTION_ROWS = 8;
 
 const num = (n) => (n == null ? "—" : Number(n).toLocaleString(uiLocale()));

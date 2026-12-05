@@ -96,7 +96,7 @@ def save_windows(db: Session, asset_id: int, raw: Optional[dict], *, audit_sessi
 
 def save_single(db: Session, asset_id: Optional[int], collector: str, item: Optional[dict], *,
                 audit_session_id=None, user_id=None):
-    """Apache / MongoDB / SQL Server / Cisco / Fortinet audits. Nothing is
+    """Apache / Tomcat / MongoDB / SQL Server / Cisco / Fortinet audits. Nothing is
     recorded when the version could not be read - the previous one stays."""
     if not asset_id or not item:
         return None

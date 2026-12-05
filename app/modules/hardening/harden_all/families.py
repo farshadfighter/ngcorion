@@ -207,6 +207,13 @@ def _build_registry() -> Dict[str, FamilySpec]:
         categorize_apache_checks_by_fixability as apache_categorize,
     )
 
+    from app.modules.tomcat.hardening.service import TomcatHardeningService
+    from app.modules.tomcat.hardening.command_templates import get_tomcat_hardening_template
+    from app.modules.tomcat.hardening.parameter_metadata import (
+        aggregate_tomcat_parameters_for_checks as tomcat_aggregate,
+        categorize_tomcat_checks_by_fixability as tomcat_categorize,
+    )
+
     from app.modules.mongodb.hardening.service import MongoDBHardeningService
     from app.modules.mongodb.hardening.command_templates import get_mongodb_hardening_template
     from app.modules.mongodb.hardening.parameter_metadata import (
@@ -288,6 +295,24 @@ def _build_registry() -> Dict[str, FamilySpec]:
     def apache_execute(ctx: ExecutionContext) -> Dict[str, Any]:
         """Run the selected Apache fixes in one SSH session (sudo)."""
         return ApacheHardeningService.batch_execute_selected(
+            db=ctx.db,
+            session_id=ctx.session.id,
+            asset_id=ctx.asset.id,
+            ssh_username=ctx.cred("ssh_username"),
+            ssh_password=ctx.cred("ssh_password"),
+            ssh_port=ctx.int_cred("ssh_port", 22),
+            sudo_password=ctx.cred("sudo_password"),
+            checks=ctx.checks,
+            create_backup=ctx.create_backup,
+            user_id=ctx.user_id,
+            reason=ctx.reason,
+            revert_minutes=ctx.revert_minutes,
+            allow_without_auto_revert=ctx.allow_without_auto_revert,
+        )
+
+    def tomcat_execute(ctx: ExecutionContext) -> Dict[str, Any]:
+        """Run the selected Tomcat fixes in one SSH session (sudo)."""
+        return TomcatHardeningService.batch_execute_selected(
             db=ctx.db,
             session_id=ctx.session.id,
             asset_id=ctx.asset.id,
@@ -401,6 +426,18 @@ def _build_registry() -> Dict[str, FamilySpec]:
             categorize=apache_categorize,
             aggregate=apache_aggregate,
             execute=apache_execute,
+            normalize_rows=_normalize_success_rows,
+            credential_fields=_ssh_fields(sudo=True),
+            capabilities=PlanCapabilities(backup=True),
+        ),
+        "tomcat": FamilySpec(
+            key="tomcat",
+            label="Apache Tomcat",
+            device_type=DeviceType.TOMCAT,
+            has_template=lambda cn: get_tomcat_hardening_template(cn) is not None,
+            categorize=tomcat_categorize,
+            aggregate=tomcat_aggregate,
+            execute=tomcat_execute,
             normalize_rows=_normalize_success_rows,
             credential_fields=_ssh_fields(sudo=True),
             capabilities=PlanCapabilities(backup=True),

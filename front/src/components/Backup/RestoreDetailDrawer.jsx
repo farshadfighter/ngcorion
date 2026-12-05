@@ -17,7 +17,7 @@ const STEP_TITLE = {
     connect: t("Connect"), backup: t("Undo point"), apply: t("Apply changes"), verify: t("Verify"),
     save: t("Save on the device"), revert: t("Revert"), error: t("Stopped"),
 };
-const FAMILY = { cisco: "Cisco", fortinet: "Fortinet", linux: "Linux", apache: "Apache", mongodb: "MongoDB" };
+const FAMILY = { cisco: "Cisco", fortinet: "Fortinet", linux: "Linux", apache: "Apache", tomcat: "Apache Tomcat", mongodb: "MongoDB" };
 
 export function RestoreResult({ status, short = false }) {
     const [label, cls] = RESULT[status] || (ACTIVE.includes(status) ? [t("In progress"), "bkm-pill-run"] : [status, "bkm-pill-muted"]);

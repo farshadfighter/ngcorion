@@ -143,6 +143,7 @@ export const FixUnsuccessfulResults = ({ sessionData, onClose, onNavigateToAudit
         if (dt === 'fortinet')          return 'FortiGate';
         if (dt === 'linux' || dt?.startsWith('linux-')) return 'Linux';
         if (dt === 'apache')            return 'Apache';
+        if (dt === 'tomcat')            return 'Apache Tomcat';
         if (dt === 'mongodb')           return 'MongoDB';
         if (dt?.startsWith('mssql-'))   return 'SQL Server';
         if (ROLE_NAMES[dt]) return ROLE_NAMES[dt];

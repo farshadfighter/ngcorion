@@ -11,6 +11,7 @@ export const TECHS = {
     fortinet: "FortiGate",
     linux: "Linux",
     apache: "Apache",
+    tomcat: "Apache Tomcat",
     mongodb: "MongoDB",
     mssql: "SQL Server",
     windows: "Windows Server",

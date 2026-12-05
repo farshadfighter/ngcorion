@@ -24,7 +24,7 @@ from app.modules.backup.restore import config_tree, file_bundle, risk
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_FAMILIES = ("cisco", "fortinet", "linux", "apache", "mongodb")
+SUPPORTED_FAMILIES = ("cisco", "fortinet", "linux", "apache", "tomcat", "mongodb")
 
 
 class RestoreApplyError(RuntimeError):
@@ -371,7 +371,7 @@ def make_driver(family: str, creds: Credentials, job_id: int = 0):
         return CiscoDriver(creds)
     if family == "fortinet":
         return FortiGateDriver(creds)
-    if family in ("linux", "apache", "mongodb"):
+    if family in ("linux", "apache", "tomcat", "mongodb"):
         return FileBundleDriver(family, creds, job_id)
     raise ValueError(f"Restore is not supported for device type '{family}'")
 

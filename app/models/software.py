@@ -34,7 +34,7 @@ SOURCES = (SRC_DISTRO, SRC_THIRD_PARTY, SRC_MANUAL, SRC_WINDOWS, SRC_SERVICE, SR
 NVD_SOURCES = (SRC_THIRD_PARTY, SRC_MANUAL, SRC_WINDOWS, SRC_SERVICE, SRC_FIRMWARE)
 
 # SoftwareItem.collector - which collection owns the item
-COLLECTORS = ("linux", "windows", "apache", "mongodb", "mssql", "cisco", "fortinet")
+COLLECTORS = ("linux", "windows", "apache", "tomcat", "mongodb", "mssql", "cisco", "fortinet")
 # Collectors that describe everything installed (a full package list)
 FULL_COLLECTORS = ("linux", "windows")
 

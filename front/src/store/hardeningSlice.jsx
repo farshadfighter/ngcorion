@@ -83,6 +83,9 @@ const DEVICE_API_PATH_MAP = {
     // Apache family
     "apache": "apache",
 
+    // Apache Tomcat
+    "tomcat": "tomcat",
+
     // MongoDB family
     "mongodb": "mongodb",
 
@@ -163,6 +166,9 @@ export const getDeviceName = (deviceType) => {
         // Apache
         "apache":           t("Apache Web Server"),
 
+        // Apache Tomcat
+        "tomcat":           t("Apache Tomcat"),
+
         // MongoDB
         "mongodb":          "MongoDB",
 
@@ -229,6 +235,7 @@ export const buildCredentialsPayload = (deviceType, credentials) => {
     switch (apiPath) {
         case "linux":
         case "apache":
+        case "tomcat":
             return {
                 ssh_username: credentials.ssh_username,
                 ssh_password: credentials.ssh_password,

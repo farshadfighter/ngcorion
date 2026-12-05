@@ -71,7 +71,7 @@ def compare(family: Optional[str], old_text: str, new_text: str) -> ConfigDiff:
             return config_tree.diff_cisco(new_text, old_text)
         if family == "fortinet":
             return config_tree.diff_fortios(new_text, old_text)
-        if family in ("linux", "apache", "mongodb"):
+        if family in ("linux", "apache", "tomcat", "mongodb"):
             return _bundle_diff(old_text, new_text)
     except Exception:  # noqa: BLE001 - a configuration the parser cannot read is still compared
         logger.warning("[Backup] %s configuration could not be parsed; compared line by line", family, exc_info=True)

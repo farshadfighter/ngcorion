@@ -296,6 +296,23 @@ def apache_item(version_output: str) -> Optional[dict]:
             "publisher": "Apache Software Foundation", "kind": "service", "source_package": None, "vkind": "svc"}
 
 
+def tomcat_item(version_output: str) -> Optional[dict]:
+    """'Server version: Apache Tomcat/9.0.65' from bin/version.sh, as an item.
+
+    A distribution build reports its origin in parentheses ('(Ubuntu)'); that
+    one is left to the distribution's advisories like the package is.
+    """
+    m = re.search(r"Apache Tomcat/(\d+(?:\.\d+)+)\s*(\([^)]*\))?", version_output or "")
+    if not m:
+        return None
+    distro = bool(m.group(2) and _DISTRO_BUILD.match(m.group(2)))
+    return {"name": "Apache Tomcat", "version": m.group(1), "arch": None,
+            "source": "distro" if distro else "service",
+            "origin": (m.group(2) or "").strip("()") or None,
+            "publisher": "Apache Software Foundation", "kind": "service",
+            "source_package": None, "vkind": "svc"}
+
+
 def mongodb_item(dump: str) -> Optional[dict]:
     """The MongoDB server version from an audit dump, as a software item, or None."""
     m = re.search(r"(?:db version v|\"version\"\s*:\s*\"|^version[:=]\s*)(\d+\.\d+\.\d+)", dump or "", re.M)

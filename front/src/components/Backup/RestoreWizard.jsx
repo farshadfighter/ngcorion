@@ -363,7 +363,7 @@ export const RestoreWizard = ({ backupId, jobId: initialJobId, onClose, onChange
     const family = (backup?.device_type || job?.device_type || '').toLowerCase();
     const assetName = backup?.asset_name || job?.asset_name || '';
     const isCisco = family === 'cisco';
-    const isHost = ['linux', 'apache', 'mongodb'].includes(family);
+    const isHost = ['linux', 'apache', 'tomcat', 'mongodb'].includes(family);
 
     const risks = useMemo(() => preview?.risks || [], [preview]);
     const lockouts = risks.filter((r) => r.severity === 'lockout');

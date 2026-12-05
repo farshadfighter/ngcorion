@@ -70,6 +70,12 @@ const TECH_FIELDS = {
         { key: "sudo_password", label: tr("Sudo Password (optional)"), type: "password" },
         { key: "ssh_port", label: tr("SSH Port"), type: "number", default: 22 },
     ],
+    tomcat: [
+        { key: "ssh_username", label: tr("SSH Username"), type: "text", required: true },
+        { key: "ssh_password", label: tr("SSH Password"), type: "password", required: true },
+        { key: "sudo_password", label: tr("Sudo Password (optional)"), type: "password" },
+        { key: "ssh_port", label: tr("SSH Port"), type: "number", default: 22 },
+    ],
     mongodb: [
         { key: "ssh_username", label: tr("SSH Username"), type: "text", required: true },
         { key: "ssh_password", label: tr("SSH Password"), type: "password", required: true },

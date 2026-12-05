@@ -711,6 +711,7 @@ async def get_supported_devices(
             {"type": "linux", "name": "Linux", "status": "coming_soon"},
             {"type": "windows", "name": "Windows Server", "status": "coming_soon"},
             {"type": "apache", "name": "Apache HTTP Server", "status": "coming_soon"},
+            {"type": "tomcat", "name": "Apache Tomcat", "status": "available"},
         ]
     }
 

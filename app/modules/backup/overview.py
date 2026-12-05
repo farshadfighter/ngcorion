@@ -20,7 +20,7 @@ from app.utils.device_classification import infer_device_family
 
 STALE_DAYS = 30
 ATTENTION_LIMIT = 200
-FAMILY_LABELS = {"fortinet": "Fortinet", "cisco": "Cisco", "linux": "Linux", "apache": "Apache", "mongodb": "MongoDB"}
+FAMILY_LABELS = {"fortinet": "Fortinet", "cisco": "Cisco", "linux": "Linux", "apache": "Apache", "tomcat": "Apache Tomcat", "mongodb": "MongoDB"}
 
 # Restore list filters -> statuses.
 RESTORE_GROUPS = {

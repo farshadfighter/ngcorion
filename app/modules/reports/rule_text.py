@@ -46,6 +46,12 @@ def _apache(out):
         _add(out, r, r.id, getattr(r, "cis_section", None))
 
 
+def _tomcat(out):
+    from app.modules.tomcat.audit.rules import build_all_tomcat_cis_rules
+    for r in build_all_tomcat_cis_rules():
+        _add(out, r, r.id, getattr(r, "cis_section", None))
+
+
 def _mongodb(out):
     from app.modules.mongodb.audit.rules import build_all_mongodb_cis_rules
     for r in build_all_mongodb_cis_rules():
@@ -67,7 +73,8 @@ def _fortinet(out):
                 out.setdefault(str(k), text)
 
 
-LOADERS = {"cisco": _cisco, "linux": _linux, "windows": _windows, "apache": _apache, "mongodb": _mongodb,
+LOADERS = {"cisco": _cisco, "linux": _linux, "windows": _windows, "apache": _apache,
+           "tomcat": _tomcat, "mongodb": _mongodb,
            "mssql": _mssql, "fortinet": _fortinet}
 
 

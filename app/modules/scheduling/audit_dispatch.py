@@ -16,7 +16,7 @@ from typing import Callable
 from sqlalchemy.orm import Session
 
 SUPPORTED_TECHNOLOGIES = (
-    "cisco", "fortinet", "linux", "apache", "mongodb", "mssql", "windows",
+    "cisco", "fortinet", "linux", "apache", "tomcat", "mongodb", "mssql", "windows",
 )
 
 
@@ -40,6 +40,11 @@ def _dispatch_apache(db: Session, asset_id: int, user_id: int, params: dict):
     return ApacheAuditService.execute_apache_audit(db=db, asset_id=asset_id, user_id=user_id, **params)
 
 
+def _dispatch_tomcat(db: Session, asset_id: int, user_id: int, params: dict):
+    from app.modules.tomcat.audit.service import TomcatAuditService
+    return TomcatAuditService.execute_tomcat_audit(db=db, asset_id=asset_id, user_id=user_id, **params)
+
+
 def _dispatch_mongodb(db: Session, asset_id: int, user_id: int, params: dict):
     from app.modules.mongodb.audit.service import MongoDBSHAuditService
     return MongoDBSHAuditService.execute_mongodb_audit(db=db, asset_id=asset_id, user_id=user_id, **params)
@@ -60,6 +65,7 @@ _DISPATCH_TABLE: dict[str, Callable] = {
     "fortinet": _dispatch_fortinet,
     "linux": _dispatch_linux,
     "apache": _dispatch_apache,
+    "tomcat": _dispatch_tomcat,
     "mongodb": _dispatch_mongodb,
     "mssql": _dispatch_mssql,
     "windows": _dispatch_windows,
@@ -73,6 +79,7 @@ REQUIRED_PARAMS = {
     "fortinet": {"ssh_username", "ssh_password"},
     "linux": {"ssh_username", "ssh_password"},
     "apache": {"ssh_username", "ssh_password"},
+    "tomcat": {"ssh_username", "ssh_password"},
     "mongodb": {"ssh_username", "ssh_password"},
     "mssql": {"mssql_username", "mssql_password"},
     "windows": {"windows_username", "windows_password"},

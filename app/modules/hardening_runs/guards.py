@@ -37,7 +37,8 @@ from app.modules.backup.restore.drivers import Credentials
 
 logger = logging.getLogger(__name__)
 
-FAMILIES = ("cisco", "fortinet", "linux", "apache", "mongodb", "nginx", "windows", "mssql")
+FAMILIES = ("cisco", "fortinet", "linux", "apache", "mongodb", "nginx", "tomcat", "windows",
+            "mssql")
 
 # Below this, a run is more likely to be reverted by its own timer than to be
 # finished and confirmed. Above it, a broken change keeps the device out of
@@ -407,6 +408,88 @@ class FileGuard(BaseGuard):
             return False
 
 
+class TomcatFileGuard(FileGuard):
+    """The file guard for Tomcat, whose configuration lives wherever the host
+    installed it.
+
+    CATALINA_HOME/CATALINA_BASE are resolved on the host first and the concrete
+    files are listed, so the snapshot covers a custom prefix (and the shell's
+    quoting in the snapshot command, which does not expand globs, cannot miss
+    them).
+    """
+
+    family = "tomcat"
+    method = "revert timer on the host"
+
+    _DISCOVER = (
+        'CH=""; '
+        'for p in /opt/tomcat /opt/tomcat* /usr/share/tomcat* /usr/local/tomcat* '
+        '/var/lib/tomcat* /srv/tomcat*; do '
+        '[ -f "$p/bin/catalina.sh" ] && CH="$p" && break; done; '
+        '[ -z "$CH" ] && CH=$(ps -eo args= 2>/dev/null '
+        "| grep -oE '\\-Dcatalina\\.home=[^ ]+' | head -1 | cut -d= -f2); "
+        'CB=$(ps -eo args= 2>/dev/null '
+        "| grep -oE '\\-Dcatalina\\.base=[^ ]+' | head -1 | cut -d= -f2); "
+        '[ -z "$CB" ] && CB="$CH"; '
+        'find "$CH/conf" "$CB/conf" "$CH/bin" "$CB/bin" '
+        r'\( -name "*.xml" -o -name "*.properties" -o -name "*.policy" -o -name "*.sh" \) '
+        "-type f 2>/dev/null | sort -u"
+    )
+
+    def __init__(self, creds: Credentials, run_id: int = 0):
+        super().__init__(creds, run_id, "tomcat")
+        self.paths: List[str] = []
+
+    def _snapshot_paths(self) -> List[str]:
+        if not self.paths:
+            raise GuardError("Tomcat configuration paths were not resolved before the change")
+        return self.paths
+
+    def arm(self, executor, minutes: int) -> None:
+        self._runner = self._open()
+        try:
+            out, status = self._sudo(self._runner, self._DISCOVER, timeout=60)
+            paths = [line.strip() for line in (out or "").splitlines()
+                     if line.strip().startswith("/")]
+            if status != 0 or not paths:
+                raise GuardError("Could not locate the Tomcat configuration before changing it")
+            self.paths = paths
+
+            out, status = self._sudo(
+                self._runner,
+                file_bundle.snapshot_paths_command(self.paths, self.workdir))
+            if status != 0:
+                raise GuardError(f"Could not save the files before changing them: "
+                                 f"{(out or '').strip()[-300:]}")
+            revert = file_bundle.revert_paths_script(self.paths, self.family, self.workdir)
+            out, status = self._sudo(
+                self._runner, file_bundle.arm_timer_command(self.workdir, minutes, revert))
+            if status != 0:
+                raise GuardError(f"Could not start the revert timer: {(out or '').strip()[-300:]}")
+            self.timer_pid = ((out or "").strip().splitlines()[-1].strip()
+                              if (out or "").strip() else None)
+        finally:
+            self.close()
+
+    def revert_now(self) -> bool:
+        try:
+            runner = self._open()
+            try:
+                revert = file_bundle.revert_paths_script(self._snapshot_paths(), self.family,
+                                                         self.workdir)
+                self._sudo(runner, revert, timeout=180)
+                self._sudo(runner, file_bundle.disarm_command(self.timer_pid, self.workdir))
+            finally:
+                try:
+                    runner.disconnect()
+                except Exception:  # noqa: BLE001
+                    pass
+            return True
+        except Exception:  # noqa: BLE001
+            logger.exception("[hardening-guard] Immediate revert on %s failed", self.creds.host)
+            return False
+
+
 # --------------------------------------------------------------------------- #
 #  Windows Server                                                             #
 # --------------------------------------------------------------------------- #
@@ -614,6 +697,8 @@ def make_guard(family: str, creds: Credentials, run_id: int = 0) -> BaseGuard:
         return FortiGateGuard(creds, run_id)
     if family in ("linux", "apache", "mongodb", "nginx"):
         return FileGuard(creds, run_id, family)
+    if family == "tomcat":
+        return TomcatFileGuard(creds, run_id)
     if family == "windows":
         return WindowsGuard(creds, run_id)
     if family == "mssql":

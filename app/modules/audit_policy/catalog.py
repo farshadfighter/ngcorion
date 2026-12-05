@@ -48,6 +48,11 @@ def _apache():
     return _rows(build_apache_cis_rules())
 
 
+def _tomcat():
+    from app.modules.tomcat.audit.rules import build_all_tomcat_cis_rules
+    return _rows(build_all_tomcat_cis_rules())
+
+
 def _mongodb():
     from app.modules.mongodb.audit.rules import build_all_mongodb_cis_rules
     return _rows(build_all_mongodb_cis_rules())
@@ -59,7 +64,7 @@ def _mssql():
 
 
 LOADERS = {"cisco": _cisco, "linux": _linux, "windows": _windows, "fortinet": _fortinet, "apache": _apache,
-           "mongodb": _mongodb, "mssql": _mssql}
+           "tomcat": _tomcat, "mongodb": _mongodb, "mssql": _mssql}
 
 
 def _benchmark_module(key: str) -> Optional[List[Dict]]:

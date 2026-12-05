@@ -215,7 +215,7 @@ def get_hardening_log_stats(
 
     by_device_type = {}
     from app.modules.benchmark.registry import keys as benchmark_keys
-    for device_type in ["cisco", "fortinet", "linux", "apache", "windows", "mssql", "mongodb", *benchmark_keys()]:
+    for device_type in ["cisco", "fortinet", "linux", "apache", "tomcat", "windows", "mssql", "mongodb", *benchmark_keys()]:
         count = db.query(HardeningLog).filter(
             HardeningLog.device_type == device_type
         ).count()

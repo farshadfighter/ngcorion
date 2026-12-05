@@ -12,6 +12,7 @@ export const FAMILY_LABELS = {
     fortinet: 'FortiGate',
     linux: 'Linux',
     apache: 'Apache',
+    tomcat: 'Apache Tomcat',
     mongodb: 'MongoDB',
 };
 

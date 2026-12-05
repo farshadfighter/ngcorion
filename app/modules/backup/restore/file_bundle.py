@@ -52,6 +52,16 @@ FAMILY_SERVICES = {
         "validate": [("nginx", "*", "nginx -t 2>&1")],
         "reload": [("nginx", "*", "systemctl reload nginx 2>/dev/null || nginx -s reload")],
     },
+    "tomcat": {
+        # Tomcat's XML cannot be validated without starting the JVM, so the
+        # revert only has to put the files back and restart whatever unit runs
+        # it. Best effort: a host started from catalina.sh has no unit.
+        "validate": [],
+        "reload": [("tomcat", "*",
+                    'u=$(systemctl list-units --type=service --all --no-legend 2>/dev/null '
+                    '| awk \'{print $1}\' | grep -i tomcat | head -1); '
+                    '[ -n "$u" ] && systemctl restart "$u" 2>/dev/null; true')],
+    },
 }
 
 # What an nginx server's configuration is made of. Globs, so a site added after this
@@ -82,6 +92,9 @@ def family_paths(family: str) -> List[str]:
         return MONGODB_BACKUP_PATHS
     if family == "nginx":
         return NGINX_BACKUP_PATHS
+    if family == "tomcat":
+        from app.modules.tomcat.hardening.ssh_executor import TOMCAT_BACKUP_PATHS
+        return TOMCAT_BACKUP_PATHS
     raise ValueError(f"Not a file-bundle family: {family}")
 
 

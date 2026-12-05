@@ -19,6 +19,7 @@ export const COLLECTOR = {
     linux: t("Linux audit"),
     windows: t("Windows audit"),
     apache: t("Apache audit"),
+    tomcat: t("Tomcat audit"),
     mongodb: t("MongoDB audit"),
     mssql: t("SQL Server audit"),
     cisco: t("Cisco audit"),

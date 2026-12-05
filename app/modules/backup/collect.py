@@ -7,7 +7,7 @@ over SSH with a user name, password, optional Cisco enable secret and port.
 """
 from typing import Optional
 
-FAMILIES = ("cisco", "fortinet", "linux", "apache", "mongodb")
+FAMILIES = ("cisco", "fortinet", "linux", "apache", "tomcat", "mongodb")
 
 
 def take_backup(device_type: str, ip: str, username: str, password: str,
@@ -28,6 +28,10 @@ def take_backup(device_type: str, ip: str, username: str, password: str,
     elif device_type == "apache":
         from app.modules.apache.hardening.ssh_executor import ApacheSSHExecutor
         with ApacheSSHExecutor(ip=ip, username=username, password=password, port=port) as ex:
+            return ex.backup_config()
+    elif device_type == "tomcat":
+        from app.modules.tomcat.hardening.ssh_executor import TomcatSSHExecutor
+        with TomcatSSHExecutor(ip=ip, username=username, password=password, port=port) as ex:
             return ex.backup_config()
     elif device_type == "mongodb":
         from app.modules.mongodb.hardening.ssh_executor import MongoDBSSHExecutor

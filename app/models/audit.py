@@ -44,6 +44,7 @@ class DeviceType(str, enum.Enum):
     WINDOWS = "windows"
     FORTINET = "fortinet"
     APACHE = "apache"
+    TOMCAT = "tomcat"
     MONGODB = "mongodb"
     MSSQL = "mssql"
     ACTIVE_DIRECTORY = "active_directory"
