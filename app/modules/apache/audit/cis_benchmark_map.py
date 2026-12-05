@@ -2,7 +2,7 @@
 CIS Apache HTTP Server 2.4 Benchmark - Section Mapping
 
 Maps CIS Benchmark section numbers to internal rule IDs.
-Based on CIS Apache HTTP Server 2.4 Benchmark v2.0.0.
+Based on CIS Apache HTTP Server 2.4 Benchmark v2.4.0.
 
 The mapping is derived from the rule registry in rules.py so the two can
 never drift apart.
@@ -14,7 +14,7 @@ from .rules import build_apache_cis_rules
 
 
 # CIS Benchmark Version
-CIS_BENCHMARK_VERSION = "CIS Apache HTTP Server 2.4 Benchmark v2.0.0"
+CIS_BENCHMARK_VERSION = "CIS Apache HTTP Server 2.4 Benchmark v2.4.0"
 
 
 def _build_sections() -> List[Dict[str, str]]:

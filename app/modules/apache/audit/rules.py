@@ -2,7 +2,7 @@
 Apache HTTP Server CIS Benchmark Rules
 
 CIS security compliance rules for Apache HTTP Server 2.4.x
-Based on CIS Apache HTTP Server 2.4 Benchmark v2.0.0 — all 12 sections.
+Based on CIS Apache HTTP Server 2.4 Benchmark v2.4.0 — all 12 sections.
 
 Each rule includes:
 - Unique ID (e.g., APACHE-L1-2.3)
@@ -337,7 +337,7 @@ def _ev(data: Dict[str, str], key: str, limit: int = 500) -> str:
 
 def build_apache_cis_rules() -> List[ApacheCISRule]:
     """
-    Build the complete CIS Apache HTTP Server 2.4 Benchmark v2.0.0 rule set.
+    Build the complete CIS Apache HTTP Server 2.4 Benchmark v2.4.0 rule set.
 
     Returns:
         List[ApacheCISRule]: All 83 CIS rules for Apache HTTP Server
@@ -550,6 +550,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-3.6", cis_section="3.6",
+        manual=True,
         title="Ensure other write access on Apache directories and files is restricted",
         severity="high", level="L1",
         rationale="World-writable configuration or content lets any local user tamper with the web server.",
@@ -560,6 +561,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-3.7", cis_section="3.7",
+        manual=True,
         title="Ensure the core dump directory is secured",
         severity="medium", level="L1",
         rationale="Core dumps can contain request data and secrets; they must never land in web-accessible or shared paths.",
@@ -574,6 +576,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-3.8", cis_section="3.8",
+        manual=True,
         title="Ensure the lock file is secured",
         severity="medium", level="L1",
         rationale="A mutex/lock file in an insecure directory allows a local attacker to interfere with or DoS the server.",
@@ -593,6 +596,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-3.9", cis_section="3.9",
+        manual=True,
         title="Ensure the PID file is secured",
         severity="medium", level="L1",
         rationale="A writable PID file lets an attacker redirect service-management signals to arbitrary processes.",
@@ -606,6 +610,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-3.10", cis_section="3.10",
+        manual=True,
         title="Ensure the ScoreBoard file is secured",
         severity="low", level="L1",
         rationale="A file-backed scoreboard in a shared directory enables local tampering with worker coordination.",
@@ -622,6 +627,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-3.11", cis_section="3.11",
+        manual=True,
         title="Ensure group write access on Apache directories and files is restricted",
         severity="medium", level="L1",
         rationale="Group-writable configuration allows members of that group to alter server behaviour.",
@@ -632,6 +638,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-3.12", cis_section="3.12",
+        manual=True,
         title="Ensure group write access on the document root is restricted",
         severity="medium", level="L1",
         rationale="If the Apache group can write web content, a compromised worker process can deface or backdoor the site.",
@@ -753,6 +760,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-5.4", cis_section="5.4",
+        manual=True,
         title="Ensure default HTML content is removed",
         severity="medium", level="L1",
         rationale="Default welcome pages and manuals fingerprint the server and confirm a default configuration.",
@@ -766,6 +774,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L2-5.5", cis_section="5.5",
+        manual=True,
         title="Ensure the default CGI content printenv script is removed",
         severity="high", level="L2",
         rationale="printenv echoes environment variables, disclosing paths, versions and possibly secrets.",
@@ -776,6 +785,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L2-5.6", cis_section="5.6",
+        manual=True,
         title="Ensure the default CGI content test-cgi script is removed",
         severity="high", level="L2",
         rationale="test-cgi discloses server environment details useful for attack planning.",
@@ -786,6 +796,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L2-5.7", cis_section="5.7",
+        manual=True,
         title="Ensure HTTP request methods are restricted",
         severity="medium", level="L2",
         rationale="Allowing only GET/POST/HEAD (and OPTIONS where needed) blocks abuse of PUT, DELETE and other methods.",
@@ -842,6 +853,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-5.11", cis_section="5.11",
+        manual=True,
         title="Ensure access to .git files is restricted",
         severity="high", level="L1",
         rationale="A .git directory in the document root exposes the full source history, including secrets that were removed later.",
@@ -860,6 +872,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-5.12", cis_section="5.12",
+        manual=True,
         title="Ensure access to .svn files is restricted",
         severity="high", level="L1",
         rationale="A .svn directory in the document root exposes source and its history.",
@@ -878,6 +891,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L2-5.13", cis_section="5.13",
+        manual=True,
         title="Ensure access to inappropriate file extensions is restricted",
         severity="medium", level="L2",
         rationale="Backup, source and config files (.bak, .old, .inc, .sql...) left in the docroot leak code and credentials.",
@@ -934,6 +948,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L2-5.17", cis_section="5.17",
+        manual=True,
         title="Ensure the HTTP Referrer-Policy header is set appropriately",
         severity="low", level="L2",
         rationale="A Referrer-Policy limits how much URL information leaks to third parties.",
@@ -946,6 +961,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L2-5.18", cis_section="5.18",
+        manual=True,
         title="Ensure the HTTP Permissions-Policy header is set appropriately",
         severity="low", level="L2",
         rationale="A Permissions-Policy denies browser features the application does not need.",
@@ -976,6 +992,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L2-6.2", cis_section="6.2",
+        manual=True,
         title="Ensure a syslog facility is configured for error logging",
         severity="low", level="L2",
         rationale="Shipping errors to syslog preserves evidence off-host even if the server is compromised.",
@@ -986,6 +1003,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-6.3", cis_section="6.3",
+        manual=True,
         title="Ensure the server access log is configured correctly",
         severity="medium", level="L1",
         rationale="Access logs with a complete format are essential for monitoring and forensics.",
@@ -996,6 +1014,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-6.4", cis_section="6.4",
+        manual=True,
         title="Ensure log storage and rotation is configured correctly",
         severity="low", level="L1",
         rationale="Unrotated logs fill the disk and complicate retention; rotation with adequate history preserves evidence.",
@@ -1009,6 +1028,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-6.5", cis_section="6.5",
+        manual=True,
         title="Ensure applicable patches are applied",
         severity="high", level="L1",
         rationale="Unpatched Apache versions carry publicly known, often remotely exploitable vulnerabilities.",
@@ -1047,6 +1067,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-7.2", cis_section="7.2",
+        manual=True,
         title="Ensure a valid trusted certificate is installed",
         severity="high", level="L1",
         rationale="Expired or self-signed certificates break trust and train users to click through warnings.",
@@ -1057,6 +1078,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-7.3", cis_section="7.3",
+        manual=True,
         title="Ensure the server's private key is protected",
         severity="high", level="L1",
         rationale="A readable private key allows traffic decryption and server impersonation.",
@@ -1067,6 +1089,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-7.4", cis_section="7.4",
+        manual=True,
         title="Ensure the TLSv1.0 and TLSv1.1 protocols are disabled",
         severity="high", level="L1",
         rationale="TLS 1.0/1.1 (and SSLv3) are vulnerable to downgrade and padding-oracle attacks (POODLE, BEAST).",
@@ -1077,6 +1100,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-7.5", cis_section="7.5",
+        manual=True,
         title="Ensure weak SSL/TLS ciphers are disabled",
         severity="high", level="L1",
         rationale="NULL, RC4, DES and export-grade ciphers are practically breakable.",
@@ -1087,6 +1111,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-7.6", cis_section="7.6",
+        manual=True,
         title="Ensure insecure SSL renegotiation is not enabled",
         severity="medium", level="L1",
         rationale="SSLInsecureRenegotiation re-opens CVE-2009-3555 man-in-the-middle renegotiation attacks.",
@@ -1100,6 +1125,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-7.7", cis_section="7.7",
+        manual=True,
         title="Ensure SSL compression is not enabled",
         severity="medium", level="L1",
         rationale="TLS compression enables the CRIME attack, recovering secrets from compressed responses.",
@@ -1113,6 +1139,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-7.8", cis_section="7.8",
+        manual=True,
         title="Ensure medium strength SSL/TLS ciphers are disabled",
         severity="medium", level="L1",
         rationale="3DES and IDEA (64-bit block ciphers) are vulnerable to SWEET32 birthday attacks.",
@@ -1123,6 +1150,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-7.9", cis_section="7.9",
+        manual=True,
         title="Ensure all web content is accessed via HTTPS",
         severity="high", level="L1",
         rationale="Content served over HTTP can be read and modified in transit, including session cookies.",
@@ -1133,6 +1161,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L2-7.10", cis_section="7.10",
+        manual=True,
         title="Ensure OCSP stapling is enabled",
         severity="low", level="L2",
         rationale="Stapling delivers certificate revocation status without leaking client browsing to the CA.",
@@ -1149,6 +1178,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L2-7.11", cis_section="7.11",
+        manual=True,
         title="Ensure HTTP Strict Transport Security (HSTS) is enabled",
         severity="medium", level="L2",
         rationale="HSTS forces browsers to use HTTPS, defeating SSL-stripping downgrade attacks.",
@@ -1159,6 +1189,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L2-7.12", cis_section="7.12",
+        manual=True,
         title="Ensure only cipher suites that provide forward secrecy are enabled",
         severity="medium", level="L2",
         rationale="Without ECDHE/DHE key exchange, one leaked private key decrypts all recorded past traffic.",
@@ -1197,6 +1228,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L2-8.3", cis_section="8.3",
+        manual=True,
         title="Ensure all default Apache content is removed",
         severity="medium", level="L2",
         rationale="Icons, manuals and welcome pages fingerprint the installation and occasionally carry vulnerabilities.",
@@ -1272,6 +1304,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-9.5", cis_section="9.5",
+        manual=True,
         title="Ensure the timeout limits for request headers are set to 40 or less",
         severity="medium", level="L1",
         rationale="mod_reqtimeout's header limit is the primary defence against Slowloris header attacks.",
@@ -1282,6 +1315,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L1-9.6", cis_section="9.6",
+        manual=True,
         title="Ensure the timeout limits for the request body are set to 20 or less",
         severity="medium", level="L1",
         rationale="A body read limit stops attackers trickling request bodies to exhaust workers.",
@@ -1349,6 +1383,7 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L2-11.2", cis_section="11.2",
+        manual=True,
         title="Ensure Apache processes run in the httpd_t confined context",
         severity="medium", level="L2", distros=["rhel"],
         rationale="Apache outside the httpd_t domain is effectively unconfined by SELinux policy.",

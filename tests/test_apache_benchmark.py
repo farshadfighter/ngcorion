@@ -42,6 +42,16 @@ LEVEL_2 = {
 }
 
 
+# Controls the document marks Manual (v2.4.0). The rule set used to score many of
+# these automatically, which reported a pass/fail for a control CIS says needs a
+# human decision on the site's own policy.
+MANUAL = {
+    "1.1", "1.2", "1.3", "2.1", "3.6", "3.7", "3.8", "3.9", "3.10", "3.11", "3.12", "3.13",
+    "4.2", "5.4", "5.5", "5.6", "5.7", "5.11", "5.12", "5.13", "5.17", "5.18", "6.2", "6.3",
+    "6.4", "6.5", "7.2", "7.3", "7.4", "7.5", "7.6", "7.7", "7.8", "7.9", "7.10", "7.11",
+    "7.12", "8.3", "9.5", "9.6", "11.2", "11.4", "12.2",
+}
+
 def _rules():
     return build_apache_cis_rules()
 
@@ -61,6 +71,11 @@ def test_each_control_keeps_the_documents_level():
     for rule in _rules():
         expected = "L2" if rule.cis_section in LEVEL_2 else "L1"
         assert rule.level == expected, rule.cis_section
+
+
+def test_each_control_keeps_the_documents_assessment_status():
+    for rule in _rules():
+        assert rule.manual == (rule.cis_section in MANUAL), rule.cis_section
 
 
 def test_the_new_controls_have_a_hardening_state():

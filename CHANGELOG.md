@@ -166,6 +166,16 @@
   deliberately manual - a wrong `pg_hba.conf` locks every administrator out. The database
   password reaches `psql` through a temporary `PGPASSFILE`, never a command line.
 
+### Changed
+
+- **The Apache rule set now keeps the v2.4.0 document's own assessment status.** 35 controls
+  that v2.0.0 assessed automatically (the section 3 file-permission scans, the section 5
+  content and method controls, the whole section 7 TLS block, syslog and log rotation, the
+  patch check, AppArmor's confined context) are Manual in the uploaded v2.4.0 document,
+  because the expected state depends on the site's own policy. They are still evaluated for
+  evidence and still carry their fix, but they are reported for review instead of being
+  scored as pass/fail, and the benchmark label names v2.4.0.
+
 ### Fixed
 
 - **Windows Server 2008 R2 is scored against its own benchmark.** The archived v3.3.0
