@@ -756,6 +756,43 @@ _register(ApacheHardeningTemplate(
 
 
 
+# The 2.2 document's own controls: weak protocols at 7.4 and the CRS at 6.7.
+_register(ApacheHardeningTemplate(
+    check_id="APACHE-2.2-7.4-WEAK",
+    description="Disable SSLv2 and SSLv3 ({SSL_PROTOCOLS})",
+    commands_debian=[
+        _DEB_SSL_BACKUP,
+        f"grep -q '^\\s*SSLProtocol' {_DEB_SSL} && sed -i -E 's/^([[:space:]]*)SSLProtocol.*/\\1SSLProtocol {{SSL_PROTOCOLS}}/' {_DEB_SSL} || echo 'SSLProtocol {{SSL_PROTOCOLS}}' >> {_DEB_SSL}",
+    ],
+    commands_rhel=[
+        _RH_SSL_BACKUP,
+        f"grep -q '^\\s*SSLProtocol' {_RH_SSL} && sed -i -E 's/^([[:space:]]*)SSLProtocol.*/\\1SSLProtocol {{SSL_PROTOCOLS}}/' {_RH_SSL} || echo 'SSLProtocol {{SSL_PROTOCOLS}}' >> {_RH_SSL}",
+    ],
+    verify_commands_debian=[f"{_DEB_T} && grep -qE 'SSLProtocol.*(-SSLv3|TLSv1\\.[23])' {_DEB_SSL} && echo 'PASS' || echo 'FAIL'"],
+    verify_commands_rhel=[f"{_RH_T} && grep -qE 'SSLProtocol.*(-SSLv3|TLSv1\\.[23])' {_RH_SSL} && echo 'PASS' || echo 'FAIL'"],
+))
+_register(ApacheHardeningTemplate(
+    check_id="APACHE-2.2-6.7",
+    description="Install the OWASP ModSecurity Core Rule Set",
+    commands_debian=[
+        _DEB_BACKUP,
+        "apt-get install -y modsecurity-crs 2>&1 | tail -3",
+        "printf 'IncludeOptional /usr/share/modsecurity-crs/crs-setup.conf\nIncludeOptional /usr/share/modsecurity-crs/rules/*.conf\n' "
+        "> /etc/apache2/mods-available/security2.conf.new && "
+        "grep -q crs-setup /etc/apache2/mods-available/security2.conf 2>/dev/null || "
+        "cat /etc/apache2/mods-available/security2.conf.new >> /etc/apache2/mods-available/security2.conf",
+    ],
+    commands_rhel=[
+        _RH_BACKUP,
+        "dnf install -y modsecurity-crs 2>&1 | tail -3",
+        "grep -q crs-setup /etc/httpd/modsecurity.d/modsecurity_crs_10_setup.conf 2>/dev/null || "
+        "echo 'Include /etc/httpd/modsecurity.d/activated_rules/*.conf' >> /etc/httpd/conf.d/mod_security.conf",
+    ],
+    verify_commands_debian=["test -f /usr/share/modsecurity-crs/crs-setup.conf && echo 'PASS' || echo 'FAIL'"],
+    verify_commands_rhel=["test -f /etc/httpd/modsecurity.d/modsecurity_crs_10_setup.conf && echo 'PASS' || echo 'FAIL'"],
+))
+
+
 # ==================== SECTION 7: SSL/TLS CONFIGURATION ====================
 
 _register(ApacheHardeningTemplate(

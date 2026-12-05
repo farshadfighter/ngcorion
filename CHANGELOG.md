@@ -4,6 +4,26 @@
 
 ### Changed
 
+- **Apache 2.2 hosts are scored against their own document.** The module carried the
+  Apache 2.4 document only, and its two request-size controls used thresholds from an
+  older revision (512/1024 bytes). The uploaded 2.2 v3.6.0 document (82 controls) is now
+  carried alongside 2.4 v2.4.0 (86 controls), and the server's own version selects one:
+  - The 2.2 document numbers section 5 and the TLS controls differently (5.11-5.14 are
+    the file-extension, IP-request, listen-address and framing controls; 7.4 is the weak
+    SSL-protocol control and 7.10 the TLS 1.0/1.1 one), carries the OWASP Core Rule Set
+    control at 6.7 and keeps the tighter LimitRequestLine 512 / LimitRequestFieldSize
+    1024 limits. Each control now keeps its own level and Scored/Not Scored status from
+    that document (only seven are Not Scored there).
+  - The 2.4 v2.4.0 document's request-size limits are the server defaults (8190), so a
+    host at the documented value no longer fails; the control title prints the limit the
+    document in use sets.
+  - The collector now reads the ModSecurity module state and the Core Rule Set, which
+    control 6.6 and 6.7 judge (6.6 could never pass before because nothing collected it).
+  - The session records the document that scored the host (it always recorded the 2.4
+    v2.4.0 label).
+
+### Changed
+
 - **Oracle Database 11g R2 hosts are scored against their own document.** The uploaded
   CIS Oracle Database 11g R2 Benchmark v1.0.0 carries 159 controls, most of them one per
   default-password account (1.1.1-1.1.27), one per sample user (1.2.1-1.2.7) and one per

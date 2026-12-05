@@ -18,7 +18,58 @@ Each rule includes:
 
 import re
 from typing import List, Dict, Any, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+
+# The documents the module scores, by the Apache release line they cover.
+BENCHMARK_VERSIONS = {
+    "2.2": "CIS Apache HTTP Server 2.2 Benchmark v3.6.0",
+    "2.4": "CIS Apache HTTP Server 2.4 Benchmark v2.4.0",
+}
+DEFAULT_EDITION = "2.4"
+
+# The two request-size limits the documents set: the 2.4 v2.4.0 document raised
+# them to the server's defaults, the 2.2 document keeps the older, tighter ones.
+REQUEST_LIMITS = {"2.4": (8190, 8190), "2.2": (512, 1024)}
+
+# The 2.2 document numbers section 5 and the TLS controls differently and does
+# not carry the .git/.svn/Referrer-Policy/Permissions-Policy controls (it has
+# the OWASP CRS control at 6.7 instead).
+TWO_TWO_SECTIONS = {"5.13": "5.11", "5.14": "5.12", "5.15": "5.13", "5.16": "5.14", "7.4": "7.10"}
+TWO_TWO_DROPS = {"1.1", "5.11", "5.12", "5.17", "5.18", "7.10"}
+# The 2.2 document's own profile level and assessment status, by its section.
+TWO_TWO_PROFILE = {
+    "1.2": ("L1", False), "1.3": ("L1", False), "2.1": ("L1", False), "2.2": ("L1", True),
+    "2.3": ("L1", True), "2.4": ("L1", True), "2.5": ("L1", True), "2.6": ("L1", True),
+    "2.7": ("L1", True), "2.8": ("L1", True), "2.9": ("L1", True), "3.1": ("L1", True),
+    "3.2": ("L1", True), "3.3": ("L1", True), "3.4": ("L1", True), "3.5": ("L1", True),
+    "3.6": ("L1", True), "3.7": ("L1", True), "3.8": ("L1", True), "3.9": ("L1", True),
+    "3.10": ("L1", True), "3.11": ("L1", True), "3.12": ("L1", True), "3.13": ("L1", False),
+    "4.1": ("L1", True), "4.2": ("L1", False), "4.3": ("L1", True), "4.4": ("L1", True),
+    "5.1": ("L1", True), "5.2": ("L1", True), "5.3": ("L1", True), "5.4": ("L1", True),
+    "5.5": ("L1", True), "5.6": ("L1", True), "5.7": ("L1", True), "5.8": ("L1", True),
+    "5.9": ("L1", True), "5.10": ("L1", True), "5.11": ("L2", True), "5.12": ("L2", True),
+    "5.13": ("L2", True), "5.14": ("L2", True), "6.1": ("L1", True), "6.2": ("L2", True),
+    "6.3": ("L1", True), "6.4": ("L1", True), "6.5": ("L1", True), "6.6": ("L2", True),
+    "6.7": ("L2", True), "7.1": ("L1", True), "7.2": ("L1", True), "7.3": ("L1", True),
+    "7.4": ("L1", True), "7.5": ("L1", True), "7.6": ("L1", True), "7.7": ("L1", True),
+    "7.8": ("L1", True), "7.9": ("L1", True), "7.10": ("L2", True), "7.11": ("L2", True),
+    "7.12": ("L2", True), "8.1": ("L1", True), "8.2": ("L1", True), "8.3": ("L2", True),
+    "8.4": ("L2", True), "9.1": ("L1", True), "9.2": ("L1", True), "9.3": ("L1", True),
+    "9.4": ("L1", True), "9.5": ("L1", True), "9.6": ("L1", True), "10.1": ("L2", True),
+    "10.2": ("L2", True), "10.3": ("L2", True), "10.4": ("L2", True), "11.1": ("L2", True),
+    "11.2": ("L2", True), "11.3": ("L2", True), "11.4": ("L2", False), "12.1": ("L2", True),
+    "12.2": ("L2", False), "12.3": ("L2", True),
+}
+
+
+def edition_for(version_text: str) -> str:
+    """The document an Apache version string is scored against ("Apache/2.2.34"
+    -> the 2.2 document; a 2.4 server -> the 2.4 v2.4.0 document)."""
+    m = re.search(r"(\d+)\.(\d+)", version_text or "")
+    if not m:
+        return DEFAULT_EDITION
+    return "2.2" if (int(m.group(1)), int(m.group(2))) == (2, 2) else DEFAULT_EDITION
+
 
 @dataclass
 class ApacheCISRule:
@@ -335,14 +386,16 @@ def _ev(data: Dict[str, str], key: str, limit: int = 500) -> str:
 
 # ========================= RULE DEFINITIONS =========================
 
-def build_apache_cis_rules() -> List[ApacheCISRule]:
-    """
-    Build the complete CIS Apache HTTP Server 2.4 Benchmark v2.4.0 rule set.
+def build_apache_cis_rules(edition: str = DEFAULT_EDITION) -> List[ApacheCISRule]:
+    """The controls of the named document, in its own numbering.
 
-    Returns:
-        List[ApacheCISRule]: All 83 CIS rules for Apache HTTP Server
+    "2.4" is the CIS Apache HTTP Server 2.4 Benchmark v2.4.0 (86 controls);
+    "2.2" is the 2.2 Benchmark v3.6.0 (82 controls), which numbers section 5 and
+    the TLS controls differently, carries the OWASP CRS control and keeps the
+    tighter request-size limits.
     """
     rules: List[ApacheCISRule] = []
+    line_limit, field_limit = REQUEST_LIMITS.get(edition, REQUEST_LIMITS[DEFAULT_EDITION])
 
     # ============ SECTION 1: PLANNING AND INSTALLATION (manual) ============
 
@@ -1328,11 +1381,11 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L2-10.1", cis_section="10.1",
-        title="Ensure the LimitRequestLine directive is set to 512 or less",
+        title=f"Ensure the LimitRequestLine directive is set to {line_limit} or less",
         severity="low", level="L2",
         rationale="Oversized request lines are a common vector for buffer abuse and evasion (default is 8190).",
-        remediation="Set 'LimitRequestLine 512' in the Apache configuration",
-        check=lambda d, p: _directive_max_ok(d, "request_limits", "LimitRequestLine", 512),
+        remediation=f"Set 'LimitRequestLine {line_limit}' in the Apache configuration",
+        check=lambda d, p: _directive_max_ok(d, "request_limits", "LimitRequestLine", line_limit),
         evidence=lambda d, p: f"Request limits: {_ev(d, 'request_limits', 300)}"
     ))
 
@@ -1350,11 +1403,11 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
 
     rules.append(ApacheCISRule(
         id="APACHE-L2-10.3", cis_section="10.3",
-        title="Ensure the LimitRequestFieldsize directive is set to 1024 or less",
+        title=f"Ensure the LimitRequestFieldsize directive is set to {field_limit} or less",
         severity="low", level="L2",
         rationale="Restricting individual header size (default 8190) limits memory abuse per request.",
-        remediation="Set 'LimitRequestFieldSize 1024' in the Apache configuration",
-        check=lambda d, p: _directive_max_ok(d, "request_limits", "LimitRequestFieldSize", 1024),
+        remediation=f"Set 'LimitRequestFieldSize {field_limit}' in the Apache configuration",
+        check=lambda d, p: _directive_max_ok(d, "request_limits", "LimitRequestFieldSize", field_limit),
         evidence=lambda d, p: f"Request limits: {_ev(d, 'request_limits', 300)}"
     ))
 
@@ -1452,7 +1505,62 @@ def build_apache_cis_rules() -> List[ApacheCISRule]:
         evidence=lambda d, p: f"Process confinement: {_ev(d, 'apparmor_process_profile', 200)}"
     ))
 
+    if edition == "2.2":
+        return _two_two_rules(rules)
     return rules
+
+
+def _check_ssl_weak_protocols(data: Dict[str, str]) -> bool:
+    """CIS 2.2 7.4 — SSLv2 and SSLv3 must be disabled."""
+    output = _get_output(data, "ssl_protocol")
+    if _not_configured(output):
+        return False
+    lower = output.lower()
+    if re.search(r'sslprotocol[^\n]*tlsv1\.[23]', lower):
+        return not re.search(r'(?<![-.\w])sslv[23]', lower) or "-sslv3" in lower
+    return "all" in lower and ("-sslv3" in lower or "-sslv2" in lower)
+
+
+def _crs_present(data: Dict[str, str]) -> bool:
+    """CIS 2.2 6.7 — the OWASP ModSecurity Core Rule Set is installed and included."""
+    output = _get_output(data, "modsecurity_crs")
+    return "CRS:" in output or "crs-setup" in output.lower() or "modsecurity-crs" in output.lower()
+
+
+def _two_two_rules(rules: List[ApacheCISRule]) -> List[ApacheCISRule]:
+    """The same checks renumbered to the 2.2 document's sections, with its own
+    levels and assessment status, minus what it does not carry, plus its own
+    two controls (the weak protocols at 7.4 and the CRS at 6.7)."""
+    out: List[ApacheCISRule] = []
+    for rule in rules:
+        if rule.cis_section in TWO_TWO_DROPS:
+            continue
+        section = TWO_TWO_SECTIONS.get(rule.cis_section, rule.cis_section)
+        level, scored = TWO_TWO_PROFILE.get(section, (rule.level, not rule.manual))
+        # The id keeps the control's identity (it names the hardening template);
+        # the section is the number this document prints.
+        out.append(replace(rule, cis_section=section, level=level, manual=not scored))
+    out.append(ApacheCISRule(
+        id="APACHE-2.2-7.4-WEAK", cis_section="7.4",
+        title="Ensure weak SSL protocols are disabled",
+        severity="high", level="L1",
+        rationale="SSLv2 and SSLv3 are broken; a server that still negotiates them can be downgraded.",
+        remediation="Set 'SSLProtocol all -SSLv2 -SSLv3' (and disable TLSv1.0/TLSv1.1 as 7.10 requires)",
+        check=lambda d, p: _check_ssl_weak_protocols(d),
+        evidence=lambda d, p: f"SSLProtocol: {_ev(d, 'ssl_protocol', 300)}"
+    ))
+    out.append(ApacheCISRule(
+        id="APACHE-2.2-6.7", cis_section="6.7",
+        title="Ensure the OWASP ModSecurity Core Rule Set is installed and enabled",
+        severity="medium", level="L2",
+        rationale="The CRS is the rule set that makes ModSecurity useful; the module alone inspects nothing.",
+        remediation="Install modsecurity-crs and include crs-setup.conf and the rules/*.conf files in the "
+                    "ModSecurity configuration",
+        check=lambda d, p: _crs_present(d),
+        evidence=lambda d, p: f"Core Rule Set: {_ev(d, 'modsecurity_crs', 300)}"
+    ))
+    out.sort(key=lambda r: tuple(int(x) for x in r.cis_section.split(".")))
+    return out
 
 
 # ========================= FILTERING FUNCTIONS =========================

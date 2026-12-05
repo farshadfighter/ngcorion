@@ -105,3 +105,79 @@ def test_the_policy_headers_are_read_from_the_configuration():
     for section, key in (("5.17", "referrer_policy_header"), ("5.18", "permissions_policy_header")):
         assert rules[section].check(good, {}) is True, section
         assert rules[section].check(bad, {}) is False, section
+
+
+# ── the 2.2 document ─────────────────────────────────────────────────────
+
+TWO_TWO = [
+    "1.2", "1.3",
+    "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "2.8", "2.9",
+    "3.1", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.8", "3.9", "3.10",
+    "3.11", "3.12", "3.13",
+    "4.1", "4.2", "4.3", "4.4",
+    "5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "5.8", "5.9", "5.10",
+    "5.11", "5.12", "5.13", "5.14",
+    "6.1", "6.2", "6.3", "6.4", "6.5", "6.6", "6.7",
+    "7.1", "7.2", "7.3", "7.4", "7.5", "7.6", "7.7", "7.8", "7.9", "7.10",
+    "7.11", "7.12",
+    "8.1", "8.2", "8.3", "8.4",
+    "9.1", "9.2", "9.3", "9.4", "9.5", "9.6",
+    "10.1", "10.2", "10.3", "10.4",
+    "11.1", "11.2", "11.3", "11.4",
+    "12.1", "12.2", "12.3",
+]
+
+
+def test_the_2_2_rule_set_is_the_documents_82_controls():
+    from app.modules.apache.audit.rules import build_apache_cis_rules
+
+    rules = build_apache_cis_rules("2.2")
+    assert [r.cis_section for r in rules] == TWO_TWO
+    assert len({r.id for r in rules}) == len(rules)
+
+
+def test_the_2_2_document_numbers_section_five_differently():
+    from app.modules.apache.audit.rules import build_apache_cis_rules
+
+    rules = {r.cis_section: r for r in build_apache_cis_rules("2.2")}
+    assert rules["5.11"].title.lower().startswith("ensure access to inappropriate file extensions")
+    assert rules["5.14"].title.lower().startswith("ensure browser framing")
+    assert "5.15" not in rules and "5.17" not in rules and "5.18" not in rules
+    assert rules["7.4"].title.lower().startswith("ensure weak ssl protocols")
+    assert rules["7.10"].title.lower().startswith("ensure the tlsv1.0 and tlsv1.1")
+
+
+def test_the_2_2_document_keeps_the_tighter_request_limits():
+    from app.modules.apache.audit.rules import build_apache_cis_rules
+
+    two_two = {r.cis_section: r for r in build_apache_cis_rules("2.2")}
+    two_four = {r.cis_section: r for r in build_apache_cis_rules("2.4")}
+    assert "512" in two_two["10.1"].title and "1024" in two_two["10.3"].title
+    assert "8190" in two_four["10.1"].title and "8190" in two_four["10.3"].title
+    assert two_two["10.1"].check({"request_limits": "LimitRequestLine 600"}, {}) is False
+    assert two_four["10.1"].check({"request_limits": "LimitRequestLine 600"}, {}) is True
+
+
+def test_the_2_2_document_marks_only_its_own_controls_manual():
+    from app.modules.apache.audit.rules import build_apache_cis_rules
+
+    manual = {r.cis_section for r in build_apache_cis_rules("2.2") if r.manual}
+    assert manual == {"1.2", "1.3", "2.1", "3.13", "4.2", "11.4", "12.2"}
+
+
+def test_the_2_2_crs_control_reads_the_rule_set():
+    from app.modules.apache.audit.rules import build_apache_cis_rules
+
+    crs = next(r for r in build_apache_cis_rules("2.2") if r.cis_section == "6.7")
+    assert crs.check({"modsecurity_crs": "CRS: /usr/share/modsecurity-crs/crs-setup.conf"}, {}) is True
+    assert crs.check({"modsecurity_crs": "not installed"}, {}) is False
+
+
+def test_the_apache_release_selects_its_document():
+    from app.modules.apache.audit.rules import BENCHMARK_VERSIONS, edition_for
+
+    assert edition_for("Server version: Apache/2.2.34 (Unix)") == "2.2"
+    assert edition_for("Server version: Apache/2.4.62 (Ubuntu)") == "2.4"
+    assert edition_for("") == "2.4"
+    assert BENCHMARK_VERSIONS["2.2"] == "CIS Apache HTTP Server 2.2 Benchmark v3.6.0"
+    assert BENCHMARK_VERSIONS["2.4"] == "CIS Apache HTTP Server 2.4 Benchmark v2.4.0"

@@ -20,9 +20,11 @@ from app.modules.linux.common.ssh_client import LinuxSSHClient, redact_sensitive
 from app.modules.software.collect import apache_item
 from app.modules.software.hooks import save_single
 from .audit_commands import get_apache_audit_commands, get_distro_family
-from .cis_benchmark_map import CIS_BENCHMARK_VERSION
+from .cis_benchmark_map import CIS_BENCHMARK_VERSION, benchmark_version
 from .rules import (
+    DEFAULT_EDITION,
     build_apache_cis_rules,
+    edition_for,
     filter_rules_by_profile,
     filter_rules_by_distro,
     evaluate_compliance,
@@ -72,7 +74,7 @@ class ApacheAuditService:
             logger.info(f"Completed: {operation_name} ({elapsed:.2f}s)")
 
     @staticmethod
-    def _get_cached_rules(profile: str, distro_family: str) -> List[ApacheCISRule]:
+    def _get_cached_rules(profile: str, distro_family: str, edition: str = DEFAULT_EDITION) -> List[ApacheCISRule]:
         """
         Get CIS rules from cache or build fresh.
 
@@ -83,7 +85,7 @@ class ApacheAuditService:
         Returns:
             List of filtered CIS rules
         """
-        cache_key = f"apache_{profile}_{distro_family}"
+        cache_key = f"apache_{edition}_{profile}_{distro_family}"
         current_time = time.time()
 
         if (cache_key in ApacheAuditService._rules_cache and
@@ -96,7 +98,7 @@ class ApacheAuditService:
 
         logger.info(f"Building fresh CIS rules for {cache_key}")
         with ApacheAuditService._timed_operation(f"Build Apache CIS rules ({cache_key})"):
-            all_rules = build_apache_cis_rules()
+            all_rules = build_apache_cis_rules(edition)
             filtered_rules = filter_rules_by_profile(all_rules, profile)
             filtered_rules = filter_rules_by_distro(filtered_rules, distro_family)
 
@@ -260,8 +262,9 @@ class ApacheAuditService:
                     redacted_value = redact_sensitive_linux_data(value)
                     redacted_dump += f"## {key}\n{redacted_value}\n\n"
 
-            # 9. Get CIS rules from cache
-            rules = ApacheAuditService._get_cached_rules(profile, distro_family)
+            # 9. Get CIS rules from cache, for the document that covers this Apache release
+            edition = edition_for(audit_data.get("apache_version", ""))
+            rules = ApacheAuditService._get_cached_rules(profile, distro_family, edition)
 
             # 10. Evaluate compliance
             with ApacheAuditService._timed_operation(f"Evaluate {len(rules)} CIS rules"):
@@ -269,7 +272,7 @@ class ApacheAuditService:
 
             # 11. Update session with results
             session.status = "completed"
-            session.benchmark_version = CIS_BENCHMARK_VERSION
+            session.benchmark_version = benchmark_version(edition)
             session.completed_at = datetime.now(timezone.utc)
             session.total_checks = report["summary"]["total_rules_scored"]
             session.passed_checks = report["summary"]["passed_scored"]

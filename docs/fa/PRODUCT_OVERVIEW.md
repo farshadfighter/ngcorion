@@ -208,7 +208,7 @@ IP، سیستم‌عامل، مکان یا ناحیهٔ ریسک)، پوشش م�
 | پایگاه داده | SQL Server | 2016، 2019، 2022 | ورود SQL Server | CIS Microsoft SQL Server |
 | پایگاه داده | MongoDB | — | SSH و ورود MongoDB | CIS MongoDB |
 | پایگاه داده | MySQL 8 | — | SSH و ورود MySQL | CIS Oracle MySQL Community Server 8.0 |
-| وب | Apache | — | SSH | CIS Apache HTTP Server 2.4 |
+| وب | Apache | — | SSH | CIS Apache HTTP Server 2.2/2.4 |
 | وب | NGINX | — | SSH | CIS NGINX |
 | وب | IIS 10 | — | WinRM | CIS Microsoft IIS 10 |
 | کانتینر و مجازی‌سازی | Docker | — | SSH | CIS Docker |

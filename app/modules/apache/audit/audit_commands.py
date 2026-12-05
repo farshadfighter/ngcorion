@@ -538,6 +538,29 @@ def get_apache_audit_commands(distro_id: str = "ubuntu") -> List[Dict[str, Any]]
             "section": "6.5"
         },
         # 6.6 - ModSecurity installed and enabled
+        {
+            "cmd": (
+                f"sh -c '{paths['ctl_binary']} -M 2>/dev/null | grep -iE 'security2|mod_security' "
+                "|| ls /usr/lib/apache2/modules/mod_security2.so /usr/lib64/httpd/modules/mod_security2.so "
+                "/usr/lib/httpd/modules/mod_security2.so 2>/dev/null || echo 'not installed'"
+            ),
+            "sudo": True,
+            "key": "modsecurity_module",
+            "section": "6.6"
+        },
+        # 6.7 (the 2.2 and 2.3 documents) - OWASP ModSecurity Core Rule Set
+        {
+            "cmd": (
+                "sh -c 'for f in /usr/share/modsecurity-crs/crs-setup.conf "
+                "/etc/modsecurity/crs/crs-setup.conf /usr/share/modsecurity-crs/rules/REQUEST-901-INITIALIZATION.conf "
+                "/etc/httpd/modsecurity.d/crs-setup.conf; do [ -f \"$f\" ] && echo \"CRS: $f\"; done; "
+                f"grep -rhE '^[[:space:]]*Include.*(crs-setup|modsecurity-crs|owasp-modsecurity-crs)' "
+                f"{paths['config_dir']}/ /etc/modsecurity/ 2>/dev/null | head -5; echo END'"
+            ),
+            "sudo": True,
+            "key": "modsecurity_crs",
+            "section": "6.7"
+        },
     ])
 
     # ==================== SECTION 7: SSL/TLS CONFIGURATION ====================
