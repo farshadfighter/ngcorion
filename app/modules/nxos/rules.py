@@ -25,7 +25,7 @@ from typing import Callable, List, Tuple
 from app.modules.benchmark.rules import BenchmarkRule, section
 from app.modules.netcli import parse as P
 
-BENCHMARK = "CIS Cisco NX-OS Benchmark"
+BENCHMARK = "CIS Cisco NX-OS Benchmark v1.2.1"
 JSON_SECTIONS: frozenset = frozenset()
 
 

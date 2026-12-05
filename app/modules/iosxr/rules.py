@@ -28,7 +28,7 @@ from typing import Callable, List
 from app.modules.benchmark.rules import BenchmarkRule, section
 from app.modules.netcli import parse as P
 
-BENCHMARK = "CIS Cisco IOS XR Benchmark"
+BENCHMARK = "CIS Cisco IOS XR 7.x Benchmark v1.0.1"
 JSON_SECTIONS: frozenset = frozenset()
 
 
