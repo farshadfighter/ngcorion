@@ -24,7 +24,7 @@ from typing import Callable, List
 from app.modules.benchmark.rules import BenchmarkRule, section
 from app.modules.netcli import parse as P
 
-BENCHMARK = "CIS Juniper OS Benchmark"
+BENCHMARK = "CIS Juniper OS Benchmark v2.1.0"
 JSON_SECTIONS: frozenset = frozenset()
 
 PREDEFINED_CLASSES = frozenset({"superuser", "super-user", "operator", "read-only",
@@ -983,9 +983,12 @@ def build_rules() -> List[BenchmarkRule]:
           _no("JUNOS_SYSTEM", r"^set system autoinstallation"), _show("JUNOS_SYSTEM"),
           "delete system autoinstallation", ["JUNOS_SYSTEM"])
     _rule(rules, "6.14", "Ensure Configuration File Encryption is Set", "medium",
-          _manual("JUNOS_SYSTEM"), _show("JUNOS_SYSTEM"),
-          "request system set-encryption-key (operational mode) and confirm the device reports "
-          "encryption enabled.", ["JUNOS_SYSTEM"], level="L2", manual=True)
+          lambda d: bool(re.search(r"encrypt-configuration-files", P.text(d, "JUNOS_SYSTEM"))),
+          lambda d: ("system encrypt-configuration-files is set"
+                     if re.search(r"encrypt-configuration-files", P.text(d, "JUNOS_SYSTEM"))
+                     else "system encrypt-configuration-files is not set"),
+          "request system set-encryption-key (operational mode), then set system encrypt-configuration-files.",
+          ["JUNOS_SYSTEM"], level="L2")
     _rule(rules, "6.15", "Ensure Multicast Echo is Set to Disabled", "medium",
           _has("JUNOS_INTERNET", r"no-multicast-echo"), _show("JUNOS_INTERNET"),
           "set system internet-options no-multicast-echo", ["JUNOS_INTERNET"], level="L2")
@@ -1014,9 +1017,12 @@ def build_rules() -> List[BenchmarkRule]:
           _has("JUNOS_SYSTEM", r"^set system no-redirects-ipv6\b"), _show("JUNOS_SYSTEM"),
           "set system no-redirects-ipv6", ["JUNOS_SYSTEM"])
     _rule(rules, "6.23", "Ensure Password is Set for PIC-Console-Authentication", "medium",
-          _manual("JUNOS_CHASSIS"), _show("JUNOS_CHASSIS"),
-          "set chassis ... pic ... console ... authentication where the hardware provides a PIC "
-          "console.", ["JUNOS_CHASSIS"], manual=True)
+          lambda d: bool(re.search(r"pic-console-authentication", P.text(d, "JUNOS_SYSTEM"))),
+          lambda d: ("system pic-console-authentication is set"
+                     if re.search(r"pic-console-authentication", P.text(d, "JUNOS_SYSTEM"))
+                     else "system pic-console-authentication is not set"),
+          "set system pic-console-authentication password <password> where the hardware provides a "
+          "PIC console.", ["JUNOS_SYSTEM"])
 
     return rules
 

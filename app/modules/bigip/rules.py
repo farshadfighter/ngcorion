@@ -22,7 +22,7 @@ from typing import Callable, List
 from app.modules.benchmark.rules import BenchmarkRule, section
 from app.modules.netcli import parse as P
 
-BENCHMARK = "CIS F5 Networks BIG-IP Benchmark"
+BENCHMARK = "CIS F5 Networks BIG-IP Benchmark v1.0.0"
 JSON_SECTIONS: frozenset = frozenset()
 
 
@@ -116,10 +116,24 @@ def build_rules() -> List[BenchmarkRule]:
           ["BIGIP_VERSION"], source="Beyond CIS")
 
     # 1 built-in accounts
+    def root_login_disabled(d):
+        """systemauth.disablerootlogin true: root cannot log in, so no root password is in use."""
+        text = P.text(d, "BIGIP_ROOT")
+        m = re.search(r"systemauth\.disablerootlogin\s*\{([^}]*)\}", text) or re.search(
+            r"systemauth\.disablerootlogin\s+value\s+\"?(\w+)\"?", text)
+        value = (m.group(1) if m and "{" in m.group(0) else (m.group(1) if m else "")) or ""
+        return bool(re.search(r"value\s+\"?true\"?", value) or value.strip().lower() == "true")
     _rule(rules, "1.1.1", "Ensure default password of root is not allowed", "high",
-          _manual("BIGIP_ROOT"), _show("BIGIP_ROOT"),
+          root_login_disabled,
+          lambda d: ("root login is disabled (systemauth.disablerootlogin true)" if root_login_disabled(d)
+                     else "root login is enabled, so the root password is still in use: "
+                          + (P.text(d, "BIGIP_ROOT").strip()[:120] or "(nothing configured)")),
           "Set a unique root password from System > Platform > User Administration, and keep "
-          "systemauth.disablerootlogin true.", ["BIGIP_ROOT"], manual=True)
+          "systemauth.disablerootlogin true.", ["BIGIP_ROOT"])
+    # The document marks 1.1.2 Automated, but its own audit procedure is an attempt to log
+    # in as admin with the default password - an act this product does not perform - so the
+    # control is reported with the account list for the auditor.
+
     _rule(rules, "1.1.2", "Ensure default password of admin is not used", "high",
           _manual("BIGIP_USERS"), _show("BIGIP_USERS"),
           "Set a unique admin password from System > Platform > User Administration.",

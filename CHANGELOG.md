@@ -63,6 +63,19 @@
   and 4.1.12 asks for HTTP/3, where the old module asked for resumption to be disabled and for
   HTTP/2. All 44 controls keep a hardening entry: 29 automatic fixes and 15 written procedures.
 
+### Changed
+
+- **The F5 BIG-IP and Juniper Junos sessions name the document they were scored against.** Both
+  modules already matched their uploaded documents control for control (30 controls for
+  `CIS F5 Networks Benchmark v1.0.0`, 178 for `CIS Juniper OS Benchmark v2.1.0`) but recorded a
+  label with no version. Two Junos controls the v2.1.0 document marks Automated were reported
+  manually although the configuration carries the answer — 6.14 reads `system
+  encrypt-configuration-files` and 6.23 reads `system pic-console-authentication` — and are now
+  scored. BIG-IP 1.1.1 (no default root password) is scored from
+  `systemauth.disablerootlogin true`; 1.1.2 stays a review item because the document's own audit
+  procedure is an attempt to log in with the default admin password, which this product does not
+  do.
+
 ### New
 
 - **Apache Tomcat is audited and hardened, against the document that matches the release
