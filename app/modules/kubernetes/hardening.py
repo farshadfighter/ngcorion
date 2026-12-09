@@ -149,6 +149,157 @@ def _flag(sec, comp, flag, op, value, description, warning=None, params=()):
          warning=" ".join(x for x in (warning, RESTARTS.format(comp=comp)) if x), params=params)
 
 
+# ── The values only the operator knows ───────────────────────────────────
+# A certificate path, an audit log path, an admission or encryption configuration:
+# the benchmark says the flag must be set, the site says to what. Each is a required
+# parameter with no default, so the product never invents a path on the node.
+
+def _path_param(name: str, label: str, description: str, placeholder: str) -> None:
+    TEMPLATES.param(ParamMeta(
+        name=name, input_type="text", label=label, description=description, required=True,
+        validation=r"/[A-Za-z0-9_./-]{1,200}", placeholder=placeholder))
+
+
+_path_param("KUBELET_CLIENT_CERT", "Kubelet client certificate",
+            "The client certificate the API server presents to the kubelet.",
+            "/etc/kubernetes/pki/apiserver-kubelet-client.crt")
+_path_param("KUBELET_CLIENT_KEY", "Kubelet client key",
+            "The key of that certificate.", "/etc/kubernetes/pki/apiserver-kubelet-client.key")
+_path_param("KUBELET_CA", "Kubelet serving CA",
+            "The CA that signed the kubelet serving certificates.",
+            "/etc/kubernetes/pki/ca.crt")
+_path_param("ADMISSION_CONFIG", "Admission configuration",
+            "The admission control configuration file the API server loads.",
+            "/etc/kubernetes/admission-config.yaml")
+_path_param("AUDIT_LOG", "Audit log path",
+            "Where the API server writes its audit log, inside a mounted volume.",
+            "/var/log/kubernetes/audit/audit.log")
+_path_param("SA_KEY", "Service account key",
+            "The service account signing key.", "/etc/kubernetes/pki/sa.key")
+_path_param("CLIENT_CA", "Client CA",
+            "The CA that signed the client certificates the API server accepts.",
+            "/etc/kubernetes/pki/ca.crt")
+_path_param("ENCRYPTION_CONFIG", "Encryption configuration",
+            "The EncryptionConfiguration file for secrets at rest.",
+            "/etc/kubernetes/encryption-config.yaml")
+_path_param("ROOT_CA", "Root CA",
+            "The root CA the controller manager puts in the service account tokens.",
+            "/etc/kubernetes/pki/ca.crt")
+_path_param("ETCD_CERT", "etcd certificate",
+            "The certificate the API server uses to reach etcd.",
+            "/etc/kubernetes/pki/apiserver-etcd-client.crt")
+_path_param("ETCD_KEY", "etcd key",
+            "The key of that certificate.", "/etc/kubernetes/pki/apiserver-etcd-client.key")
+_path_param("ETCD_CA", "etcd CA",
+            "The CA that signed the etcd server certificate.", "/etc/kubernetes/pki/etcd/ca.crt")
+_path_param("TLS_CERT", "API server certificate",
+            "The certificate the API server serves.", "/etc/kubernetes/pki/apiserver.crt")
+_path_param("TLS_KEY", "API server key",
+            "The key of that certificate.", "/etc/kubernetes/pki/apiserver.key")
+_path_param("ETCD_PEER_CERT", "etcd peer certificate",
+            "The certificate etcd uses with its peers.", "/etc/kubernetes/pki/etcd/peer.crt")
+_path_param("ETCD_PEER_KEY", "etcd peer key",
+            "The key of that certificate.", "/etc/kubernetes/pki/etcd/peer.key")
+
+STRONG_CIPHERS = (
+    "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,"
+    "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,"
+    "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305,TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305")
+
+
+def _flag_absent(sec, comp, flag, description, warning=None):
+    """A flag the document says must not be set at all."""
+    path = MANIFESTS[comp]
+    _add(sec, description, [manifest_edit(comp, flag, "set", "")],
+         [f"[ -f {path} ] || {{ echo FAIL; exit 0; }}; "
+          f"if grep -qE -- '^[[:space:]]*- --{flag}(=|[[:space:]]*$)' {path}; then echo FAIL; else echo PASS; fi"],
+         warning=" ".join(x for x in (warning, RESTARTS.format(comp=comp)) if x))
+
+
+def _flags(sec, comp, ops, description, warning=None, params=()):
+    """Several flags of one component changed together, all of which must read back."""
+    _add(sec, description, [manifest_edit(comp, *op) for op in ops],
+         [manifest_check(comp, *op) for op in ops],
+         warning=" ".join(x for x in (warning, RESTARTS.format(comp=comp)) if x), params=params)
+
+
+A, C, E = "kube-apiserver", "kube-controller-manager", "etcd"
+
+_flag("1.2.1", A, "anonymous-auth", "set", "false",
+      "Require authentication before the API server answers a request.",
+      warning="kubeadm's liveness probes call the API anonymously; give them a credential or point them at "
+              "the authenticated port before this change.", params=["CONFIRM"])
+_flag_absent("1.2.2", A, "token-auth-file", "Stop accepting the static token file as an authentication method.",
+             warning="A client that still authenticates with a token from that file loses access.")
+_flag("1.2.3", A, "enable-admission-plugins", "add", "DenyServiceExternalIPs",
+      "Refuse services that ask for an external IP.")
+_flag("1.2.6", A, "authorization-mode", "set", "Node,RBAC",
+      "Authorise with Node and RBAC instead of AlwaysAllow.",
+      warning="A cluster that relied on AlwaysAllow loses the access it never granted.")
+_flag("1.2.7", A, "authorization-mode", "set", "Node,RBAC",
+      "Authorise the kubelet's requests through the Node authorizer (with RBAC).")
+_flag("1.2.8", A, "authorization-mode", "set", "Node,RBAC", "Authorise requests through RBAC (with the Node authorizer).")
+_flag("1.2.12", A, "disable-admission-plugins", "remove", "ServiceAccount",
+      "Turn the ServiceAccount admission plugin back on.")
+_flag("1.2.13", A, "disable-admission-plugins", "remove", "NamespaceLifecycle",
+      "Turn the NamespaceLifecycle admission plugin back on.")
+_flag("1.2.29", A, "tls-cipher-suites", "set", STRONG_CIPHERS,
+      "Offer only the strong TLS cipher suites.")
+_flag("1.2.30", A, "service-account-extend-token-expiration", "set", "false",
+      "Let a bound service account token keep its own expiry.")
+_flag("1.3.6", C, "feature-gates", "add", "RotateKubeletServerCertificate=true",
+      "Let the kubelet rotate its serving certificate.")
+_flag("2.2", E, "client-cert-auth", "set", "true", "Require a client certificate on the etcd client port.",
+      warning="Anything that reaches etcd without a certificate loses access.")
+_flag_absent("2.3", E, "auto-tls", "Stop using a self-signed certificate for etcd.")
+_flag("2.5", E, "peer-client-cert-auth", "set", "true", "Require a client certificate between etcd peers.",
+      warning="A peer that does not present a certificate can no longer join.")
+_flag_absent("2.6", E, "peer-auto-tls", "Stop using a self-signed certificate between etcd peers.")
+
+_flags("1.2.4", A, [("kubelet-client-certificate", "set", "{KUBELET_CLIENT_CERT}"),
+                    ("kubelet-client-key", "set", "{KUBELET_CLIENT_KEY}")],
+       "Give the API server its client certificate for the kubelet.",
+       params=["KUBELET_CLIENT_CERT", "KUBELET_CLIENT_KEY"])
+_flag("1.2.5", A, "kubelet-certificate-authority", "set", "{KUBELET_CA}",
+      "Make the API server check the kubelet's serving certificate.", params=["KUBELET_CA"])
+_flag("1.2.9", A, "admission-control-config-file", "set", "{ADMISSION_CONFIG}",
+      "Load the admission configuration that carries EventRateLimit.", params=["ADMISSION_CONFIG"])
+_flag("1.2.16", A, "audit-log-path", "set", "{AUDIT_LOG}",
+      "Write the API server's audit log to a mounted volume.", params=["AUDIT_LOG"])
+_flag("1.2.22", A, "service-account-key-file", "set", "{SA_KEY}",
+      "Verify service account tokens with this key.", params=["SA_KEY"])
+_flags("1.2.23", A, [("etcd-certfile", "set", "{ETCD_CERT}"), ("etcd-keyfile", "set", "{ETCD_KEY}")],
+       "Authenticate the API server to etcd with a client certificate.",
+       params=["ETCD_CERT", "ETCD_KEY"])
+_flags("1.2.24", A, [("tls-cert-file", "set", "{TLS_CERT}"), ("tls-private-key-file", "set", "{TLS_KEY}")],
+       "Serve the API with this certificate.", params=["TLS_CERT", "TLS_KEY"])
+_flag("1.2.25", A, "client-ca-file", "set", "{CLIENT_CA}",
+      "Accept client certificates signed by this CA.", params=["CLIENT_CA"])
+_flag("1.2.26", A, "etcd-cafile", "set", "{ETCD_CA}",
+      "Check the etcd server certificate against this CA.", params=["ETCD_CA"])
+_flag("1.2.27", A, "encryption-provider-config", "set", "{ENCRYPTION_CONFIG}",
+      "Encrypt secrets at rest with this configuration.", params=["ENCRYPTION_CONFIG"])
+_flag("1.3.4", C, "service-account-private-key-file", "set", "{SA_KEY}",
+      "Sign service account tokens with this key.", params=["SA_KEY"])
+_flag("1.3.5", C, "root-ca-file", "set", "{ROOT_CA}",
+      "Put this root CA in the service account token.", params=["ROOT_CA"])
+_flags("2.1", E, [("cert-file", "set", "{TLS_CERT}"), ("key-file", "set", "{TLS_KEY}")],
+       "Serve etcd with this certificate.", params=["TLS_CERT", "TLS_KEY"])
+_flags("2.4", E, [("peer-cert-file", "set", "{ETCD_PEER_CERT}"), ("peer-key-file", "set", "{ETCD_PEER_KEY}")],
+       "Use this certificate between etcd peers.", params=["ETCD_PEER_CERT", "ETCD_PEER_KEY"])
+
+# The kube-proxy kubeconfig, when the node has one.
+_PROXY_CONF = "/etc/kubernetes/proxy.conf"
+_add("4.1.3", "Restrict the kube-proxy kubeconfig to its owner",
+     [f"for f in {_PROXY_CONF}; do [ -e \"$f\" ] && chmod 600 \"$f\"; done; true"],
+     [f"r=PASS; for f in {_PROXY_CONF}; do [ -e \"$f\" ] || continue; "
+      f"[ $(( 0$(stat -c %a \"$f\") & ~0600 & 07777 )) -eq 0 ] || r=FAIL; done; echo $r"])
+_add("4.1.4", "Give the kube-proxy kubeconfig to root",
+     [f"for f in {_PROXY_CONF}; do [ -e \"$f\" ] && chown root:root \"$f\"; done; true"],
+     [f"r=PASS; for f in {_PROXY_CONF}; do [ -e \"$f\" ] || continue; "
+      f"[ \"$(stat -c %U:%G \"$f\")\" = root:root ] || r=FAIL; done; echo $r"])
+
+
 A, C, S = "kube-apiserver", "kube-controller-manager", "kube-scheduler"
 _flag("1.2.10", A, "enable-admission-plugins", "remove", "AlwaysAdmit", "Remove the AlwaysAdmit admission plugin")
 _flag("1.2.11", A, "enable-admission-plugins", "add", "AlwaysPullImages", "Enable the AlwaysPullImages admission plugin",
