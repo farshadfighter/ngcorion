@@ -392,7 +392,7 @@ def _build_registry() -> Dict[str, FamilySpec]:
             execute=cisco_execute,
             normalize_rows=_normalize_status_rows,
             credential_fields=_ssh_fields(secret=True),
-            capabilities=PlanCapabilities(backup=True, dry_run=False),
+            capabilities=PlanCapabilities(backup=True, dry_run=False, rollback=True),
         ),
         "fortinet": FamilySpec(
             key="fortinet",
@@ -404,7 +404,7 @@ def _build_registry() -> Dict[str, FamilySpec]:
             execute=fortinet_execute,
             normalize_rows=_normalize_status_rows,
             credential_fields=_ssh_fields(vdom=True),
-            capabilities=PlanCapabilities(backup=True, dry_run=False),
+            capabilities=PlanCapabilities(backup=True, dry_run=False, rollback=True),
         ),
         "linux": FamilySpec(
             key="linux",
@@ -416,7 +416,7 @@ def _build_registry() -> Dict[str, FamilySpec]:
             execute=linux_execute,
             normalize_rows=_normalize_success_rows,
             credential_fields=_ssh_fields(sudo=True),
-            capabilities=PlanCapabilities(backup=True, dry_run=True),
+            capabilities=PlanCapabilities(backup=True, dry_run=True, rollback=True),
         ),
         "apache": FamilySpec(
             key="apache",
@@ -428,7 +428,7 @@ def _build_registry() -> Dict[str, FamilySpec]:
             execute=apache_execute,
             normalize_rows=_normalize_success_rows,
             credential_fields=_ssh_fields(sudo=True),
-            capabilities=PlanCapabilities(backup=True),
+            capabilities=PlanCapabilities(backup=True, rollback=True),
         ),
         "tomcat": FamilySpec(
             key="tomcat",
@@ -440,7 +440,7 @@ def _build_registry() -> Dict[str, FamilySpec]:
             execute=tomcat_execute,
             normalize_rows=_normalize_success_rows,
             credential_fields=_ssh_fields(sudo=True),
-            capabilities=PlanCapabilities(backup=True),
+            capabilities=PlanCapabilities(backup=True, rollback=True),
         ),
         "mongodb": FamilySpec(
             key="mongodb",
@@ -452,7 +452,7 @@ def _build_registry() -> Dict[str, FamilySpec]:
             execute=mongo_execute,
             normalize_rows=_normalize_success_rows,
             credential_fields=_ssh_fields(sudo=True),
-            capabilities=PlanCapabilities(backup=True),
+            capabilities=PlanCapabilities(backup=True, rollback=True),
         ),
         "mssql": FamilySpec(
             key="mssql",
@@ -468,7 +468,7 @@ def _build_registry() -> Dict[str, FamilySpec]:
                 CredentialField(name="mssql_password", label="SQL Server Password", type="password", required=True),
                 CredentialField(name="mssql_port", label="Port", type="number", default="1433"),
             ],
-            capabilities=PlanCapabilities(backup=True),
+            capabilities=PlanCapabilities(backup=True, rollback=True),
         ),
         "windows": FamilySpec(
             key="windows",
@@ -489,7 +489,7 @@ def _build_registry() -> Dict[str, FamilySpec]:
                     options=["ntlm", "kerberos", "credssp", "basic"],
                 ),
             ],
-            capabilities=PlanCapabilities(backup=True),
+            capabilities=PlanCapabilities(backup=True, rollback=True),
         ),
     }
 
