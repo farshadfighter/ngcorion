@@ -5,6 +5,7 @@ id, or no benchmark label breaks the report in a way no single-module test sees.
 This file holds the whole registry to those invariants, so a module added later
 cannot arrive half-finished.
 """
+import json
 import sys
 from pathlib import Path
 
@@ -45,13 +46,37 @@ def test_the_module_names_its_benchmark(spec):
 
 @pytest.mark.parametrize("spec", SPECS, ids=KEYS)
 def test_a_manual_rule_has_no_automatic_fix(spec):
-    """A rule the audit cannot decide must not claim a fix, and the reverse."""
+    """A rule the audit cannot decide must not claim a fix."""
     for rule in spec.all_rules():
         template = spec.templates.get(rule.id)
+        assert template is not None, rule.id
         if rule.manual:
             assert template.manual_only, rule.id
-        else:
-            assert not template.manual_only or True, rule.id
+
+
+# The controls the audit scores but the product cannot fix yet. The list may only
+# shrink: a rule added later must arrive with a fix, and a rule that gains one must
+# leave the list in the same change. `python3 -I scripts/benchmark_coverage.py
+# --write-baseline tests/benchmark_backlog.json` records the current set.
+BACKLOG = Path(__file__).with_name("benchmark_backlog.json")
+
+
+def _unfixed():
+    """Rules the audit scores (not manual) whose template offers no fix."""
+    return {rule.id for spec in SPECS for rule in spec.all_rules()
+            if not rule.manual and not spec.templates.has_fix(rule.id)}
+
+
+def test_no_scored_rule_is_left_without_a_fix():
+    """Every control the audit scores must have a remediation the product can run.
+    The backlog file is the list still owed - it is a ratchet, not an exemption."""
+    known = set(json.loads(BACKLOG.read_text(encoding="utf-8")))
+    current = _unfixed()
+    new = sorted(current - known)
+    assert not new, f"scored rules with no fix: {new}"
+    fixed = sorted(known - current)
+    assert not fixed, (f"these rules now have a fix - remove them from "
+                       f"{BACKLOG.name}: {fixed}")
 
 
 @pytest.mark.parametrize("spec", SPECS, ids=KEYS)
