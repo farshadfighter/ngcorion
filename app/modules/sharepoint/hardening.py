@@ -20,7 +20,7 @@ TEMPLATES = TemplateSet()
 TEMPLATES.param(ParamMeta(
     name="SECONDARY_ADMIN", input_type="text", label="Secondary site collection administrator",
     description="The account added as secondary administrator to every site collection.",
-    placeholder="DOMAIN\\sp-admin", validation=r"[A-Za-z0-9._\\@-]{1,128}"))
+    placeholder="DOMAIN\\sp-admin", validation=r"[A-Za-z0-9._\\@-]{1,128}", quoted=True))
 
 # key -> (description, script). Applied to every object of the kind, so the fix
 # does not depend on a name an operator has to type.

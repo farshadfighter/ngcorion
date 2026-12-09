@@ -47,6 +47,10 @@ class ParamMeta:
     default: Optional[str] = None
     placeholder: Optional[str] = None
     validation: Optional[str] = None   # regex a text value must match in full
+    # The value is always inserted inside a single-quoted literal, so the shell denylist
+    # (which also refuses characters harmless there, such as a backslash) is skipped and
+    # the regex above is the whole check.
+    quoted: bool = False
     options: Optional[List[str]] = None
     min_value: Optional[int] = None
     max_value: Optional[int] = None
@@ -235,9 +239,10 @@ class TemplateSet:
                 if meta.validation and not re.fullmatch(meta.validation, value):
                     return f"Parameter {name}: the password contains a character this target cannot take"
                 continue
-            for bad in UNSAFE_TEXT_CHARS:
-                if bad in value:
-                    return f"Parameter {name} contains unsupported character {bad!r}"
+            if not meta.quoted:
+                for bad in UNSAFE_TEXT_CHARS:
+                    if bad in value:
+                        return f"Parameter {name} contains unsupported character {bad!r}"
             if meta.validation and not re.fullmatch(meta.validation, value):
                 return f"Parameter {name}: '{value}' is not in the expected format"
         return None

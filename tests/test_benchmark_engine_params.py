@@ -151,3 +151,25 @@ def test_a_scored_control_that_still_fails_is_not_a_success():
     result = run_template(spec, _Conn(), "X-9")
     assert result["success"] is False
     assert "still reads as not met" in result["error_message"]
+
+
+def test_a_quoted_parameter_may_carry_a_backslash():
+    ts = TemplateSet()
+    ts.param(ParamMeta(name="ADMIN", input_type="text", label="Admin", description="",
+                       validation=r"[A-Za-z0-9._\\@-]{1,128}", quoted=True))
+    ts.add(HardeningTemplate(check_id="X-3", description="d",
+                             statements=["Set-SPSite -SecondaryOwnerAlias '{ADMIN}'"],
+                             parameters=["ADMIN"]))
+    assert ts.statements("X-3", {"ADMIN": "DOMAIN\\sp-admin"}) == [
+        "Set-SPSite -SecondaryOwnerAlias 'DOMAIN\\sp-admin'"]
+
+
+def test_a_quoted_parameter_still_has_to_match_its_pattern():
+    ts = TemplateSet()
+    ts.param(ParamMeta(name="ADMIN", input_type="text", label="Admin", description="",
+                       validation=r"[A-Za-z0-9._\\@-]{1,128}", quoted=True))
+    ts.add(HardeningTemplate(check_id="X-3", description="d",
+                             statements=["Set-SPSite -SecondaryOwnerAlias '{ADMIN}'"],
+                             parameters=["ADMIN"]))
+    with pytest.raises(ParameterSecurityError):
+        ts.statements("X-3", {"ADMIN": "DOMAIN'; Remove-Item C:\\ -Recurse; '"})

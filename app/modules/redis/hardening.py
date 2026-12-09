@@ -25,12 +25,12 @@ TEMPLATES.param(ParamMeta(
     name="REDIS_MAXMEMORY", input_type="text", label="Memory limit",
     description="The most memory Redis may use, with a unit: 512mb, 2gb. Leave headroom for the "
                 "host's other services.",
-    required=True, default="1gb", validation=r"[1-9][0-9]{0,5}[kKmMgG]?", placeholder="1gb"))
+    required=True, default="1gb", validation=r"[1-9][0-9]{0,5}[kKmMgG][bB]?", placeholder="1gb"))
 TEMPLATES.param(ParamMeta(
     name="REDIS_PASSWORD", input_type="text", label="New password",
     description="The password requirepass will hold. Every client must be updated with it; the "
                 "audit and later runs use the password from the connection form.",
-    required=True, validation=r"[A-Za-z0-9._~!@#%^&*+=:-]{16,128}", placeholder="at least 16 characters"))
+    required=True, validation=r"[A-Za-z0-9._~!@#%^+=:*-]{16,128}", placeholder="a-32-character-passphrase-goes-here"))
 
 
 def _set(sec: str, name: str, value: str, description: str, warning: str = None,
