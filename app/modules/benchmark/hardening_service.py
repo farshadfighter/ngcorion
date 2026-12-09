@@ -42,6 +42,25 @@ def _reaudit(spec: ModuleSpec, conn, check_id: str, errors: List[str],
     if rule is None:
         result["error_message"] = f"The fix ran but audit rule {check_id} was not found"
         return False
+    if rule.manual:
+        # The audit reports this control for review, so its rule cannot confirm anything:
+        # some of them answer "compliant" whatever the device says. The change is confirmed
+        # only when the device's own collection now carries every line the fix wrote;
+        # otherwise it is recorded as applied and left unverified, never as a pass.
+        template = spec.templates.get(check_id)
+        wanted = [line.strip() for statement in (template.statements if template else [])
+                  for line in str(statement).splitlines() if line.strip()]
+        try:
+            dump = spec.collect(conn)
+        except Exception:  # noqa: BLE001 - the fix already ran; this is only confirmation
+            dump = ""
+        if wanted and dump and all(line in dump for line in wanted):
+            result["verification_result"] = f"PASS — the device now shows: {wanted[0]}"
+            return True
+        result["verification_result"] = None
+        result["note"] = ("The audit reports this control for review, so the change was applied but not "
+                          "confirmed by it")
+        return not errors
     try:
         ok = bool(rule.check_fn(dump))
     except Exception as exc:  # noqa: BLE001

@@ -88,3 +88,66 @@ def test_a_password_is_never_kept_in_what_the_run_records():
     assert ts.redact("X-2", {"NEW_PASSWORD": secret}, f'ALTER USER SYS IDENTIFIED BY "{secret}"') == \
         'ALTER USER SYS IDENTIFIED BY "<REDACTED>"'
     assert ts.redact("X-2", {"NEW_PASSWORD": secret}, None) is None
+
+
+# ── what a fix may claim it verified ──────────────────────────────────────
+
+class _Rule:
+    def __init__(self, manual, verdict=False):
+        self.id, self.manual, self.title = "X-9", manual, "a control"
+        self.check_fn = lambda dump: verdict
+
+
+class _Spec:
+    def __init__(self, rule, dump=""):
+        from app.modules.benchmark.templates import TemplateSet
+        self.key = "fake"
+        self._rule, self._dump = rule, dump
+        self.templates = TemplateSet()
+
+    def collect(self, conn):
+        return self._dump
+
+    def rules_for(self, dump):
+        return [self._rule]
+
+
+class _Conn:
+    def execute(self, statement):
+        return "ok"
+
+
+def _fix(spec, statement="service password-encryption"):
+    from app.modules.benchmark.templates import HardeningTemplate
+    spec.templates.add(HardeningTemplate(check_id="X-9", description="d", statements=[statement],
+                                         verify_by_reaudit=True))
+    return spec
+
+
+def test_a_review_control_is_confirmed_only_when_the_device_shows_the_change():
+    from app.modules.benchmark.hardening_service import run_template
+
+    spec = _fix(_Spec(_Rule(manual=True, verdict=True), dump="line\nservice password-encryption\n"))
+    result = run_template(spec, _Conn(), "X-9")
+    assert result["success"] is True
+    assert result["verification_result"].startswith("PASS")
+
+
+def test_a_review_control_is_not_called_verified_when_the_device_does_not_show_it():
+    from app.modules.benchmark.hardening_service import run_template
+
+    spec = _fix(_Spec(_Rule(manual=True, verdict=True), dump="nothing here"))
+    result = run_template(spec, _Conn(), "X-9")
+    # The change ran, but the audit cannot vouch for it and the device does not show it.
+    assert result["success"] is True
+    assert result["verification_result"] is None
+    assert "review" in result["note"]
+
+
+def test_a_scored_control_that_still_fails_is_not_a_success():
+    from app.modules.benchmark.hardening_service import run_template
+
+    spec = _fix(_Spec(_Rule(manual=False, verdict=False), dump=""))
+    result = run_template(spec, _Conn(), "X-9")
+    assert result["success"] is False
+    assert "still reads as not met" in result["error_message"]
