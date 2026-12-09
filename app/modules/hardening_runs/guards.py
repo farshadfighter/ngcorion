@@ -675,7 +675,7 @@ if (Test-Path $ad) {
   if ($s.guest -eq $true) { Enable-ADAccount -Identity ($sid + '-501') -ErrorAction SilentlyContinue }
   elseif ($s.guest -eq $false) { Disable-ADAccount -Identity ($sid + '-501') -ErrorAction SilentlyContinue }
   Set-ADGroup -Identity 'S-1-5-32-554' -Replace @{member = @($s.prewin)} -ErrorAction SilentlyContinue
-  Set-ADDomain -Identity (Get-ADDomain) -Replace @{'ms-DS-MachineAccountQuota' = "$($s.quota)"} -ErrorAction SilentlyContinue
+  Set-ADDomain -Identity (Get-ADDomain) -Replace @{'ms-DS-MachineAccountQuota' = [int]$s.quota} -ErrorAction SilentlyContinue
   Set-ADObject -Identity ('CN=Directory Service,CN=Windows NT,CN=Services,' + (Get-ADRootDSE).configurationNamingContext) -Replace @{tombstoneLifetime = [int]$s.tombstone} -ErrorAction SilentlyContinue
   Set-SmbServerConfiguration -EnableSMB1Protocol ([bool]$s.smb1) -Force -ErrorAction SilentlyContinue
 }
@@ -946,7 +946,7 @@ class EsxiGuard(BaseGuard):
         """Whether a service is running, by the process table (``[s]lpd`` does not match grep itself)."""
         pattern = f"[{service[0]}]{service[1:]}"
         try:
-            return int((run(f"ps -c | grep -c '{pattern}'") or "0").strip() or 0) > 0
+            return int((run(f"ps -c | grep -c '{pattern}' || true") or "0").strip() or 0) > 0
         except Exception:  # noqa: BLE001
             return False
 
@@ -985,16 +985,18 @@ class EsxiGuard(BaseGuard):
             if len(parts) == 2 and parts[1].lower() in ("true", "false"):
                 snap["rulesets"][parts[0]] = parts[1].lower()
 
+        from shlex import quote
+
         for block in self._blocks(run("esxcli network vswitch standard list")):
             name = block.get("Name")
             if name:
                 snap["vswitch"][name] = self._fields(
-                    run(f"esxcli network vswitch standard policy security get -v {name}"))
+                    run(f"esxcli network vswitch standard policy security get -v {quote(name)}"))
         for block in self._blocks(run("esxcli network vswitch standard portgroup list")):
             name = block.get("Name")
             if name:
                 snap["portgroup"][name] = self._fields(
-                    run(f"esxcli network vswitch standard portgroup policy security get -p {name}"))
+                    run(f"esxcli network vswitch standard portgroup policy security get -p {quote(name)}"))
 
         ntp = self._fields(run("esxcli system ntp get"))
         snap["ntp"] = {"enabled": ntp.get("Enabled"), "servers": ntp.get("Server") or ""}
