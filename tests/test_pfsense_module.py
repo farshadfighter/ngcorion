@@ -208,3 +208,41 @@ def test_the_family_reaches_the_audit():
         description = ""
 
     assert infer_device_family(_Asset()) == "pfsense"
+
+
+def test_the_configuration_controls_are_fixed_by_editing_config_xml():
+    """A pfSense change is a config.xml edit. The fix has to carry the value the
+    control names, and the verdict has to come from the audit rule, not from a
+    string the template hoped to see.
+    """
+    from app.modules.pfsense.hardening import TEMPLATES
+
+    banner = TEMPLATES.get("PFSENSE-1.1")
+    assert not banner.manual_only and banner.verify_by_reaudit
+    statement = TEMPLATES.statements("PFSENSE-1.1", {"BANNER_TEXT": "Authorized use only"})[0]
+    assert "$config['system']['ssh']['sshbanner'] = 'Authorized use only';" in statement
+    assert "write_config(" in statement
+    assert "{BANNER_TEXT}" not in statement
+
+    timeout = TEMPLATES.statements("PFSENSE-2.1", {"SESSION_TIMEOUT": "10"})[0]
+    assert "$config['system']['webgui']['session_timeout'] = 10;" in timeout
+
+    log_rules = TEMPLATES.get("PFSENSE-4.1.5")
+    assert not log_rules.manual_only
+    assert "foreach ($config['filter']['rule'] as &$rule)" in log_rules.statements[0]
+
+
+def test_a_control_that_needs_a_secret_or_a_decision_stays_manual():
+    from app.modules.pfsense.hardening import TEMPLATES
+
+    # These need an account, a key or a design decision the product does not hold.
+    for check_id in ("PFSENSE-2.2", "PFSENSE-2.4", "PFSENSE-3.4", "PFSENSE-4.1.1",
+                     "PFSENSE-5.4.3", "PFSENSE-6.1"):
+        assert TEMPLATES.get(check_id).manual_only, check_id
+
+
+def test_the_session_timeout_reads_the_key_pfsense_actually_writes():
+    dump = _dump(webgui="<webgui><protocol>https</protocol><session_timeout>10</session_timeout>"
+                        "</webgui>")
+    findings = _findings(dump)
+    assert findings["PFSENSE-2.1"]["status"] == "pass"

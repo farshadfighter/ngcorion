@@ -95,7 +95,11 @@ def _webgui_https(dump: str) -> bool:
 
 
 def _session_timeout(dump: str) -> bool:
-    value = _tag(dump, "PFSENSE_WEBGUI", "webguisessiontimeout")
+    # pfSense stores this as session_timeout; older exports of the benchmark
+    # name the element webguisessiontimeout. Accept either so a device that
+    # sets the real key is not reported as failing.
+    value = _tag(dump, "PFSENSE_WEBGUI", "session_timeout") or _tag(
+        dump, "PFSENSE_WEBGUI", "webguisessiontimeout")
     try:
         return value.isdigit() and 0 < int(value) <= 10
     except ValueError:
