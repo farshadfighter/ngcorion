@@ -69,6 +69,32 @@ FAMILY_SERVICES = {
                    ("rsyslog", "/etc/rsyslog.conf", "systemctl restart rsyslog"),
                    ("ntp", "/etc/ntp.conf", "systemctl restart ntpd 2>/dev/null || true")],
     },
+    "docker": {
+        "validate": [("docker", "/etc/docker/daemon.json",
+                      "dockerd --validate --config-file /etc/docker/daemon.json 2>&1 || true")],
+        "reload": [("docker", "/etc/docker/*",
+                    "systemctl restart docker 2>/dev/null || service docker restart")],
+    },
+    "kubernetes": {
+        "validate": [],
+        "reload": [("kubelet", "/etc/kubernetes/*",
+                    "systemctl restart kubelet 2>/dev/null || true")],
+    },
+    "mysql": {
+        "validate": [],
+        "reload": [("mysql", "*",
+                    "systemctl restart mysqld 2>/dev/null || systemctl restart mysql 2>/dev/null || true")],
+    },
+    "mariadb": {
+        "validate": [],
+        "reload": [("mariadb", "*",
+                    "systemctl restart mariadb 2>/dev/null || systemctl restart mysqld 2>/dev/null || true")],
+    },
+    "postgresql": {
+        "validate": [],
+        "reload": [("postgresql", "*",
+                    "systemctl restart postgresql 2>/dev/null || systemctl restart postgresql-* 2>/dev/null || true")],
+    },
 }
 
 VCENTER_BACKUP_PATHS = [
@@ -76,6 +102,53 @@ VCENTER_BACKUP_PATHS = [
     "/etc/ntp.conf",
     "/etc/rsyslog.conf",
     "/etc/vmware-vpx/vpxd.cfg",
+]
+
+DOCKER_BACKUP_PATHS = [
+    "/etc/docker/daemon.json",
+    "/etc/docker/*.json",
+    "/etc/audit/rules.d/docker.rules",
+    "/etc/default/docker",
+    "/etc/sysconfig/docker",
+    "/etc/systemd/system/docker.service.d/*.conf",
+]
+
+KUBERNETES_BACKUP_PATHS = [
+    "/etc/kubernetes/manifests/*.yaml",
+    "/etc/kubernetes/*.conf",
+    "/etc/kubernetes/kubelet.conf",
+    "/etc/kubernetes/ngcorion-backup/*",
+    "/var/lib/kubelet/config.yaml",
+    "/etc/systemd/system/kubelet.service.d/*.conf",
+]
+
+MYSQL_BACKUP_PATHS = [
+    "/etc/mysql/my.cnf",
+    "/etc/mysql/conf.d/*.cnf",
+    "/etc/mysql/mysql.conf.d/*.cnf",
+    "/etc/my.cnf",
+    "/etc/my.cnf.d/*.cnf",
+    "/var/lib/mysql/mysqld-auto.cnf",
+]
+
+MARIADB_BACKUP_PATHS = [
+    "/etc/mysql/my.cnf",
+    "/etc/mysql/mariadb.conf.d/*.cnf",
+    "/etc/mysql/conf.d/*.cnf",
+    "/etc/my.cnf",
+    "/etc/my.cnf.d/*.cnf",
+    "/var/lib/mysql/mysqld-auto.cnf",
+]
+
+POSTGRESQL_BACKUP_PATHS = [
+    "/etc/postgresql/*/main/postgresql.conf",
+    "/etc/postgresql/*/main/pg_hba.conf",
+    "/etc/postgresql/*/main/pg_ident.conf",
+    "/var/lib/postgresql/*/main/postgresql.auto.conf",
+    "/var/lib/postgresql/*/main/pg_hba.conf",
+    "/var/lib/pgsql/data/postgresql.conf",
+    "/var/lib/pgsql/data/postgresql.auto.conf",
+    "/var/lib/pgsql/data/pg_hba.conf",
 ]
 
 # What an nginx server's configuration is made of. Globs, so a site added after this
@@ -111,6 +184,16 @@ def family_paths(family: str) -> List[str]:
         return TOMCAT_BACKUP_PATHS
     if family == "vcenter":
         return VCENTER_BACKUP_PATHS
+    if family == "docker":
+        return DOCKER_BACKUP_PATHS
+    if family == "kubernetes":
+        return KUBERNETES_BACKUP_PATHS
+    if family == "mysql":
+        return MYSQL_BACKUP_PATHS
+    if family == "mariadb":
+        return MARIADB_BACKUP_PATHS
+    if family == "postgresql":
+        return POSTGRESQL_BACKUP_PATHS
     raise ValueError(f"Not a file-bundle family: {family}")
 
 

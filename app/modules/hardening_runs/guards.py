@@ -1212,7 +1212,8 @@ def make_guard(family: str, creds: Credentials, run_id: int = 0) -> BaseGuard:
         return CiscoGuard(creds, run_id)
     if family == "fortinet":
         return FortiGateGuard(creds, run_id)
-    if family in ("linux", "apache", "mongodb", "nginx", "vcenter"):
+    if family in ("linux", "apache", "mongodb", "nginx", "vcenter", "docker", "kubernetes",
+                  "mysql", "mariadb", "postgresql"):
         return FileGuard(creds, run_id, family)
     if family == "tomcat":
         return TomcatFileGuard(creds, run_id)

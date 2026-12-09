@@ -140,7 +140,8 @@ def run_template(spec: ModuleSpec, conn, check_id: str, parameters: Optional[Dic
 GUARDED_FAMILIES = frozenset({
     "cisco", "fortinet", "linux", "apache", "mongodb", "nginx", "tomcat", "windows", "mssql",
     "nxos", "iosxr", "junos", "h3c", "huawei", "mikrotik", "panos", "bigip", "gaia", "pfsense",
-    "vcenter", "exchange", "sharepoint",
+    "vcenter", "exchange", "sharepoint", "docker", "kubernetes", "mysql", "mariadb",
+    "postgresql",
 })
 
 # Every other benchmark family is refused by default. This is the rule, not a list of
@@ -150,12 +151,10 @@ GUARDED_FAMILIES = frozenset({
 #   iis             - changes appcmd settings and the registry; the security-policy
 #                     snapshot does not cover them, so a guard would restore nothing.
 #   esxi            - a change to the hypervisor can take the host and its VMs with it.
-#   active_directory, dhcp_server, dns_server, docker, kubernetes, mariadb, mysql,
-#   oracle, postgresql, sophos
+#   active_directory, dhcp_server, dns_server, oracle, sophos
 #                   - no guard exists yet.
 BLOCKED_FAMILIES = frozenset({
-    "iis", "esxi", "active_directory", "dhcp_server", "dns_server", "docker",
-    "kubernetes", "mariadb", "mysql", "oracle", "postgresql", "sophos",
+    "iis", "esxi", "active_directory", "dhcp_server", "dns_server", "oracle", "sophos",
 })
 
 
