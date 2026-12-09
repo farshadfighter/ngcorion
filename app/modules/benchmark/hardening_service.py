@@ -132,6 +132,18 @@ def run_template(spec: ModuleSpec, conn, check_id: str, parameters: Optional[Dic
 
     if errors and not result["success"]:
         result["error_message"] = "; ".join(errors[:3])
+    # A password the operator typed ran with the fix; it is not kept. The statements,
+    # their output and the verification text are stored as history and shown in the UI,
+    # so each one is written with the value replaced.
+    if ts.secret_values(check_id, parameters):
+        result["statements_executed"] = [ts.redact(check_id, parameters, s)
+                                         for s in result["statements_executed"]]
+        result["statement_outputs"] = {
+            ts.redact(check_id, parameters, k): ts.redact(check_id, parameters, v)
+            for k, v in result["statement_outputs"].items()
+        }
+        result["verification_result"] = ts.redact(check_id, parameters, result["verification_result"])
+        result["error_message"] = ts.redact(check_id, parameters, result["error_message"])
     return result
 
 
@@ -217,6 +229,10 @@ class BenchmarkHardeningService:
                    .filter(AuditResult.session_id == session_id, AuditResult.check_number == r.get("check_id"))
                    .first())
             if row:
+                # A control the audit could not score is left as it is. A fix can turn a
+                # failed finding into a pass; it cannot turn "for review" into "compliant".
+                if row.status == CheckStatus.NOT_APPLICABLE:
+                    continue
                 row.status = CheckStatus.PASS
                 row.evidence_snippet = r.get("verification_result") or ""
                 changed = True

@@ -277,7 +277,9 @@ def test_the_12c_and_18c_documents_keep_their_own_numbering():
     twelve = {r.section for r in R.rules_for(assemble({"ORA_VERSION": "Oracle Database 12c Release 12.1.0.2.0"}))}
     eighteen = {r.section for r in R.rules_for(assemble({"ORA_VERSION": "Oracle Database 18c Release 18.0.0.0.0"}))}
     assert {"2.2.4", "5.3.1", "6.1.14"} <= twelve and "2.2.17" in twelve
-    assert "2.2.17" not in eighteen and {"2.3.1", "2.3.2", "3.9"} <= eighteen
+    # Both documents carry PDB_OS_CREDENTIAL; the 18c one numbers the instance
+    # parameters from 2.3.
+    assert "2.2.17" in eighteen and {"2.3.1", "2.3.2", "3.9"} <= eighteen
     # 5.1.1.x names the package families in both documents.
     assert {"5.1.1.1", "5.1.1.7", "5.1.3.3"} <= eighteen and "5.1.1.7" not in twelve
 
@@ -338,19 +340,76 @@ def test_every_rule_has_a_hardening_state():
         assert rule.id in TEMPLATES.templates, rule.id
 
 
-def test_a_manual_rule_has_no_automatic_fix():
+def test_a_manual_rule_is_fixed_only_when_the_fix_can_verify_itself():
+    """The audit reports these controls for review, so its rule never scores them: a fix
+    on one has to print PASS/FAIL from the database itself, not wait for the re-audit."""
     from app.modules.oracle.hardening import TEMPLATES
 
     for rule in R.all_rules():
-        if rule.manual:
-            assert TEMPLATES.get(rule.id).manual_only, rule.id
+        if not rule.manual:
+            continue
+        template = TEMPLATES.get(rule.id)
+        if template.manual_only:
+            continue
+        assert not template.verify_by_reaudit, rule.id
+        joined = "\n".join(template.verify_statements)
+        assert "PASS" in joined and "FAIL" in joined, rule.id
 
 
-def test_every_automatic_fix_verifies_with_a_pass_or_fail_signal():
+def test_every_fix_verifies_with_a_pass_or_fail_signal():
     from app.modules.oracle.hardening import TEMPLATES
 
     for template in TEMPLATES.templates.values():
         if template.manual_only:
             continue
+        if template.verify_by_reaudit:
+            continue
         joined = "\n".join(template.verify_statements)
         assert "PASS" in joined and "FAIL" in joined, template.check_id
+
+
+def test_every_fix_belongs_to_a_control_the_document_carries():
+    from app.modules.oracle.hardening import TEMPLATES
+
+    ids = {rule.id for rule in R.all_rules()}
+    assert not set(TEMPLATES.templates) - ids
+
+
+def test_the_operator_supplies_the_name_and_the_fix_uses_it():
+    from app.modules.oracle.hardening import TEMPLATES
+
+    assert TEMPLATES.statements("ORA-PRIV-ALTER-SYSTEM", {"GRANTEE": "APP_USER"}) == [
+        "SQL:REVOKE ALTER SYSTEM FROM APP_USER"]
+    assert TEMPLATES.statements("ORA-6.1.3", {"GRANTEE": "REPORTING"}) == [
+        "SQL:REVOKE EXP_FULL_DATABASE FROM REPORTING",
+        "SQL:REVOKE IMP_FULL_DATABASE FROM REPORTING",
+    ]
+
+
+def test_a_name_that_could_leave_the_identifier_position_is_refused():
+    from app.modules.benchmark.templates import ParameterSecurityError
+    from app.modules.oracle.hardening import TEMPLATES
+
+    for bad in ("APP; DROP USER SYS", "APP USER", "'APP'", "APP--"):
+        with pytest.raises(ParameterSecurityError):
+            TEMPLATES.statements("ORA-PRIV-ALTER-SYSTEM", {"GRANTEE": bad})
+    # An empty name is not a name: the run refuses it before anything is rendered.
+    assert TEMPLATES.missing("ORA-PRIV-ALTER-SYSTEM", {"GRANTEE": ""}) == ["GRANTEE"]
+
+
+def test_a_fix_that_needs_the_operators_decision_asks_for_it():
+    from app.modules.oracle.hardening import TEMPLATES
+
+    # No default: the product never picks the account, the grantee or the password.
+    for check_id in ("ORA-4.1", "ORA-6.1.1", "ORA-DEFAULT-PW-SYSTEM"):
+        for meta in TEMPLATES.params_for(check_id):
+            assert meta.default is None, (check_id, meta.name)
+    assert TEMPLATES.missing("ORA-DEFAULT-PW-SYSTEM", {}) == ["NEW_PASSWORD"]
+
+
+def test_the_default_password_fix_quotes_the_password_it_is_given():
+    from app.modules.oracle.hardening import TEMPLATES
+
+    assert TEMPLATES.statements("ORA-DEFAULT-PW-SYSTEM",
+                                {"NEW_PASSWORD": "A-strong passphrase!"}) == [
+        'SQL:ALTER USER SYSTEM IDENTIFIED BY "A-strong passphrase!"']

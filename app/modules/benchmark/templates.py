@@ -16,6 +16,14 @@ from app.core.hardening_param_security import ParameterSecurityError
 
 PLACEHOLDER_RE = re.compile(r"\{[A-Z][A-Z0-9_]*\}")
 
+# A name the target holds: an account, a grantee, a table, a role. Deliberately narrow -
+# it is what makes an "identifier" parameter safe to put into a statement unquoted.
+IDENTIFIER_RE = re.compile(r"[A-Za-z][A-Za-z0-9_$#.]{0,127}")
+
+# A password the operator typed. It is inserted inside a quoted literal, so the only
+# characters that could end the literal early are refused; the rest is allowed.
+PASSWORD_RE = re.compile(r"[^\x00-\x1f\"]{8,128}")
+
 # Characters that would break out of the quoted contexts templates substitute
 # into, or start a shell/PowerShell sub-expression.
 UNSAFE_TEXT_CHARS = ("'", '"', "`", "$", ";", "|", "&", "<", ">", "\n", "\r", "{", "}", "\\")
@@ -27,7 +35,12 @@ class ParamMeta:
     select (fixed options), with its label, help and default as the UI shows them.
     """
     name: str
-    input_type: str            # text / number / select
+    # text / number / select / identifier / password. An identifier is a name the
+    # database or the directory holds (an account, a grantee, a table): it is checked
+    # against a strict allowlist instead of the shell denylist, which would reject
+    # ordinary Oracle names such as AUD$. A password is never echoed back: the run
+    # redacts it from the statements, their output and the recorded history.
+    input_type: str
     label: str
     description: str
     required: bool = True
@@ -121,6 +134,22 @@ class TemplateSet:
                 out[k] = str(v)
         return out
 
+    def secret_values(self, check_id: str, parameters: Optional[Dict[str, Any]]) -> List[str]:
+        """The password values of this check's run, for redacting everything the run keeps."""
+        params = self.merged(check_id, parameters)
+        return [str(params[p.name]) for p in self.params_for(check_id)
+                if p.input_type == "password" and params.get(p.name)]
+
+    def redact(self, check_id: str, parameters: Optional[Dict[str, Any]], text: Any) -> Any:
+        """The same text with every password of this check replaced. Only for copies that are
+        stored or displayed - never for a statement that is about to run."""
+        if text is None:
+            return text
+        out = str(text)
+        for value in self.secret_values(check_id, parameters):
+            out = out.replace(value, "<REDACTED>")
+        return out
+
     def categorize(self, check_ids: List[str]) -> Dict[str, List[str]]:
         """Sort checks for Harden All: fixable with defaults, needing parameters from the user, or
         without an automatic fix.
@@ -187,6 +216,21 @@ class TemplateSet:
                     return f"Parameter {name}: {number} is below the minimum {meta.min_value}"
                 if meta.max_value is not None and number > meta.max_value:
                     return f"Parameter {name}: {number} is above the maximum {meta.max_value}"
+                continue
+            if meta.input_type == "identifier":
+                # A name the target already holds. The allowlist is the whole check: a
+                # value that matches it cannot leave the identifier position of the SQL
+                # statement, the registry path or the device command it is put in.
+                if not IDENTIFIER_RE.fullmatch(value):
+                    return f"Parameter {name}: '{value}' is not a valid name"
+                continue
+            if meta.input_type == "password":
+                # The value is quoted, never unquoted, and a quote, a newline or a NUL
+                # would end it early. Nothing else is refused: an operator's real
+                # password may contain every other punctuation mark.
+                if not PASSWORD_RE.fullmatch(value):
+                    return (f"Parameter {name}: a password of 8 to 128 characters without "
+                            f"quotes or line breaks is required")
                 continue
             for bad in UNSAFE_TEXT_CHARS:
                 if bad in value:

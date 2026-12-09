@@ -42,3 +42,49 @@ def test_windows_and_mssql_substitute_canonical_numbers():
     from app.modules.windows.hardening.command_templates import _validated_parameters as windows
     assert windows({"MAX_PASSWORD_AGE": " 60\n"}) == {"MAX_PASSWORD_AGE": "60"}
     assert mssql({"NUM_ERROR_LOGS": "۱۲"}) == {"NUM_ERROR_LOGS": "12"}
+
+
+# ── names and passwords the operator supplies ─────────────────────────────
+
+def _decision_set():
+    ts = TemplateSet()
+    ts.param(ParamMeta(name="GRANTEE", input_type="identifier", label="Account", description=""))
+    ts.param(ParamMeta(name="NEW_PASSWORD", input_type="password", label="Password", description=""))
+    ts.add(HardeningTemplate(check_id="X-2", description="d",
+                             statements=['SQL:ALTER USER SYS IDENTIFIED BY "{NEW_PASSWORD}"',
+                                         "SQL:REVOKE ALTER SYSTEM FROM {GRANTEE}"],
+                             parameters=["GRANTEE", "NEW_PASSWORD"]))
+    return ts
+
+
+@pytest.mark.parametrize("name", ["APP_USER", "aud$user", "APP.USER", "A1#b"])
+def test_an_identifier_is_a_name_the_target_holds(name):
+    assert _decision_set().statements("X-2", {"GRANTEE": name, "NEW_PASSWORD": "Long enough 1"})[1] == \
+        f"SQL:REVOKE ALTER SYSTEM FROM {name}"
+
+
+@pytest.mark.parametrize("bad", ["APP USER", "APP;--", "'APP'", "APP\nREVOKE", "1APP"])
+def test_an_identifier_cannot_leave_the_identifier_position(bad):
+    with pytest.raises(ParameterSecurityError):
+        _decision_set().statements("X-2", {"GRANTEE": bad, "NEW_PASSWORD": "Long enough 1"})
+
+
+@pytest.mark.parametrize("secret", ["Pa$$w0rd-with 'quotes'!", "Ünïcodé-passphrase", "a;b|c&d;e|f"])
+def test_a_password_may_contain_every_punctuation_mark(secret):
+    rendered = _decision_set().statements("X-2", {"GRANTEE": "APP", "NEW_PASSWORD": secret})
+    assert rendered[0] == f'SQL:ALTER USER SYS IDENTIFIED BY "{secret}"'
+
+
+@pytest.mark.parametrize("bad", ['has"quote', "has\nnewline", "short"])
+def test_a_password_that_would_end_the_literal_is_refused(bad):
+    with pytest.raises(ParameterSecurityError):
+        _decision_set().statements("X-2", {"GRANTEE": "APP", "NEW_PASSWORD": bad})
+
+
+def test_a_password_is_never_kept_in_what_the_run_records():
+    ts = _decision_set()
+    secret = "S3cret-passphrase!"
+    assert ts.secret_values("X-2", {"NEW_PASSWORD": secret}) == [secret]
+    assert ts.redact("X-2", {"NEW_PASSWORD": secret}, f'ALTER USER SYS IDENTIFIED BY "{secret}"') == \
+        'ALTER USER SYS IDENTIFIED BY "<REDACTED>"'
+    assert ts.redact("X-2", {"NEW_PASSWORD": secret}, None) is None
