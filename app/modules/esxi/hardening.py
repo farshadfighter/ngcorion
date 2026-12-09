@@ -29,12 +29,47 @@ TEMPLATES.param(ParamMeta(
     name="BANNER_TEXT", input_type="text", label="Login banner text",
     description="Warning shown on the DCUI and before SSH login.", required=True,
     validation=r"[A-Za-z0-9 .,:()/-]{10,400}", placeholder="Authorized use only. Activity is monitored."))
+TEMPLATES.param(ParamMeta(
+    name="LOG_DIR", input_type="text", label="Log directory",
+    description="A directory on a persistent datastore, as the host sees it: "
+                "[datastore1] logs/host01/.", required=True,
+    validation=r"\[[A-Za-z0-9_.-]{1,64}\] [A-Za-z0-9_./-]{1,200}", placeholder="[datastore1] logs/esxi01"))
+TEMPLATES.param(ParamMeta(
+    name="AUDIT_LOG_SIZE", input_type="number", label="Audit log size (MiB)",
+    description="Size of the local audit record store, enough for a week of records.",
+    required=True, min_value=64, max_value=40960, default="1024"))
+TEMPLATES.param(ParamMeta(
+    name="MGMT_NET", input_type="text", label="Management network",
+    description="The network the firewall lets through, in CIDR form.",
+    required=True, validation=r"[0-9A-Fa-f:.]{3,45}/[0-9]{1,3}", placeholder="10.20.0.0/24"))
+TEMPLATES.param(ParamMeta(
+    name="VMK", input_type="identifier", label="vmk interface",
+    description="The virtual interface the hardware management controller uses (vmk1, ...).",
+    required=True, placeholder="vmk1"))
+TEMPLATES.param(ParamMeta(
+    name="ISCSI_ADAPTER", input_type="identifier", label="iSCSI adapter",
+    description="The adapter as the host names it (vmhba64, ...).", required=True, placeholder="vmhba64"))
+TEMPLATES.param(ParamMeta(
+    name="CHAP_NAME", input_type="text", label="CHAP user name",
+    description="The user name the target expects for mutual CHAP.", required=True,
+    validation=r"[A-Za-z0-9_.@-]{1,64}", placeholder="esxi01-chap"))
+TEMPLATES.param(ParamMeta(
+    name="CHAP_SECRET", input_type="password", label="CHAP secret",
+    description="The secret the target expects. It is sent to the host and never stored.",
+    required=True))
 
 
-def _add(sec, description, statements, verify, warning=None, params=(), restart=False):
+def _add(sec, description, statements, verify=None, warning=None, params=(), restart=False,
+         reaudit=False):
+    """A fix with its own PASS/FAIL check, or one judged by the module's audit rule.
+
+    `reaudit` is for a control the audit scores: the rule that reported the finding is
+    the rule that has to pass afterwards, so no separate read-back is written.
+    """
     TEMPLATES.add(HardeningTemplate(
-        check_id=f"ESXI-{sec}", description=description, statements=statements, verify_statements=verify,
-        parameters=list(params), warning=warning, requires_restart=restart))
+        check_id=f"ESXI-{sec}", description=description, statements=statements,
+        verify_statements=list(verify or []), parameters=list(params), warning=warning,
+        requires_restart=restart, verify_by_reaudit=reaudit))
 
 
 def _read(path: str, field: str) -> str:
@@ -185,6 +220,87 @@ for _sec, _opt, _field, _text, _warn in zip(
          warning=_warn, params=["CONFIRM"])
 adv_int("2.10", "Salt transparent page sharing per VM", "/Mem/ShareForceSalting", 2, "[ \"$v\" = 2 ]")
 
+# ── What the operator decides ────────────────────────────────────────────
+# The document marks these Manual because it cannot know which datastore, which
+# network, which vmk or which iSCSI adapter the site uses. The operator names it in
+# the run form; the host makes the change and the fix reads it back.
+
+_add("2.7", "Enable NTP and start the daemon",
+     ["set -- $(echo '{NTP_SERVERS}' | tr ',' ' '); a=''; for s in \"$@\"; do a=\"$a -s $s\"; done; "
+      "esxcli system ntp set $a -e true; /etc/init.d/ntpd start"],
+     ["esxcli system ntp get | grep -q 'Enabled: true' && /etc/init.d/ntpd status 2>&1 | grep -qi 'is running' "
+      "&& echo PASS || echo FAIL"], params=["NTP_SERVERS"])
+_add("3.5", "Stop and disable the CIM broker",
+     ["/etc/init.d/sfcbd-watchdog stop 2>/dev/null || true; chkconfig sfcbd-watchdog off"],
+     ["chkconfig --list | awk '$1==\"sfcbd-watchdog\" {print $2}' | grep -qx off && echo PASS || echo FAIL"],
+     warning="CIM-based monitoring and hardware health plugins stop working on this host.", params=["CONFIRM"])
+_add("4.1", "Store the system logs on a persistent datastore",
+     ["esxcli system syslog config set --logdir='{LOG_DIR}'; esxcli system syslog reload"],
+     ["esxcli system syslog config get | grep -qF 'Local Log Output: {LOG_DIR}' && "
+      "esxcli system syslog config get | grep -q 'Local Log Output Is Persistent: true' && echo PASS || echo FAIL"],
+     params=["LOG_DIR"], warning="Logs written so far stay on the scratch partition.")
+_add("4.7", "Store the audit records on a persistent datastore",
+     ["esxcli system auditrecords local set --logdir='{LOG_DIR}'"],
+     ["esxcli system auditrecords local get | grep -qF '{LOG_DIR}' && echo PASS || echo FAIL"],
+     params=["LOG_DIR"])
+_add("4.8", "Size the audit record store for a week",
+     ["esxcli system auditrecords local set --logsize={AUDIT_LOG_SIZE}"],
+     ["esxcli system auditrecords local get | grep -q '{AUDIT_LOG_SIZE}' && echo PASS || echo FAIL"],
+     params=["AUDIT_LOG_SIZE"])
+_add("5.1", "Limit every enabled firewall ruleset to the management network",
+     ["esxcli network firewall ruleset list | awk '$2==\"true\" {print $1}' | while read -r r; do "
+      "esxcli network firewall ruleset set -r \"$r\" -a false; "
+      "esxcli network firewall ruleset allowedip add -r \"$r\" -i '{MGMT_NET}'; done"],
+     ["bad=$(esxcli network firewall ruleset list | awk '$2==\"true\" {print $1}' | while read -r r; do "
+      "esxcli network firewall ruleset allowedip list -r \"$r\" | grep -q '{MGMT_NET}' || echo x; done | wc -l); "
+      "[ \"$bad\" = 0 ] && echo PASS || echo FAIL"],
+     params=["MGMT_NET", "CONFIRM"],
+     warning="A ruleset that does not carry this network stops serving the clients that use it; "
+             "check the management address is inside it first.")
+_add("5.5", "Remove the vmk interface the hardware management controller uses",
+     ["esxcli network ip interface remove -i '{VMK}'"],
+     ["esxcli network ip interface list | grep -q 'Name: {VMK}' && echo FAIL || echo PASS"],
+     params=["VMK", "CONFIRM"],
+     warning="Anything that reaches the host over this interface loses it, including a management "
+             "controller that is bridged through it.")
+_add("6.3.1", "Require mutual CHAP on the iSCSI adapter",
+     ["esxcli iscsi adapter auth chap set -A '{ISCSI_ADAPTER}' -d mutual -l required "
+      "-N '{CHAP_NAME}' -S '{CHAP_SECRET}'"],
+     params=["ISCSI_ADAPTER", "CHAP_NAME", "CHAP_SECRET"], reaudit=True,
+     warning="A target that does not accept the CHAP credentials stops being reachable from this host.")
+
+# SSH daemon settings: one directive each, written to /etc/ssh/sshd_config and read back.
+_SSHD = (
+    ("6.5.1", "FipsModeCiphers", "yes"),
+    ("6.5.3", "GatewayPorts", "no"),
+    ("6.5.4", "HostbasedAuthentication", "no"),
+    ("6.5.5", "ClientAliveCountMax", "3"),
+    ("6.5.6", "ClientAliveInterval", "200"),
+    ("6.5.7", "Banner", "/etc/issue"),
+    ("6.5.8", "IgnoreRhosts", "yes"),
+    ("6.5.9", "AllowStreamLocalForwarding", "no"),
+    ("6.5.10", "AllowTcpForwarding", "no"),
+    ("6.5.11", "PermitTunnel", "no"),
+    ("6.5.12", "PermitUserEnvironment", "no"),
+)
+for _sec, _key, _value in _SSHD:
+    _add(_sec, f"Set {_key} {_value} in the SSH daemon configuration",
+         ["f=/etc/ssh/sshd_config; [ -f \"$f\" ] || { echo \"$f not found\"; exit 1; }\n"
+          "[ -f \"$f.ngc.bak\" ] || cp -p \"$f\" \"$f.ngc.bak\"\n"
+          f"if grep -qiE '^[[:space:]]*{_key}([[:space:]]|$)' \"$f\"; then\n"
+          f"  sed -i -E 's|^[[:space:]]*{_key}.*|{_key} {_value}|I' \"$f\"\n"
+          "else\n"
+          f"  printf '\\n{_key} {_value}\\n' >> \"$f\"\n"
+          "fi\n"
+          # The host's own sshd is the judge: a directive it does not know would stop
+          # the daemon at the next restart, so the file goes back if it is refused.
+          "if command -v sshd >/dev/null 2>&1 && ! sshd -t -f \"$f\" >/dev/null 2>&1; then\n"
+          "  cp -p \"$f.ngc.bak\" \"$f\"; echo \"sshd refused the configuration; it was put back\"; exit 1\n"
+          "fi"],
+         [f"grep -qiE '^[[:space:]]*{_key}[[:space:]]+{_value.replace('/', chr(92) + '/')}([[:space:]]|$)' "
+          f"/etc/ssh/sshd_config && echo PASS || echo FAIL"],
+         warning="The SSH daemon reads this at its next restart.")
+
 # Guidance only
 _GUIDANCE = {
     "2.2": "Patch the host with vSphere Lifecycle Manager or esxcli software profile update.",
@@ -209,12 +325,12 @@ _GUIDANCE = {
 }
 for _r in R.all_rules():
     _key = _r.id[len("ESXI-"):]
-    if _r.manual:
-        # The document calls this control Manual, so the audit never scores it;
-        # the template still carries the operator's fix as guidance.
-        _t = TEMPLATES.templates.get(_r.id)
-        TEMPLATES.manual(_r.id, _GUIDANCE.get(_key)
-                         or (_t.description if _t is not None else _r.remediation))
-    elif _r.id not in TEMPLATES.templates:
-        TEMPLATES.manual(_r.id, _GUIDANCE.get(_key, _r.remediation))
+    _t = TEMPLATES.templates.get(_r.id)
+    if _t is not None and not _t.manual_only:
+        # A fix that proves itself stays a fix even when the document calls the control
+        # Manual. The audit still reports the control for review - the run never turns it
+        # into a pass - but the operator can make the change here instead of on the host.
+        continue
+    TEMPLATES.manual(_r.id, _GUIDANCE.get(_key)
+                     or (_t.description if _t is not None else _r.remediation))
 

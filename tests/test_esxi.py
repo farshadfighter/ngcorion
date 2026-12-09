@@ -43,7 +43,11 @@ from esxi_sample import SECTIONS, advanced, dump, legacy_dump  # noqa: E402
 
 DUMP = (Path(__file__).parent / "mock_data" / "esxi" / "esxi8_0_u2_esx01_dump.txt").read_text()
 PARAMS = {"CONFIRM": "yes", "NTP_SERVERS": "ntp1.corp.example.com,10.10.0.5",
-          "SYSLOG_HOST": "ssl://syslog.corp.example.com:1514", "BANNER_TEXT": "Authorized use only. Activity is monitored."}
+          "SYSLOG_HOST": "ssl://syslog.corp.example.com:1514",
+          "BANNER_TEXT": "Authorized use only. Activity is monitored.",
+          "LOG_DIR": "[datastore1] logs/esxi01", "AUDIT_LOG_SIZE": "1024",
+          "MGMT_NET": "10.20.0.0/24", "VMK": "vmk1", "ISCSI_ADAPTER": "vmhba64",
+          "CHAP_NAME": "esxi01-chap", "CHAP_SECRET": "A-long-chap-secret-01"}
 
 
 def run(d=DUMP):
@@ -226,8 +230,9 @@ class TestPrivacy:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 16
-        for rid in ("ESXI-3.1", "ESXI-3.20", "ESXI-8.1", "ESXI-7.18", "ESXI-5.10", "ESXI-VM-AUTOLOGON"):
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 58
+        for rid in ("ESXI-3.1", "ESXI-3.20", "ESXI-8.1", "ESXI-7.18", "ESXI-5.10", "ESXI-VM-AUTOLOGON",
+                "ESXI-2.1", "ESXI-1.4", "ESXI-6.2.2"):
             assert TEMPLATES.templates[rid].manual_only, rid
 
     def test_parameters(self):

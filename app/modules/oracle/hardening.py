@@ -38,9 +38,10 @@ TEMPLATES.param(ParamMeta(
     name="ACCOUNT", input_type="identifier", label="Database account",
     description="The account the change is made for.", placeholder="APP_USER", required=True))
 TEMPLATES.param(ParamMeta(
-    name="PRIVILEGE", input_type="identifier", label="System privilege",
-    description="The system privilege to revoke from that account.", placeholder="ALTER SYSTEM",
-    required=True))
+    name="PRIVILEGE", input_type="text", label="System privilege",
+    description="The system privilege to revoke from that account, as the database names it.",
+    placeholder="ALTER SYSTEM", required=True,
+    validation=r"[A-Za-z][A-Za-z0-9_ $#.]{0,127}"))
 TEMPLATES.param(ParamMeta(
     name="TABLE_NAME", input_type="identifier", label="Table",
     description="The SYS table the grant is on.", placeholder="DBA_USERS", required=True))
