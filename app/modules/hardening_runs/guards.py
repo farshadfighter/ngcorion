@@ -31,7 +31,7 @@ the files a particular check touches.
 import logging
 import re
 from contextlib import contextmanager
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.modules.backup.restore import file_bundle
 from app.modules.backup.restore.drivers import Credentials
@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 
 FAMILIES = ("cisco", "fortinet", "linux", "apache", "mongodb", "nginx", "tomcat", "windows",
             "mssql", "nxos", "iosxr", "junos", "h3c", "huawei", "mikrotik", "panos", "bigip",
-            "gaia", "pfsense")
+            "gaia", "pfsense", "oracle", "iis", "active_directory", "dns_server", "dhcp_server", "esxi", "sophos", "redis")
 
 # Below this, a run is more likely to be reverted by its own timer than to be
 # finished and confirmed. Above it, a broken change keeps the device out of
@@ -529,6 +529,14 @@ class WindowsGuard(BaseGuard):
     def available(self, executor=None) -> Tuple[bool, str]:
         return True, self.method
 
+    def _export_extra(self) -> str:
+        """Extra state to capture in the same directory (a role's own objects, registry keys)."""
+        return ""
+
+    def _restore_extra(self) -> str:
+        """The matching restore, run by the revert process and by an immediate revert."""
+        return ""
+
     def _revert_script(self, minutes: int) -> str:
         """The script the detached process runs: wait, then restore unless the marker exists."""
         d = self.workdir
@@ -543,6 +551,7 @@ class WindowsGuard(BaseGuard):
             "}\n"
             "$audit = Join-Path $d 'audit.csv'\n"
             "if (Test-Path $audit) { auditpol /restore /file:$audit | Out-Null }\n"
+            + self._restore_extra()
         )
 
     def arm(self, executor, minutes: int) -> None:
@@ -560,6 +569,7 @@ class WindowsGuard(BaseGuard):
             f"if (-not (Test-Path (Join-Path $d 'policy.cfg'))) "
             "{ throw 'secedit export produced no file' }\n"
             f"auditpol /backup /file:(Join-Path $d 'audit.csv') | Out-Null\n"
+            + self._export_extra() +
             "$script = @'\n" + script + "\n'@\n"
             "Set-Content -Path (Join-Path $d 'revert.ps1') -Value $script -Encoding UTF8\n"
             "$args = @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden',"
@@ -587,6 +597,7 @@ class WindowsGuard(BaseGuard):
                     "}\n"
                     "if (Test-Path (Join-Path $d 'audit.csv')) { "
                     "auditpol /restore /file:(Join-Path $d 'audit.csv') | Out-Null }\n"
+                    + self._restore_extra() +
                     f"New-Item -ItemType File -Force -Path (Join-Path $d 'keep') | Out-Null"
                 )
             return True
@@ -600,6 +611,75 @@ class WindowsGuard(BaseGuard):
                 return bool(executor.is_connected())
         except Exception:  # noqa: BLE001
             return False
+
+
+# --------------------------------------------------------------------------- #
+#  Active Directory                                                           #
+# --------------------------------------------------------------------------- #
+
+class ActiveDirectoryGuard(WindowsGuard):
+    """The security policy, the registry keys the AD fixes write, and the directory objects they
+    change - captured before the run and put back by the same revert process.
+
+    The directory side is a JSON snapshot of exactly the attributes the fixes touch (the account
+    flags, the group membership, the domain quota, the tombstone lifetime, the Guest state, SMBv1)
+    rather than every object: restoring attributes the operator changed on purpose would be worse
+    than not restoring at all. Two changes are one-way and are recorded as such in the run:
+    resetting the krbtgt password and enabling the Recycle Bin.
+    """
+
+    family = "active_directory"
+    method = "security policy, registry and directory object snapshot with a revert process on the host"
+
+    _REGISTRY = (
+        r"HKLM\SYSTEM\CurrentControlSet\Control\Lsa",
+        r"HKLM\SYSTEM\CurrentControlSet\Services\Netlogon\Parameters",
+        r"HKLM\SYSTEM\CurrentControlSet\Services\Kdc",
+        r"HKLM\SYSTEM\CurrentControlSet\Services\LanManServer\Parameters",
+    )
+
+    def _export_extra(self) -> str:
+        regs = "".join(
+            f"reg export '{key}' (Join-Path $d 'ad{i}.reg') /y 2>$null | Out-Null\n"
+            for i, key in enumerate(self._REGISTRY))
+        return regs + r"""
+Import-Module ActiveDirectory
+$snap = [ordered]@{}
+$snap.users = @(Get-ADUser -Filter * -Properties AccountNotDelegated,DoesNotRequirePreAuth,AllowReversiblePasswordEncryption,UseDESKeyOnly,PasswordNotRequired,adminCount,userAccountControl |
+  Where-Object { $_.AccountNotDelegated -or $_.DoesNotRequirePreAuth -or $_.AllowReversiblePasswordEncryption -or $_.UseDESKeyOnly -or $_.PasswordNotRequired -or $_.adminCount -eq 1 } |
+  ForEach-Object { [pscustomobject]@{ dn=$_.DistinguishedName; and=$_.AccountNotDelegated; pna=$_.DoesNotRequirePreAuth; rpe=$_.AllowReversiblePasswordEncryption; des=$_.UseDESKeyOnly; pnr=$_.PasswordNotRequired } })
+$sid = (Get-ADDomain).DomainSID.Value
+$snap.guest = (Get-ADUser -Identity ($sid + '-501') -ErrorAction SilentlyContinue).Enabled
+$snap.prewin = @((Get-ADGroup -Identity 'S-1-5-32-554' -Properties member -ErrorAction SilentlyContinue).member)
+$snap.quota = (Get-ADObject (Get-ADDomain).DistinguishedName -Properties 'ms-DS-MachineAccountQuota').'ms-DS-MachineAccountQuota'
+$snap.tombstone = (Get-ADObject ('CN=Directory Service,CN=Windows NT,CN=Services,' + (Get-ADRootDSE).configurationNamingContext) -Properties tombstoneLifetime).tombstoneLifetime
+$snap.smb1 = (Get-SmbServerConfiguration).EnableSMB1Protocol
+$snap | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $d 'ad.json') -Encoding UTF8
+if (-not (Test-Path (Join-Path $d 'ad.json'))) { throw 'no AD snapshot' }
+"""
+
+    def _restore_extra(self) -> str:
+        regs = "".join(
+            f"$r = Join-Path $d 'ad{i}.reg'; if (Test-Path $r) {{ reg import $r 2>$null | Out-Null }}\n"
+            for i in range(len(self._REGISTRY)))
+        return regs + r"""
+Import-Module ActiveDirectory
+$ad = Join-Path $d 'ad.json'
+if (Test-Path $ad) {
+  $s = Get-Content $ad -Raw | ConvertFrom-Json
+  foreach ($u in $s.users) {
+    Set-ADUser -Identity $u.dn -AccountNotDelegated ([bool]$u.and) -AllowReversiblePasswordEncryption ([bool]$u.rpe) -PasswordNotRequired ([bool]$u.pnr) -ErrorAction SilentlyContinue
+    Set-ADAccountControl -Identity $u.dn -DoesNotRequirePreAuth ([bool]$u.pna) -UseDESKeyOnly ([bool]$u.des) -ErrorAction SilentlyContinue
+  }
+  $sid = (Get-ADDomain).DomainSID.Value
+  if ($s.guest -eq $true) { Enable-ADAccount -Identity ($sid + '-501') -ErrorAction SilentlyContinue }
+  elseif ($s.guest -eq $false) { Disable-ADAccount -Identity ($sid + '-501') -ErrorAction SilentlyContinue }
+  Set-ADGroup -Identity 'S-1-5-32-554' -Replace @{member = @($s.prewin)} -ErrorAction SilentlyContinue
+  Set-ADDomain -Identity (Get-ADDomain) -Replace @{'ms-DS-MachineAccountQuota' = "$($s.quota)"} -ErrorAction SilentlyContinue
+  Set-ADObject -Identity ('CN=Directory Service,CN=Windows NT,CN=Services,' + (Get-ADRootDSE).configurationNamingContext) -Replace @{tombstoneLifetime = [int]$s.tombstone} -ErrorAction SilentlyContinue
+  Set-SmbServerConfiguration -EnableSMB1Protocol ([bool]$s.smb1) -Force -ErrorAction SilentlyContinue
+}
+"""
 
 
 # --------------------------------------------------------------------------- #
@@ -684,6 +764,527 @@ class MssqlGuard(BaseGuard):
         try:
             with self._open() as executor:
                 return bool(executor.is_connected())
+        except Exception:  # noqa: BLE001
+            return False
+
+
+# --------------------------------------------------------------------------- #
+#  Oracle Database                                                            #
+# --------------------------------------------------------------------------- #
+
+class OracleGuard(BaseGuard):
+    """A replayable snapshot of the instance parameters and DEFAULT profile limits.
+
+    Oracle has no revert timer for ALTER SYSTEM/ALTER PROFILE, so this is the weaker kind of
+    guard: the values are captured before anything is changed and replayed if the run fails.
+    Only the parameters this product's fixes touch are captured - replaying every non-default
+    parameter would push settings the operator changed on purpose back to an older value.
+    """
+
+    family = "oracle"
+    method = "replay the instance parameter and profile snapshot on failure"
+
+    # v$parameter.type: 1 Boolean, 2 String, 3 Integer, 6 Big integer.
+    _PARAMS = (
+        "local_listener", "remote_listener", "resource_limit",
+        "sec_max_failed_login_attempts", "sec_protocol_error_further_action",
+        "sec_protocol_error_trace_action", "sec_return_server_release_banner",
+    )
+
+    def __init__(self, creds: Credentials, run_id: int = 0):
+        super().__init__(creds, run_id)
+        self._statements: List[str] = []
+
+    def _open(self):
+        from app.modules.benchmark.connectors import get_connector
+
+        return get_connector("ssh_oracle").open(self.creds.host, dict(self.creds.extra or {}))
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        return True, self.method
+
+    @staticmethod
+    def _quote(value: str, kind: str) -> str:
+        if kind == "2":
+            return "'" + value.replace("'", "''") + "'"
+        return value or "NULL"
+
+    def arm(self, executor, minutes: int) -> None:
+        """Capture the current values. ``minutes`` is unused: nothing here fires on its own."""
+        from app.modules.benchmark.connectors import SQL_PREFIX
+
+        names = ",".join("'" + p + "'" for p in self._PARAMS)
+        params_sql = (SQL_PREFIX + "SELECT name || '|' || type || '|' || NVL(value, '') "
+                      f"FROM v$parameter WHERE name IN ({names}) ORDER BY name")
+        profile_sql = (SQL_PREFIX + "SELECT resource_name || '|' || limit FROM dba_profiles "
+                       "WHERE profile = 'DEFAULT' ORDER BY resource_name")
+
+        if executor is None:
+            with self._open() as own:
+                params_text, profile_text = own.run(params_sql), own.run(profile_sql)
+        else:
+            params_text, profile_text = executor.run(params_sql), executor.run(profile_sql)
+
+        for label, text in (("instance parameters", params_text), ("profile limits", profile_text)):
+            if not text or text.startswith(("CMD_ERROR", "SSH_ERROR")):
+                raise GuardError(f"Reading the Oracle {label} failed: {(text or 'no output')[:200]}")
+
+        statements: List[str] = []
+        for line in params_text.splitlines():
+            parts = line.strip().split("|", 2)
+            if len(parts) != 3:
+                continue
+            name, kind, value = parts
+            if name.lower() == "local_listener" and not value:
+                # An empty local_listener is the default and cannot be set back with SET = ''.
+                continue
+            statements.append(f"ALTER SYSTEM SET {name} = {self._quote(value, kind)} SCOPE=BOTH")
+        for line in profile_text.splitlines():
+            parts = line.strip().split("|", 1)
+            if len(parts) == 2 and parts[0] and parts[1]:
+                statements.append(f"ALTER PROFILE DEFAULT LIMIT {parts[0]} {parts[1]}")
+
+        if not statements:
+            raise GuardError("The Oracle snapshot came back empty; not starting")
+        self._statements = statements
+
+    def confirm(self) -> None:
+        # The values are already in effect; the snapshot was only the way back.
+        self._statements = []
+
+    def revert_now(self) -> bool:
+        if not self._statements:
+            return False
+        from app.modules.benchmark.connectors import SQL_PREFIX
+
+        failures = 0
+        try:
+            with self._open() as conn:
+                for statement in self._statements:
+                    try:
+                        conn.execute(SQL_PREFIX + statement)
+                    except Exception:  # noqa: BLE001 - one failed statement must not stop the rest
+                        failures += 1
+                        logger.warning("[hardening-guard] Oracle revert statement failed on %s: %s",
+                                       self.creds.host, statement[:120])
+        except Exception:  # noqa: BLE001 - the caller records the failure and says so
+            logger.exception("[hardening-guard] Replaying the Oracle snapshot on %s failed", self.creds.host)
+            return False
+        if failures:
+            logger.error("[hardening-guard] %s Oracle revert statement(s) failed on %s",
+                         failures, self.creds.host)
+        return failures == 0
+
+    def probe_access(self) -> bool:
+        from app.modules.benchmark.connectors import SQL_PREFIX
+
+        try:
+            with self._open() as conn:
+                return conn.run(SQL_PREFIX + "SELECT 'OK' FROM dual").strip() == "OK"
+        except Exception:  # noqa: BLE001
+            return False
+
+
+# --------------------------------------------------------------------------- #
+#  VMware ESXi                                                                #
+# --------------------------------------------------------------------------- #
+
+class EsxiGuard(BaseGuard):
+    """A snapshot of every setting the ESXi fixes change, replayed if the run fails.
+
+    ESXi has no revert timer this product can arm, so this is the weaker kind of guard: the values
+    are read before anything is written and set back on failure. What is captured is exactly the
+    surface the templates touch - advanced settings, firewall and rulesets, vSwitch and port-group
+    policies, NTP, SNMP, the encryption flags, the acceptance level, FIPS for SSH and the service
+    start policies - not the whole host.
+    """
+
+    family = "esxi"
+    method = "replay the ESXi settings snapshot on failure"
+
+    # The advanced settings the templates write, with the type each one takes.
+    _ADV_INT = (
+        "/Config/HostAgent/plugins/solo/enableMob", "/Net/BlockGuestBPDU",
+        "/Syslog/global/auditRecord/storageEnable", "/Syslog/global/auditRecord/remoteEnable",
+        "/Syslog/global/logFilteringEnabled", "/Syslog/global/certificate/checkSSLCerts",
+        "/Security/AccountLockFailures", "/Security/AccountUnlockTime", "/Security/PasswordHistory",
+        "/Security/PasswordMaxDays", "/UserVars/DcuiTimeOut", "/UserVars/ESXiShellInteractiveTimeOut",
+        "/UserVars/ESXiShellTimeOut", "/UserVars/HostClientSessionTimeout",
+        "/UserVars/SuppressShellWarning", "/UserVars/SuppressHyperthreadWarning",
+        "/Mem/ShareForceSalting",
+    )
+    _ADV_STR = (
+        "/Net/DVFilterBindIpAddress", "/Config/HostAgent/log/level", "/Security/PasswordQualityControl",
+        "/DCUI/Access", "/Annotations/WelcomeMessage", "/Config/Etc/issue",
+        "/Syslog/global/logHost",
+    )
+    _SERVICES = ("slpd", "DCUI", "ntpd")
+
+    def __init__(self, creds: Credentials, run_id: int = 0):
+        super().__init__(creds, run_id)
+        self._snapshot: Dict[str, Any] = {}
+
+    def _open(self):
+        from app.modules.benchmark.connectors import get_connector
+
+        return get_connector("ssh_esxi").open(self.creds.host, dict(self.creds.extra or {}))
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        return True, self.method
+
+    @staticmethod
+    def _fields(text: str) -> Dict[str, str]:
+        out: Dict[str, str] = {}
+        for line in (text or "").splitlines():
+            if ":" in line:
+                key, value = line.split(":", 1)
+                out.setdefault(key.strip(), value.strip())
+        return out
+
+    @staticmethod
+    def _running(run, service: str) -> bool:
+        """Whether a service is running, by the process table (``[s]lpd`` does not match grep itself)."""
+        pattern = f"[{service[0]}]{service[1:]}"
+        try:
+            return int((run(f"ps -c | grep -c '{pattern}'") or "0").strip() or 0) > 0
+        except Exception:  # noqa: BLE001
+            return False
+
+    @staticmethod
+    def _blocks(text: str) -> List[Dict[str, str]]:
+        """Split ``esxcli ... list`` output into one dict per block."""
+        blocks, current = [], {}
+        for line in (text or "").splitlines():
+            if ":" not in line:
+                continue
+            key, value = line.split(":", 1)
+            if key.strip() == "Name" and current:
+                blocks.append(current)
+                current = {}
+            current[key.strip()] = value.strip()
+        if current:
+            blocks.append(current)
+        return blocks
+
+    def _capture(self, run) -> None:
+        snap: Dict[str, Any] = {"adv_int": {}, "adv_str": {}, "rulesets": {}, "vswitch": {}, "portgroup": {}}
+
+        for path in self._ADV_INT:
+            value = self._fields(run(f"esxcli system settings advanced list -o {path}")).get("Int Value")
+            if value not in (None, ""):
+                snap["adv_int"][path] = value
+        for path in self._ADV_STR:
+            value = self._fields(run(f"esxcli system settings advanced list -o {path}")).get("String Value")
+            if value is not None:
+                snap["adv_str"][path] = value
+
+        firewall = self._fields(run("esxcli network firewall get"))
+        snap["firewall"] = {"enabled": firewall.get("Enabled"), "action": firewall.get("Default Action")}
+        for line in run("esxcli network firewall ruleset list").splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1].lower() in ("true", "false"):
+                snap["rulesets"][parts[0]] = parts[1].lower()
+
+        for block in self._blocks(run("esxcli network vswitch standard list")):
+            name = block.get("Name")
+            if name:
+                snap["vswitch"][name] = self._fields(
+                    run(f"esxcli network vswitch standard policy security get -v {name}"))
+        for block in self._blocks(run("esxcli network vswitch standard portgroup list")):
+            name = block.get("Name")
+            if name:
+                snap["portgroup"][name] = self._fields(
+                    run(f"esxcli network vswitch standard portgroup policy security get -p {name}"))
+
+        ntp = self._fields(run("esxcli system ntp get"))
+        snap["ntp"] = {"enabled": ntp.get("Enabled"), "servers": ntp.get("Server") or ""}
+        snap["snmp"] = self._fields(run("esxcli system snmp get")).get("Enable")
+        snap["encryption"] = self._fields(run("esxcli system settings encryption get"))
+        snap["acceptance"] = (run("esxcli software acceptance get") or "").strip().splitlines()
+        snap["acceptance"] = snap["acceptance"][0].strip() if snap["acceptance"] else ""
+        snap["fips"] = self._fields(run("esxcli system security fips140 ssh get")).get("Enabled")
+        snap["chkconfig"] = {}
+        for line in run("chkconfig --list").splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[1] in ("on", "off"):
+                snap["chkconfig"][parts[0]] = parts[1]
+        snap["running"] = {svc: self._running(run, svc) for svc in self._SERVICES}
+        snap["running"]["ESXShell"] = "running" in run("/etc/init.d/ESXShell status 2>&1").lower()
+        self._snapshot = snap
+
+    def arm(self, executor, minutes: int) -> None:
+        """Read the settings now. ``minutes`` is unused: nothing here fires on its own."""
+        if executor is None:
+            with self._open() as own:
+                self._capture(own.run)
+        else:
+            self._capture(executor.run)
+        if not self._snapshot.get("adv_int") and not self._snapshot.get("adv_str"):
+            raise GuardError("Reading the ESXi settings returned nothing; not starting")
+
+    def confirm(self) -> None:
+        self._snapshot = {}
+
+    def revert_now(self) -> bool:
+        if not self._snapshot:
+            return False
+        from shlex import quote
+
+        snap = self._snapshot
+        commands: List[str] = []
+        for path, value in snap.get("adv_int", {}).items():
+            commands.append(f"esxcli system settings advanced set -o {path} -i {int(value)}")
+        for path, value in snap.get("adv_str", {}).items():
+            commands.append(f"esxcli system settings advanced set -o {path} -s {quote(value)}")
+
+        fw = snap.get("firewall") or {}
+        if fw.get("enabled") is not None:
+            action = "true" if (fw.get("action") or "").upper() == "ACCEPT" else "false"
+            commands.append(f"esxcli network firewall set --enabled={fw['enabled'].lower()} "
+                            f"--default-action={action}")
+        for name, enabled in snap.get("rulesets", {}).items():
+            commands.append(f"esxcli network firewall ruleset set -r {quote(name)} -e {enabled}")
+
+        def policy(fields: Dict[str, str]) -> str:
+            def flag(key: str, opt: str) -> str:
+                value = (fields.get(key) or "").lower()
+                return f"{opt}={value}" if value in ("true", "false") else ""
+            return " ".join(f for f in (flag("Allow Forged Transmits", "--allow-forged-transmits"),
+                                        flag("Allow MAC Address Changes", "--allow-mac-change"),
+                                        flag("Allow Promiscuous", "--allow-promiscuous")) if f)
+
+        for name, fields in snap.get("vswitch", {}).items():
+            flags = policy(fields)
+            if flags:
+                commands.append(f"esxcli network vswitch standard policy security set -v {quote(name)} {flags}")
+        for name, fields in snap.get("portgroup", {}).items():
+            flags = policy(fields)
+            if flags:
+                commands.append(f"esxcli network vswitch standard portgroup policy security set "
+                                f"-p {quote(name)} {flags}")
+
+        ntp = snap.get("ntp") or {}
+        servers = " ".join(f"-s {quote(s)}" for s in (ntp.get("servers") or "").split(",") if s.strip())
+        if ntp.get("enabled") is not None:
+            commands.append(f"esxcli system ntp set {servers} -e {ntp['enabled'].lower()}")
+        if snap.get("snmp") is not None:
+            commands.append(f"esxcli system snmp set --enable={snap['snmp'].lower()}")
+
+        enc = snap.get("encryption") or {}
+        for key, opt in (("Require Secure Boot", "--require-secure-boot"),
+                         ("Require Executables Only From Installed VIBs", "--require-exec-installed-only")):
+            value = (enc.get(key) or "").lower()
+            if value in ("true", "false"):
+                commands.append(f"esxcli system settings encryption set {opt}={'T' if value == 'true' else 'F'}")
+        mode = enc.get("Mode")
+        if mode:
+            commands.append(f"esxcli system settings encryption set --mode={quote(mode)}")
+
+        if snap.get("acceptance"):
+            commands.append(f"esxcli software acceptance set --level={quote(snap['acceptance'])}")
+        if snap.get("fips") is not None:
+            commands.append(f"esxcli system security fips140 ssh set -e {snap['fips'].lower()}")
+
+        for svc, state in snap.get("chkconfig", {}).items():
+            if svc in self._SERVICES:
+                commands.append(f"chkconfig {quote(svc)} {state}")
+        for svc, was_running in (snap.get("running") or {}).items():
+            commands.append(f"/etc/init.d/{svc} {'start' if was_running else 'stop'} 2>/dev/null")
+
+        try:
+            with self._open() as conn:
+                for command in commands:
+                    try:
+                        conn.execute(command)
+                    except Exception:  # noqa: BLE001 - one failed restore must not stop the rest
+                        logger.warning("[hardening-guard] ESXi revert command failed on %s: %s",
+                                       self.creds.host, command[:120])
+        except Exception:  # noqa: BLE001 - the caller records the failure and says so
+            logger.exception("[hardening-guard] Replaying the ESXi snapshot on %s failed", self.creds.host)
+            return False
+        return True
+
+    def probe_access(self) -> bool:
+        try:
+            with self._open() as conn:
+                return "VMware ESXi" in conn.run("vmware -v")
+        except Exception:  # noqa: BLE001
+            return False
+
+
+# --------------------------------------------------------------------------- #
+#  Sophos Firewall                                                            #
+# --------------------------------------------------------------------------- #
+
+class SophosGuard(BaseGuard):
+    """A snapshot of the appliance objects the fixes change, sent back if the run fails.
+
+    Every Sophos fix is a read-modify-write of one object, so the way back is the object as it was
+    read: the guard captures the singleton settings, the zones and the firewall rules the templates
+    can touch and replays them through the same XML API. Nothing on the appliance fires on its own,
+    so this is the weaker kind of guard and the run records it as such.
+    """
+
+    family = "sophos"
+    method = "replay the appliance object snapshot on failure"
+
+    _ENTITIES = ("AdminSettings", "Hotfix", "PatternDownload", "ATP", "Zone", "FirewallRule")
+
+    def __init__(self, creds: Credentials, run_id: int = 0):
+        super().__init__(creds, run_id)
+        self._snapshot: Dict[str, List[str]] = {}
+
+    def _open(self):
+        from app.modules.benchmark.connectors import get_connector
+
+        return get_connector("sophos_api").open(self.creds.host, dict(self.creds.extra or {}))
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        return True, self.method
+
+    def arm(self, executor, minutes: int) -> None:
+        """Read the objects now. ``minutes`` is unused: nothing here fires on its own."""
+        from app.modules.sophos.api import strip_transaction, to_text
+
+        snap: Dict[str, List[str]] = {}
+        own = None if executor is not None else self._open()
+        if own is not None:
+            executor = own.__enter__()
+        try:
+            self._read_entities(executor, snap)
+        finally:
+            if own is not None:
+                own.__exit__(None, None, None)
+        if not snap.get("AdminSettings"):
+            raise GuardError("Reading the Sophos configuration returned nothing; not starting")
+        self._snapshot = snap
+
+    def _read_entities(self, executor, snap: Dict[str, List[str]]) -> None:
+        from app.modules.sophos.api import strip_transaction, to_text
+
+        for entity in self._ENTITIES:
+            try:
+                snap[entity] = [to_text(strip_transaction(el)) for el in executor.api.get(entity)]
+            except Exception as exc:  # noqa: BLE001 - one unreadable entity must not stop the rest
+                logger.warning("[hardening-guard] Reading %s from %s failed: %s", entity,
+                               self.creds.host, str(exc)[:150])
+                snap[entity] = []
+
+    def confirm(self) -> None:
+        self._snapshot = {}
+
+    def revert_now(self) -> bool:
+        if not self._snapshot:
+            return False
+        from xml.etree import ElementTree as ET
+
+        failures = 0
+        try:
+            with self._open() as conn:
+                for entity, items in self._snapshot.items():
+                    for xml in items:
+                        try:
+                            conn.api.set(ET.fromstring(xml))
+                        except Exception:  # noqa: BLE001 - one object must not stop the rest
+                            failures += 1
+                            logger.warning("[hardening-guard] Restoring %s on %s failed",
+                                           entity, self.creds.host)
+        except Exception:  # noqa: BLE001 - the caller records the failure and says so
+            logger.exception("[hardening-guard] Replaying the Sophos snapshot on %s failed", self.creds.host)
+            return False
+        return failures == 0
+
+    def probe_access(self) -> bool:
+        try:
+            with self._open() as conn:
+                return bool(conn.api.api_version)
+        except Exception:  # noqa: BLE001
+            return False
+
+
+# --------------------------------------------------------------------------- #
+#  Redis                                                                      #
+# --------------------------------------------------------------------------- #
+
+class RedisGuard(BaseGuard):
+    """A replayable ``CONFIG GET *`` snapshot, captured before anything is changed.
+
+    Redis has no revert timer, so the way back is the captured configuration: every setting the
+    run could change is read first and set back with ``CONFIG SET`` if the run fails. A setting
+    the server does not accept at runtime (``daemonize``, ``dir``, ...) is skipped and logged; the
+    run records that this is the weaker kind of guard.
+    """
+
+    family = "redis"
+    method = "replay the CONFIG GET snapshot on failure"
+
+    def __init__(self, creds: Credentials, run_id: int = 0):
+        super().__init__(creds, run_id)
+        self._snapshot: Dict[str, str] = {}
+
+    def _open(self):
+        from app.modules.benchmark.connectors import get_connector
+
+        return get_connector("ssh_redis").open(self.creds.host, dict(self.creds.extra or {}))
+
+    def available(self, executor=None) -> Tuple[bool, str]:
+        return True, self.method
+
+    @staticmethod
+    def _pairs(text: str) -> Dict[str, str]:
+        lines = [line for line in (text or "").splitlines() if line.strip()]
+        return {lines[i]: lines[i + 1] for i in range(0, len(lines) - 1, 2)}
+
+    def arm(self, executor, minutes: int) -> None:
+        """Read the configuration now. ``minutes`` is unused: nothing here fires on its own."""
+        from app.modules.benchmark.connectors import REDIS_PREFIX
+
+        if executor is None:
+            with self._open() as own:
+                text = own.run(REDIS_PREFIX + "CONFIG GET *")
+        else:
+            text = executor.run(REDIS_PREFIX + "CONFIG GET *")
+        if not text or text.startswith(("CMD_ERROR", "SSH_ERROR")):
+            raise GuardError(f"Reading the Redis configuration failed: {(text or 'no output')[:200]}")
+        snapshot = self._pairs(text)
+        if not snapshot:
+            raise GuardError("The Redis configuration snapshot came back empty; not starting")
+        self._snapshot = snapshot
+
+    def confirm(self) -> None:
+        self._snapshot = {}
+
+    def revert_now(self) -> bool:
+        if not self._snapshot:
+            return False
+        import json
+
+        from app.modules.benchmark.connectors import REDIS_PREFIX
+
+        failures = 0
+        try:
+            with self._open() as conn:
+                for name, value in self._snapshot.items():
+                    if not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+                        continue
+                    command = f"CONFIG SET {name} {json.dumps(value)}"
+                    try:
+                        conn.execute(REDIS_PREFIX + command)
+                    except Exception:  # noqa: BLE001 - a setting that cannot change at runtime
+                        failures += 1
+                        logger.warning("[hardening-guard] Redis CONFIG SET %s failed on %s",
+                                       name, self.creds.host)
+        except Exception:  # noqa: BLE001 - the caller records the failure and says so
+            logger.exception("[hardening-guard] Replaying the Redis snapshot on %s failed", self.creds.host)
+            return False
+        return failures == 0
+
+    def probe_access(self) -> bool:
+        from app.modules.benchmark.connectors import REDIS_PREFIX
+
+        try:
+            with self._open() as conn:
+                return "PONG" in conn.run(REDIS_PREFIX + "PING").upper()
         except Exception:  # noqa: BLE001
             return False
 
@@ -1083,6 +1684,228 @@ class WinRmConfigGuard(BaseGuard):
             return False
 
 
+class WindowsSnapshotGuard(WinRmConfigGuard):
+    """A Windows service whose settings live in files and registry keys.
+
+    The snapshot is written to a directory on the host and a detached PowerShell process puts it
+    back after the window unless the keep marker exists - the same shape as ``WindowsGuard``,
+    which is what makes the revert happen even when this process is gone. Subclasses name the
+    files, the registry keys and the restart command; the snapshot and replay are the same.
+    """
+
+    method = "file and registry snapshot with a revert process on the host"
+    restart_command = ""
+
+    def files(self) -> List[str]:
+        """PowerShell path expressions (double quotes expand ``$env:windir``)."""
+        return []
+
+    def registry_keys(self) -> List[str]:
+        return []
+
+    def _capture_script(self) -> str:
+        d = self.workdir
+        lines = [f"$d = '{d}'", "$map = [ordered]@{}"]
+        for i, path in enumerate(self.files()):
+            lines.append(f'$map["{path}"] = \'f{i}.bak\'')
+        lines.append("foreach ($k in $map.Keys) { if (Test-Path -LiteralPath $k) "
+                     "{ Copy-Item -LiteralPath $k -Destination (Join-Path $d $map[$k]) -Force } }")
+        lines.append("$map | ConvertTo-Json | Set-Content -Path (Join-Path $d 'files.json') -Encoding UTF8")
+        for i, key in enumerate(self.registry_keys()):
+            lines.append(f"reg export '{key}' (Join-Path $d 'reg{i}.reg') /y 2>$null | Out-Null")
+        lines.append("'SNAPSHOT-OK'")
+        return "\n".join(lines)
+
+    def _restore_script(self) -> str:
+        d = self.workdir
+        lines = [
+            f"$d = '{d}'",
+            "$files = Join-Path $d 'files.json'",
+            "if (Test-Path $files) {",
+            "  $map = Get-Content $files -Raw | ConvertFrom-Json",
+            "  foreach ($p in $map.PSObject.Properties.Name) {",
+            "    $b = Join-Path $d $map.$p",
+            "    if (Test-Path -LiteralPath $b) { Copy-Item -LiteralPath $b -Destination $p -Force }",
+            "  }",
+            "}",
+        ]
+        for i, _key in enumerate(self.registry_keys()):
+            lines.append(f"$r = Join-Path $d 'reg{i}.reg'; if (Test-Path $r) {{ reg import $r 2>$null | Out-Null }}")
+        if self.restart_command:
+            lines.append(self.restart_command)
+        lines.append("'RESTORE-OK'")
+        return "\n".join(lines)
+
+    def capture(self) -> str:
+        return self._capture_script()
+
+    def restore(self) -> str:
+        return self._restore_script()
+
+    def _revert_process(self, minutes: int) -> str:
+        return (f"$d = '{self.workdir}'\n"
+                f"Start-Sleep -Seconds {int(minutes) * 60}\n"
+                "if (Test-Path (Join-Path $d 'keep')) { exit 0 }\n"
+                + self._restore_script())
+
+    def arm(self, executor, minutes: int) -> None:
+        super().arm(executor, minutes)
+        script = (f"$d = '{self.workdir}'\n"
+                  "$script = @'\n" + self._revert_process(minutes) + "\n'@\n"
+                  "Set-Content -Path (Join-Path $d 'revert.ps1') -Value $script -Encoding UTF8\n"
+                  "$a = @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',"
+                  "(Join-Path $d 'revert.ps1'))\n"
+                  "Start-Process powershell -ArgumentList $a -WindowStyle Hidden\n")
+        if executor is not None:
+            executor.execute(script)
+        else:
+            with self._open() as own:
+                own._execute(script)
+
+    def confirm(self) -> None:
+        with self._open() as executor:
+            executor._execute(
+                f"New-Item -ItemType File -Force -Path (Join-Path '{self.workdir}' 'keep') | Out-Null")
+
+    def revert_now(self) -> bool:
+        try:
+            with self._open() as executor:
+                executor._execute(self._restore_script())
+                executor._execute(
+                    f"New-Item -ItemType File -Force -Path (Join-Path '{self.workdir}' 'keep') | Out-Null")
+            return True
+        except Exception:  # noqa: BLE001 - the revert process is still armed; it will fire
+            logger.exception("[hardening-guard] Immediate restore on %s failed", self.creds.host)
+            return False
+
+
+class IisGuard(WindowsSnapshotGuard):
+    """IIS settings live in applicationHost.config, machine.config and the root web.config; the
+    SCHANNEL fixes write registry keys. Snapshot all of them, restore the files and the keys.
+    """
+
+    family = "iis"
+    method = "IIS configuration and SCHANNEL snapshot with a revert process on the host"
+    restart_command = "iisreset /noforce 2>$null | Out-Null"
+
+    def files(self) -> List[str]:
+        return [
+            "$env:windir\\System32\\inetsrv\\config\\applicationHost.config",
+            "$env:windir\\Microsoft.NET\\Framework64\\v4.0.30319\\Config\\machine.config",
+            "$env:windir\\Microsoft.NET\\Framework64\\v4.0.30319\\Config\\web.config",
+            "$env:windir\\Microsoft.NET\\Framework\\v4.0.30319\\Config\\machine.config",
+            "$env:windir\\Microsoft.NET\\Framework\\v4.0.30319\\Config\\web.config",
+        ]
+
+    def registry_keys(self) -> List[str]:
+        return [r"HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL"]
+
+
+class DnsServerGuard(WindowsSnapshotGuard):
+    """The DNS server's own settings and every primary zone, captured with the DnsServer cmdlets.
+
+    Restoring means setting the same values back and unsigning a zone this run signed: a zone that
+    was already signed is left alone, because re-signing is not something to do twice.
+    """
+
+    family = "dns_server"
+    method = "DNS server and zone snapshot with a revert process on the host"
+
+    def _capture_script(self) -> str:
+        return f"""$d = '{self.workdir}'
+Import-Module DnsServer
+$snap = [ordered]@{{}}
+$snap.forwarder = Get-DnsServerForwarder | Select-Object -Property UseRootHint,IPAddress
+$snap.cache = Get-DnsServerCache | Select-Object -Property LockingPercent,EnablePollutionProtection,MaxTtl
+$snap.blocklist = Get-DnsServerGlobalQueryBlockList | Select-Object -Property Enable,List
+$snap.rrl = Get-DnsServerResponseRateLimiting | Select-Object -Property Mode
+$snap.recursion = Get-DnsServerRecursion | Select-Object -Property SecureResponse
+$snap.diagnostics = Get-DnsServerDiagnostics | Select-Object -Property EventLogLevel
+$snap.setting = Get-DnsServerSetting -All | Select-Object -Property EnableDnsSec
+$snap.zones = @(Get-DnsServerZone | Where-Object {{ $_.ZoneType -eq 'Primary' }} | ForEach-Object {{
+  [pscustomobject]@{{ name=$_.ZoneName; secure=[string]$_.SecureSecondaries;
+                    update=[string]$_.DynamicUpdate; signed=$_.IsSigned }} }})
+$snap.socket = (Get-ItemProperty -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\DNS\\Parameters' -Name SocketPoolSize -ErrorAction SilentlyContinue).SocketPoolSize
+$snap.service = [string](Get-Service DNS).StartType
+$snap.auditLog = (Get-WinEvent -ListLog 'Microsoft-Windows-DNSServer/Audit').IsEnabled
+$snap.dnsLog = (Get-WinEvent -ListLog 'DNS Server').MaximumSizeInBytes
+$snap | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $d 'dns.json') -Encoding UTF8
+if (-not (Test-Path (Join-Path $d 'dns.json'))) {{ throw 'no DNS snapshot' }}
+'SNAPSHOT-OK'
+"""
+
+    def _restore_script(self) -> str:
+        return f"""$d = '{self.workdir}'
+Import-Module DnsServer
+$s = Get-Content (Join-Path $d 'dns.json') -Raw | ConvertFrom-Json
+Set-DnsServerForwarder -UseRootHint ([bool]$s.forwarder.UseRootHint) -ErrorAction SilentlyContinue
+Set-DnsServerCache -LockingPercent ([int]$s.cache.LockingPercent) -EnablePollutionProtection ([bool]$s.cache.EnablePollutionProtection) -MaxTtl ([timespan]$s.cache.MaxTtl) -ErrorAction SilentlyContinue
+Set-DnsServerGlobalQueryBlockList -Enable ([bool]$s.blocklist.Enable) -List @($s.blocklist.List) -ErrorAction SilentlyContinue
+Set-DnsServerResponseRateLimiting -Mode ([string]$s.rrl.Mode) -Force -ErrorAction SilentlyContinue
+Set-DnsServerRecursion -SecureResponse ([bool]$s.recursion.SecureResponse) -ErrorAction SilentlyContinue
+Set-DnsServerDiagnostics -EventLogLevel ([int]$s.diagnostics.EventLogLevel) -ErrorAction SilentlyContinue
+if ($s.setting.EnableDnsSec -eq $true) {{ dnscmd /config /enablednssec 1 | Out-Null }} else {{ dnscmd /config /enablednssec 0 | Out-Null }}
+foreach ($z in $s.zones) {{
+  Set-DnsServerPrimaryZone -Name $z.name -SecureSecondaries $z.secure -DynamicUpdate $z.update -ErrorAction SilentlyContinue
+  if ($z.signed -eq $false) {{ Unsign-DnsServerZone -Name $z.name -Force -ErrorAction SilentlyContinue }}
+}}
+if ($null -ne $s.socket) {{ Set-ItemProperty -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\DNS\\Parameters' -Name SocketPoolSize -Value ([int]$s.socket) -Type DWord -Force -ErrorAction SilentlyContinue }}
+if ($s.service) {{ Set-Service -Name DNS -StartupType $s.service -ErrorAction SilentlyContinue }}
+if ($s.auditLog -eq $true) {{ wevtutil sl Microsoft-Windows-DNSServer/Audit /e:true }} else {{ wevtutil sl Microsoft-Windows-DNSServer/Audit /e:false }}
+if ($s.dnsLog) {{ wevtutil sl "DNS Server" /ms:([int64]$s.dnsLog) }}
+'RESTORE-OK'
+"""
+
+
+class DhcpServerGuard(WindowsSnapshotGuard):
+    """The DHCP server's settings, every scope's DNS setting, the audit log, the database backup
+    interval, conflict detection, the service start type and whether the server is authorised.
+    """
+
+    family = "dhcp_server"
+    method = "DHCP server and scope snapshot with a revert process on the host"
+
+    def _capture_script(self) -> str:
+        return f"""$d = '{self.workdir}'
+Import-Module DhcpServer
+$snap = [ordered]@{{}}
+$snap.dnsServer = Get-DhcpServerv4DnsSetting | Select-Object -Property NameProtection,DeleteDnsRRonLeaseExpiry
+$snap.scopes = @(Get-DhcpServerv4Scope | ForEach-Object {{
+  $s = Get-DhcpServerv4DnsSetting -ScopeId $_.ScopeId
+  [pscustomobject]@{{ id=[string]$_.ScopeId; np=$s.NameProtection; del=$s.DeleteDnsRRonLeaseExpiry }} }})
+$snap.audit = Get-DhcpServerAuditLog | Select-Object -Property Enable,MaxLogFiles,DiskCheckInterval
+$snap.db = Get-DhcpServerDatabase | Select-Object -Property BackupInterval
+$snap.setting = Get-DhcpServerSetting | Select-Object -Property ConflictDetectionAttempts
+$snap.service = [string](Get-Service DHCPServer).StartType
+$fqdn = [System.Net.Dns]::GetHostEntry('').HostName
+$snap.fqdn = $fqdn
+try {{ $snap.authorized = @(Get-DhcpServerInDC -ErrorAction Stop | Where-Object {{ $_.DnsName -eq $fqdn }}).Count -gt 0 }} catch {{ $snap.authorized = $null }}
+$snap | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $d 'dhcp.json') -Encoding UTF8
+if (-not (Test-Path (Join-Path $d 'dhcp.json'))) {{ throw 'no DHCP snapshot' }}
+'SNAPSHOT-OK'
+"""
+
+    def _restore_script(self) -> str:
+        return f"""$d = '{self.workdir}'
+Import-Module DhcpServer
+$s = Get-Content (Join-Path $d 'dhcp.json') -Raw | ConvertFrom-Json
+Set-DhcpServerv4DnsSetting -NameProtection ([bool]$s.dnsServer.NameProtection) -DeleteDnsRRonLeaseExpiry ([bool]$s.dnsServer.DeleteDnsRRonLeaseExpiry) -ErrorAction SilentlyContinue
+foreach ($z in $s.scopes) {{
+  Set-DhcpServerv4DnsSetting -ScopeId $z.id -NameProtection ([bool]$z.np) -DeleteDnsRRonLeaseExpiry ([bool]$z.del) -ErrorAction SilentlyContinue
+}}
+Set-DhcpServerAuditLog -Enable ([bool]$s.audit.Enable) -ErrorAction SilentlyContinue
+Set-DhcpServerDatabase -BackupInterval ([timespan]$s.db.BackupInterval) -ErrorAction SilentlyContinue
+Set-DhcpServerSetting -ConflictDetectionAttempts ([int]$s.setting.ConflictDetectionAttempts) -ErrorAction SilentlyContinue
+if ($s.service) {{ Set-Service -Name DHCPServer -StartupType $s.service -ErrorAction SilentlyContinue }}
+if ($null -ne $s.authorized) {{
+  $nowAuthorized = @(Get-DhcpServerInDC -ErrorAction SilentlyContinue | Where-Object {{ $_.DnsName -eq $s.fqdn }}).Count -gt 0
+  if ($s.authorized -eq $true -and -not $nowAuthorized) {{ Add-DhcpServerInDC -DnsName $s.fqdn -ErrorAction SilentlyContinue }}
+  if ($s.authorized -eq $false -and $nowAuthorized) {{ Remove-DhcpServerInDC -DnsName $s.fqdn -ErrorAction SilentlyContinue }}
+}}
+'RESTORE-OK'
+"""
+
+
 class ExchangeGuard(WinRmConfigGuard):
     """Exchange cmdlets have no undo; the snapshot is the way back."""
 
@@ -1221,6 +2044,22 @@ def make_guard(family: str, creds: Credentials, run_id: int = 0) -> BaseGuard:
         return WindowsGuard(creds, run_id)
     if family == "mssql":
         return MssqlGuard(creds, run_id)
+    if family == "oracle":
+        return OracleGuard(creds, run_id)
+    if family == "iis":
+        return IisGuard(creds, run_id)
+    if family == "active_directory":
+        return ActiveDirectoryGuard(creds, run_id)
+    if family == "dns_server":
+        return DnsServerGuard(creds, run_id)
+    if family == "dhcp_server":
+        return DhcpServerGuard(creds, run_id)
+    if family == "esxi":
+        return EsxiGuard(creds, run_id)
+    if family == "sophos":
+        return SophosGuard(creds, run_id)
+    if family == "redis":
+        return RedisGuard(creds, run_id)
     if family == "nxos":
         return NxosGuard(creds, run_id)
     if family == "h3c":

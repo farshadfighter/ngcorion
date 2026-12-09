@@ -62,6 +62,9 @@ class HardeningTemplate:
     # how a control whose remediation is a configuration block is verified: the rule that found it
     # is the rule that must now pass.
     verify_by_reaudit: bool = False
+    # The change cannot be undone by the guard (a reset password, a one-way directory feature).
+    # The run records it so a revert is never reported as complete when it is not.
+    irreversible: bool = False
 
 
 class TemplateSet:

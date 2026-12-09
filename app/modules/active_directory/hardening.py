@@ -116,11 +116,11 @@ _PRIV_USERS = ("Get-ADUser -LDAPFilter '(&(adminCount=1)(!(userAccountControl:1.
                "(!(sAMAccountName=krbtgt)))' -Properties AccountNotDelegated")
 
 
-def _add(n, description, statements, verify, warning=None, confirm=False):
+def _add(n, description, statements, verify, warning=None, confirm=False, irreversible=False):
     TEMPLATES.add(HardeningTemplate(
         check_id=f"AD-DOM-{n}", description=description,
         statements=[_guard(s) for s in statements], verify_statements=verify,
-        parameters=[_CONFIRM] if confirm else [], warning=warning))
+        parameters=[_CONFIRM] if confirm else [], warning=warning, irreversible=irreversible))
 
 
 _add("1.9", "Mark every privileged user account 'sensitive and cannot be delegated'",
@@ -144,7 +144,7 @@ _add("2.1", "Reset the krbtgt password once",
      [_ok("((Get-Date) - (Get-ADUser krbtgt -Properties PasswordLastSet).PasswordLastSet).TotalDays -lt 1")],
      warning=("Make sure replication is healthy first. Reset once, wait for replication and at least the "
               "maximum ticket lifetime (10 hours by default) before a second reset; resetting twice in a row "
-              "invalidates every Kerberos ticket in the domain."), confirm=True)
+              "invalidates every Kerberos ticket in the domain."), confirm=True, irreversible=True)
 _add("2.2", "Require Kerberos pre-authentication on every account",
      ["Get-ADUser -Filter 'DoesNotRequirePreAuth -eq $true' | Set-ADAccountControl -DoesNotRequirePreAuth $false"],
      [_ok("-not @(Get-ADUser -Filter 'DoesNotRequirePreAuth -eq $true')")],
@@ -172,7 +172,7 @@ _add("4.4", "Enable the Active Directory Recycle Bin",
       "-Target (Get-ADForest).Name -Confirm:$false"],
      [_ok("@((Get-ADOptionalFeature -Filter \"Name -eq 'Recycle Bin Feature'\").EnabledScopes).Count -gt 0")],
      warning="Forest-wide and permanent: the Recycle Bin cannot be disabled again. Needs Enterprise Admin rights.",
-     confirm=True)
+     confirm=True, irreversible=True)
 _add("4.5", "Set the tombstone lifetime to 180 days",
      ["Set-ADObject ('CN=Directory Service,CN=Windows NT,CN=Services,' + (Get-ADRootDSE).configurationNamingContext) "
       "-Replace @{tombstoneLifetime = 180}"],

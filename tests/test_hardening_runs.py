@@ -103,9 +103,20 @@ def test_each_family_gets_a_guard_that_can_do_the_work():
         assert guard.family == family
 
 
-def test_a_family_without_a_rollback_says_so_instead_of_pretending():
-    """ESXi, MSSQL and the rest have no guard yet. They must not be allowed to look protected."""
+def test_esxi_gets_a_guard_that_can_replay_its_settings():
+    """ESXi has no timer this product can arm, so the guard is a snapshot replayed on failure -
+    and it must say that, not claim a timer it does not have.
+    """
     guard = guards.make_guard("esxi", Credentials(host="10.0.0.1", username="u", password="p"))
+    assert isinstance(guard, guards.EsxiGuard)
+    available, reason = guard.available()
+    assert available and "snapshot" in reason
+    assert "timer" not in reason.lower()
+
+
+def test_a_family_the_product_does_not_know_says_it_has_no_rollback():
+    """The default is still refusal: a family with no guard must not look protected."""
+    guard = guards.make_guard("not_a_family", Credentials(host="10.0.0.1", username="u", password="p"))
     assert type(guard) is BaseGuard
     available, reason = guard.available()
     assert not available and "rollback" in reason
@@ -370,15 +381,19 @@ def test_windows_gets_a_guard_that_can_restore_the_policy():
     assert "'keep'" in script
 
 
-def test_nginx_is_guarded_as_a_file_family_and_iis_is_not_given_a_guard():
+def test_nginx_is_guarded_as_a_file_family_and_iis_snapshots_its_config_and_registry():
     creds = Credentials(host="10.0.0.9", username="u", password="p")
     nginx = guards.make_guard("nginx", creds)
     assert isinstance(nginx, guards.FileGuard) and nginx.family == "nginx"
 
-    # IIS changes appcmd settings and the registry, which the policy snapshot does not
-    # cover; it must not be handed a guard that cannot undo anything.
+    # IIS settings live in applicationHost.config and machine.config; SCHANNEL lives in the
+    # registry. The guard has to cover both, or a restore would put back nothing.
     iis = guards.make_guard("iis", creds)
-    assert type(iis) is BaseGuard
+    assert isinstance(iis, guards.IisGuard)
+    capture = iis.capture()
+    assert "applicationHost.config" in capture
+    assert "SCHANNEL" in capture
+    assert "iisreset" in iis.restore()
 
 
 def test_nginx_configuration_is_snapshotted_and_validated_before_reload():
@@ -461,8 +476,8 @@ def test_an_unguarded_family_still_gets_a_run_that_refuses():
     from app.modules.benchmark.hardening_service import BenchmarkHardeningService
 
     class _Spec:
-        key = "docker"
-        label = "Docker"
+        key = "not_a_family"
+        label = "A family with no guard"
 
     class _Asset:
         id = 1
@@ -493,3 +508,90 @@ def test_an_unguarded_family_still_gets_a_run_that_refuses():
     )
     allowed.arm()
     assert allowed.run.guard == "unavailable"
+
+
+# ======================================================================
+# Every audited family can be put back
+# ======================================================================
+
+def test_every_benchmark_family_has_a_guard_that_can_undo_its_change():
+    """The rule this change is about: a family the product audits is a family it can put back.
+    Nothing is left as "guidance only" because there was no way to undo it.
+    """
+    from app.modules.benchmark.registry import spec_map
+    from app.modules.benchmark.hardening_service import GUARDED_FAMILIES
+
+    creds = Credentials(host="10.0.0.1", username="u", password="p")
+    for key in spec_map():
+        assert key in GUARDED_FAMILIES, key
+        guard = guards.make_guard(key, creds)
+        assert type(guard) is not BaseGuard, key
+        available, _ = guard.available()
+        assert available, key
+
+
+def test_oracle_snapshots_the_parameters_and_profile_limits_it_can_change():
+    creds = Credentials(host="10.0.0.1", username="u", password="p",
+                        extra={"oracle_username": "system", "oracle_password": "x",
+                               "oracle_service": "ORCL"})
+    guard = guards.make_guard("oracle", creds)
+    assert isinstance(guard, guards.OracleGuard)
+
+    class _Conn:
+        def __init__(self):
+            self.sql = []
+
+        def run(self, script):
+            self.sql.append(script)
+            if "dba_profiles" in script:
+                return "FAILED_LOGIN_ATTEMPTS|10"
+            return "remote_listener|2|\nresource_limit|1|TRUE"
+
+    conn = _Conn()
+    guard.arm(conn, 10)
+    assert any("v$parameter" in s for s in conn.sql)
+    assert "ALTER SYSTEM SET resource_limit = TRUE SCOPE=BOTH" in guard._statements
+    assert "ALTER PROFILE DEFAULT LIMIT FAILED_LOGIN_ATTEMPTS 10" in guard._statements
+
+
+def test_dns_and_dhcp_snapshots_cover_what_their_fixes_change():
+    creds = Credentials(host="10.0.0.9", username="u", password="p")
+
+    dns = guards.make_guard("dns_server", creds)
+    assert isinstance(dns, guards.DnsServerGuard)
+    assert "Get-DnsServerCache" in dns.capture()
+    # A zone this run signed is unsigned again; one that was already signed is left alone.
+    assert "Unsign-DnsServerZone" in dns.restore()
+
+    dhcp = guards.make_guard("dhcp_server", creds)
+    assert isinstance(dhcp, guards.DhcpServerGuard)
+    assert "Get-DhcpServerv4DnsSetting" in dhcp.capture()
+    assert "Remove-DhcpServerInDC" in dhcp.restore()
+
+
+def test_active_directory_captures_the_registry_and_the_directory_objects():
+    creds = Credentials(host="10.0.0.9", username="u", password="p")
+    guard = guards.make_guard("active_directory", creds)
+    assert isinstance(guard, guards.ActiveDirectoryGuard)
+
+    export = guard._export_extra()
+    # The security policy itself is the base guard's job; this adds the keys and the objects.
+    assert "secedit" not in export
+    assert r"reg export 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa'" in export
+    assert "Get-ADUser" in export and "ms-DS-MachineAccountQuota" in export
+
+    restore = guard._restore_extra()
+    assert "Set-ADObject" in restore and "Enable-ADAccount" in restore
+
+
+def test_sophos_and_redis_snapshot_the_objects_their_fixes_change():
+    creds = Credentials(host="10.0.0.9", username="u", password="p",
+                        extra={"sophos_username": "api", "sophos_password": "x"})
+    sophos = guards.make_guard("sophos", creds)
+    assert isinstance(sophos, guards.SophosGuard)
+    assert "AdminSettings" in sophos._ENTITIES and "FirewallRule" in sophos._ENTITIES
+
+    redis = guards.make_guard("redis", creds)
+    assert isinstance(redis, guards.RedisGuard)
+    assert redis._pairs("maxmemory\n0\nmaxmemory-policy\nnoeviction") == {
+        "maxmemory": "0", "maxmemory-policy": "noeviction"}

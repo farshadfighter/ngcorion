@@ -40,6 +40,10 @@ class Credentials:
     port: int = 22
     secret: Optional[str] = None     # Cisco enable secret
     sudo_password: Optional[str] = None
+    # The full credential set of the run (Oracle database login, WinRM transport,
+    # Sophos API account, ...). A guard that has to reconnect on its own needs the
+    # same fields the audit used; this holds them for the lifetime of the run only.
+    extra: Optional[Dict[str, str]] = None
 
 
 @dataclass

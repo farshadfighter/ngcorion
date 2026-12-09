@@ -78,6 +78,18 @@ class HardeningRunSession:
 
     # -- record -------------------------------------------------------------
 
+    def _secrets(self) -> dict:
+        """Every secret the run holds, so nothing a guard echoes reaches the record.
+
+        ``extra`` carries the database/API logins (Oracle, Sophos, WinRM) that the guard needs to
+        reconnect; redact_text picks out the ones whose names say they are secret.
+        """
+        secrets = {"password": self.creds.password, "secret": self.creds.secret,
+                   "sudo_password": self.creds.sudo_password}
+        if self.creds.extra:
+            secrets.update(self.creds.extra)
+        return secrets
+
     def _event(self, step: str, status: str, message: str) -> None:
         if self.run is None:
             return
@@ -86,9 +98,7 @@ class HardeningRunSession:
             "at": datetime.utcnow().isoformat() + "Z",
             "step": step,
             "status": status,
-            "message": redact_text(message, {"password": self.creds.password,
-                                             "secret": self.creds.secret,
-                                             "sudo_password": self.creds.sudo_password}),
+            "message": redact_text(message, self._secrets()),
         })
         self.run.events = events
         self.db.commit()
@@ -96,9 +106,7 @@ class HardeningRunSession:
     def _finish(self, status: str, error: Optional[str] = None) -> str:
         if self.run is not None:
             self.run.status = status
-            self.run.error = redact_text(error, {"password": self.creds.password,
-                                                 "secret": self.creds.secret,
-                                                 "sudo_password": self.creds.sudo_password}) if error else None
+            self.run.error = redact_text(error, self._secrets()) if error else None
             self.run.finished_at = datetime.utcnow()
             if status == "succeeded":
                 self.run.confirmed_at = self.run.finished_at

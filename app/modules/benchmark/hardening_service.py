@@ -66,6 +66,7 @@ def run_template(spec: ModuleSpec, conn, check_id: str, parameters: Optional[Dic
         return result
     result["requires_restart"] = template.requires_restart
     result["manual_only"] = template.manual_only
+    result["irreversible"] = template.irreversible
     if template.manual_only:
         result["error_message"] = f"Check {check_id} requires manual remediation: {template.description}"
         return result
@@ -141,21 +142,15 @@ GUARDED_FAMILIES = frozenset({
     "cisco", "fortinet", "linux", "apache", "mongodb", "nginx", "tomcat", "windows", "mssql",
     "nxos", "iosxr", "junos", "h3c", "huawei", "mikrotik", "panos", "bigip", "gaia", "pfsense",
     "vcenter", "exchange", "sharepoint", "docker", "kubernetes", "mysql", "mariadb",
-    "postgresql",
+    "postgresql", "oracle", "iis", "active_directory", "dns_server", "dhcp_server", "esxi",
+    "sophos", "redis",
 })
 
 # Every other benchmark family is refused by default. This is the rule, not a list of
 # exceptions: a family that gains a guard joins GUARDED_FAMILIES and is allowed; one that
-# does not is refused rather than changed with nothing to undo it. Families that are
-# refused today, and why:
-#   iis             - changes appcmd settings and the registry; the security-policy
-#                     snapshot does not cover them, so a guard would restore nothing.
-#   esxi            - a change to the hypervisor can take the host and its VMs with it.
-#   active_directory, dhcp_server, dns_server, oracle, sophos
-#                   - no guard exists yet.
-BLOCKED_FAMILIES = frozenset({
-    "iis", "esxi", "active_directory", "dhcp_server", "dns_server", "oracle", "sophos",
-})
+# does not is refused rather than changed with nothing to undo it. No family is refused
+# today: every family the engine audits has a device-side rollback.
+BLOCKED_FAMILIES = frozenset()
 
 
 class BenchmarkHardeningService:
@@ -176,12 +171,18 @@ class BenchmarkHardeningService:
         from app.modules.backup.restore.drivers import Credentials
         from app.modules.hardening_runs import HardeningRunSession
 
+        # The guard reconnects on its own after the change (to confirm or revert), so it needs the
+        # port the connector actually uses (5985 for WinRM, 1521's host over SSH for Oracle, ...),
+        # not a blanket 22, and the whole credential set the audit used.
+        connector = get_connector(spec.connector) if getattr(spec, "connector", None) else None
+        port = (connector.port_of(credentials) if connector else None) or int(credentials.get("ssh_port") or 22)
         creds = Credentials(
             host=asset.ip_address,
             username=credentials.get("ssh_username") or credentials.get("windows_username") or "",
             password=credentials.get("ssh_password") or credentials.get("windows_password") or "",
-            port=int(credentials.get("ssh_port") or 22),
+            port=port,
             sudo_password=credentials.get("sudo_password") or None,
+            extra={k: str(v) for k, v in credentials.items() if v is not None},
         )
         return HardeningRunSession(
             db, family=spec.key, creds=creds, device_ip=asset.ip_address,
@@ -278,8 +279,14 @@ class BenchmarkHardeningService:
             for entry in results:
                 if entry.get("success"):
                     entry["success"] = False
-                    entry["error"] = "Reverted: the host went back to its previous configuration"
+                    entry["error"] = ("This change cannot be undone and stays applied"
+                                      if entry.get("irreversible")
+                                      else "Reverted: the host went back to its previous configuration")
             out["successful"], out["failed"] = 0, len(results)
+            # A one-way change the guard cannot undo is named in the record, so the run is never
+            # read as "everything went back".
+            out["irreversible_applied"] = [r["check_id"] for r in results if r.get("irreversible")
+                                           and r.get("error", "").startswith("This change cannot")]
         record_fix_results(db, session_id=session_id, asset_id=asset_id, user_id=user_id, results=results,
                            parameters={c.get("check_id"): c.get("parameters") for c in checks})
         self._mark_passed(db, session_id, results)
@@ -332,6 +339,7 @@ class BenchmarkHardeningService:
             checks.append({
                 "check_id": cid, "description": t.description, "auto_fixable": ts.auto_fixable(cid),
                 "manual_only": t.manual_only, "requires_restart": t.requires_restart,
+                "irreversible": t.irreversible,
                 "default_parameters": ts.defaults(cid), "warning": t.warning,
             })
         return {"total_supported": len(checks), "checks": checks}
