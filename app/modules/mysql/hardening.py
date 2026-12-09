@@ -16,6 +16,7 @@ findings (section 5), account hosts, the keyring and replication come with
 guidance.
 """
 
+from app.modules.benchmark import optionfile
 from app.modules.benchmark.connectors import SQL_PREFIX
 from app.modules.benchmark.templates import HardeningTemplate, ParamMeta, TemplateSet
 
@@ -27,12 +28,25 @@ TEMPLATES.param(ParamMeta(
     name="CONFIRM", input_type="select", label="Confirm the change",
     description="This change has side effects described in the check's warning. Choose 'yes' to apply it.",
     required=True, options=["yes"]))
+TEMPLATES.param(ParamMeta(
+    name="BIND_ADDRESS", input_type="text", label="Listen address",
+    description="The address the application connects to - never 0.0.0.0 or a wildcard.",
+    placeholder="10.20.0.15", validation=r"(?:\d{1,3}\.){3}\d{1,3}|[0-9A-Fa-f:]{2,45}"))
+TEMPLATES.param(ParamMeta(
+    name="SECURE_FILE_PRIV", input_type="text", label="Import/export directory",
+    description="A directory only the server can write, or NULL to disable file import and export.",
+    placeholder="/var/lib/mysql-files", default="NULL",
+    validation=r"NULL|/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]*"))
+TEMPLATES.param(ParamMeta(
+    name="LOG_ERROR_PATH", input_type="text", label="Error log path",
+    description="Absolute path of the error log, outside the data directory.",
+    placeholder="/var/log/mysql/error.log", validation=r"/[A-Za-z0-9_./-]{1,200}"))
 
 
-def _add(check_id, description, statements, verify, warning=None, params=()):
+def _add(check_id, description, statements, verify, warning=None, params=(), restart=False):
     TEMPLATES.add(HardeningTemplate(
         check_id=check_id, description=description, statements=statements, verify_statements=verify,
-        parameters=list(params), warning=warning))
+        parameters=list(params), warning=warning, requires_restart=restart))
 
 
 def sql(text: str) -> str:
@@ -211,6 +225,59 @@ _GUIDANCE = {
     "5X-HAVE-SSL": "Configure ssl_cert and ssl_key in [mysqld] and restart.",
     "9.5": "Give each replication account the slave's own address instead of a '%' host.",
 }
+# ── Settings the server reads from an option file ────────────────────────
+# Each is written to a drop-in file that is read last and verified by reading it
+# back. The running server keeps its old value until it restarts, which the warning
+# states, so the fix reports the file it changed and not the variable.
+
+_OPTION_FILES = ("/etc/my.cnf /etc/mysql/my.cnf /etc/mysql/mysql.cnf /etc/mysql/conf.d/*.cnf "
+                 "/etc/mysql/mysql.conf.d/*.cnf /etc/my.cnf.d/*.cnf /root/.my.cnf /home/*/.my.cnf")
+_CONF_FILE = "/etc/mysql/mysql.conf.d/99-ngcorion.cnf"
+
+
+def _option(check_id, name, value, description, warning=None, params=()):
+    _add(check_id, description, [optionfile.set_option(_CONF_FILE, name, value)],
+         [optionfile.check_option(_CONF_FILE, name, value)],
+         warning=warning, params=params, restart=True)
+
+
+def _drop(check_id, name, description, warning=None):
+    """A setting the server must not carry at all, removed from every option file
+    the audit reads."""
+    _add(check_id, description, [optionfile.remove_option(_OPTION_FILES, name)],
+         [optionfile.absent_option(_OPTION_FILES, name)], warning=warning, restart=True)
+
+
+_option("MYSQL-2.14", "bind-address", "{BIND_ADDRESS}",
+        "Bind the server to the address the application uses instead of every interface.",
+        warning="A client that reaches this host on another address can no longer connect until the "
+                "option file is corrected; restart MySQL to apply it.",
+        params=["BIND_ADDRESS"])
+_drop("MYSQL-4.3", "allow-suspicious-udfs",
+      "Remove allow-suspicious-udfs so a library without the expected symbols cannot be loaded as a UDF.",
+      warning="A UDF loaded this way stays loaded until MySQL restarts.")
+_drop("MYSQL-4.5", "skip-grant-tables",
+      "Remove skip-grant-tables so the server never starts with authorization switched off.",
+      warning="Restart MySQL to apply it. A server started with skip-grant-tables lets every client in "
+              "as a full administrator until it is restarted.")
+_option("MYSQL-4.6", "skip-symbolic-links", "1",
+        "Disable symbolic links in the data directory.",
+        warning="A table that depends on a symlink inside the data directory can no longer be opened; "
+                "restart MySQL to apply it.")
+for _secure_file_priv_id in ("MYSQL-4.7", "MYSQL-4.8-SECURE-FILE-PRIV"):
+    # The 8.0 document numbers this control 4.8, the later ones 4.7.
+    _option(_secure_file_priv_id, "secure_file_priv", "{SECURE_FILE_PRIV}",
+            "Restrict LOAD DATA and SELECT ... INTO OUTFILE to one directory, or turn them off with NULL.",
+            warning="A job that reads or writes a file outside this directory fails after the restart.",
+            params=["SECURE_FILE_PRIV"])
+_option("MYSQL-6.1", "log_error", "{LOG_ERROR_PATH}",
+        "Write the error log to a file the server owns instead of to stderr.",
+        warning="The directory must exist and be writable by mysql; restart MySQL to apply it.",
+        params=["LOG_ERROR_PATH"])
+_drop("MYSQL-6.4", "log-raw",
+      "Remove log-raw so statements written to the general log stay hashed.",
+      warning="Restart MySQL to apply it.")
+
 for _r in R.all_rules():
     if _r.id not in TEMPLATES.templates:
         TEMPLATES.manual(_r.id, _GUIDANCE.get(_r.id[len("MYSQL-"):], _GUIDANCE.get(_r.section, _r.remediation)))

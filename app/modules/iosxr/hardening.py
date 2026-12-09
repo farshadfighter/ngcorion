@@ -197,6 +197,19 @@ _add("1.1.3.1", "Authorize administrative commands through the AAA group",
      " authorization commands default\n"
      "commit", params=["AAA_GROUP"],
      warning="An unreachable server can block every command; keep 'local' in the method list.")
+for _sec, _kind, _title in (
+        ("1.1.4.1", "exec", "Account for administrator logins"),
+        ("1.1.4.2", "commands", "Account for the commands administrators run"),
+        ("1.1.4.3", "network", "Account for network service use"),
+        ("1.1.4.4", "system", "Account for system-level events")):
+    # The line template carries exec and command accounting; network and system
+    # accounting is a single global statement.
+    _add(_sec, _title,
+         f"aaa accounting {_kind} default start-stop group {{AAA_GROUP}}\n"
+         + (f"line default\n accounting {_kind} default\n" if _kind in ("exec", "commands") else "")
+         + "commit",
+         params=["AAA_GROUP"],
+         warning="The accounting records go to the AAA group; an unreachable server drops them.")
 
 # ── 1.2 management ────────────────────────────────────────────────────────
 _add("1.2.1", "Set the device hostname", "hostname {HOSTNAME}\ncommit", params=["HOSTNAME"])

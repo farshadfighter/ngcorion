@@ -14,13 +14,33 @@ change that removes an account or a privilege are manual: they need a restart or
 a decision about who may still connect.
 """
 
+from app.modules.benchmark import optionfile
 from app.modules.benchmark.connectors import SQL_PREFIX
-from app.modules.benchmark.templates import HardeningTemplate, TemplateSet
+from app.modules.benchmark.templates import HardeningTemplate, ParamMeta, TemplateSet
 
 TEMPLATES = TemplateSet()
 
+TEMPLATES.param(ParamMeta(
+    name="BIND_ADDRESS", input_type="text", label="Listen address",
+    description="The address the application connects to - never 0.0.0.0 or a wildcard.",
+    placeholder="10.20.0.15", validation=r"(?:\d{1,3}\.){3}\d{1,3}|[0-9A-Fa-f:]{2,45}"))
+TEMPLATES.param(ParamMeta(
+    name="SECURE_FILE_PRIV", input_type="text", label="Import/export directory",
+    description="A directory only the server can write, or NULL to disable file import and export.",
+    placeholder="/var/lib/mysql-files", default="NULL",
+    validation=r"NULL|/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]*"))
+TEMPLATES.param(ParamMeta(
+    name="LOG_ERROR_PATH", input_type="text", label="Error log path",
+    description="Absolute path of the error log, outside the data directory.",
+    placeholder="/var/log/mysql/error.log", validation=r"/[A-Za-z0-9_./-]{1,200}"))
+
 _CONF_DIR = "/etc/mysql/mariadb.conf.d"
 _CONF_FILE = f"{_CONF_DIR}/99-ngcorion.cnf"
+
+# The option files the audit reads, so a fix removes a key from exactly the files
+# that reported it.
+_OPTION_FILES = ("/etc/my.cnf /etc/mysql/my.cnf /etc/mysql/mariadb.cnf "
+                 "/etc/mysql/mariadb.conf.d/*.cnf /etc/mysql/conf.d/*.cnf /etc/my.cnf.d/*.cnf")
 
 # Resolve the paths the server reports, in the same way the audit does.
 _LOOKUP = ("H=$(mariadbd --verbose --help 2>/dev/null || mysqld --verbose --help 2>/dev/null); "
@@ -31,8 +51,14 @@ _LOOKUP = ("H=$(mariadbd --verbose --help 2>/dev/null || mysqld --verbose --help
 
 
 def _persist(name: str, value: str) -> str:
-    """Append the setting to the drop-in file MariaDB reads last."""
-    return f"mkdir -p {_CONF_DIR}; printf '[mysqld]\\n{name} = {value}\\n' >> {_CONF_FILE}"
+    """Put the setting in the drop-in file MariaDB reads last, replacing any earlier line.
+
+    `_set` writes the value as a SQL literal; an option file takes the bare value.
+    """
+    literal = value.strip()
+    if len(literal) >= 2 and literal[0] == literal[-1] == "'":
+        literal = literal[1:-1]
+    return optionfile.set_option(_CONF_FILE, name.replace("_", "-"), literal)
 
 
 def _check(name: str, value: str) -> str:
@@ -51,6 +77,30 @@ def _set(sec: str, name: str, value: str, description: str, warning: str = None,
         verify_statements=[_check(name, value)],
         warning=warning,
     ))
+
+
+def _option(sec: str, name: str, value: str, description: str, warning: str = None,
+            params: tuple = ()) -> None:
+    """A start-up setting: written to the drop-in file and verified by reading it back.
+
+    The running server keeps its old value until it restarts, so the fix reports the
+    file it changed, not the variable - and says that a restart is still pending.
+    """
+    TEMPLATES.add(HardeningTemplate(
+        check_id=f"MDB-{sec}", description=description,
+        statements=[_persist(name, value)],
+        verify_statements=[optionfile.check_option(_CONF_FILE, name, value)],
+        requires_restart=True, parameters=list(params), warning=warning))
+
+
+def _drop(sec: str, name: str, description: str, warning: str = None) -> None:
+    """A setting the server must not carry at all: removed from every option file
+    the audit reads, wherever it was set."""
+    TEMPLATES.add(HardeningTemplate(
+        check_id=f"MDB-{sec}", description=description,
+        statements=[optionfile.remove_option(_OPTION_FILES, name)],
+        verify_statements=[optionfile.absent_option(_OPTION_FILES, name)],
+        requires_restart=True, warning=warning))
 
 
 def _mode(sec: str, expr: str, mode: str, description: str, warning: str = None) -> None:
@@ -136,8 +186,11 @@ TEMPLATES.manual("MDB-2.6", "SET GLOBAL default_password_lifetime = 365, then fo
 TEMPLATES.manual("MDB-2.7", "ALTER USER <name>@'<host>' ACCOUNT LOCK for the accounts that are not in use.")
 TEMPLATES.manual("MDB-2.8", "ALTER USER <name>@'localhost' IDENTIFIED VIA unix_socket for the local "
                             "administrative accounts.")
-TEMPLATES.manual("MDB-2.9", "Set bind-address to the address the application uses (or skip-networking "
-                            "if nothing connects over TCP) in the option file and restart MariaDB.")
+_option("2.9", "bind-address", "{BIND_ADDRESS}",
+        "Bind the server to the address the application uses instead of every interface.",
+        warning="A client that reaches this host on another address can no longer connect until the "
+                "option file is corrected; restart MariaDB to apply it.",
+        params=["BIND_ADDRESS"])
 _set("2.10", "tls_version", "'TLSv1.2,TLSv1.3'", "Require TLS 1.2 or newer for every TLS connection.")
 TEMPLATES.manual("MDB-2.11", "ALTER USER <name>@'<host>' REQUIRE X509 (or SUBJECT/ISSUER) for the "
                              "accounts that connect over the network.")
@@ -171,15 +224,23 @@ _mode("3.10", '"$(v file-key-management-filename)"', "750",
 TEMPLATES.manual("MDB-4.1", "Upgrade to the current MariaDB 10.11 minor release; minor releases carry "
                             "the security fixes.")
 TEMPLATES.manual("MDB-4.2", "DROP DATABASE test; after checking that nothing uses it.")
-TEMPLATES.manual("MDB-4.3", "Remove allow-suspicious-udfs from the option files and the start-up "
-                            "command, then restart MariaDB.")
+_drop("4.3", "allow-suspicious-udfs",
+      "Remove allow-suspicious-udfs so a library without the expected symbols cannot be loaded as a UDF.",
+      warning="A UDF that was loaded this way stays loaded until MariaDB restarts.")
 _set("4.4", "local_infile", "0", "Disable LOAD DATA LOCAL so a client cannot make the server read a "
                                  "file it controls.")
-TEMPLATES.manual("MDB-4.5", "Remove skip-grant-tables from the option files and the start-up command, "
-                            "then restart MariaDB.")
-TEMPLATES.manual("MDB-4.6", "Set skip-symbolic-links in the option file and restart MariaDB.")
-TEMPLATES.manual("MDB-4.7", "Set secure_file_priv to a directory only the server can write, or to NULL "
-                            "to disable file import and export, then restart MariaDB.")
+_drop("4.5", "skip-grant-tables",
+      "Remove skip-grant-tables so the server never starts with authorization switched off.",
+      warning="Restart MariaDB to apply it. A server started with skip-grant-tables lets every "
+              "client in as a full administrator until it is restarted.")
+_option("4.6", "skip-symbolic-links", "1",
+        "Disable symbolic links in the data directory.",
+        warning="A table that depends on a symlink inside the data directory can no longer be opened; "
+                "restart MariaDB to apply it.")
+_option("4.7", "secure_file_priv", "{SECURE_FILE_PRIV}",
+        "Restrict LOAD DATA and SELECT ... INTO OUTFILE to one directory, or turn them off with NULL.",
+        warning="A job that reads or writes a file outside this directory fails after the restart.",
+        params=["SECURE_FILE_PRIV"])
 _set("4.8", "sql_mode", "CONCAT_WS(',', NULLIF(@@sql_mode, ''), 'STRICT_ALL_TABLES')",
      "Add STRICT_ALL_TABLES to sql_mode.", persist=False,
      warning="sql_mode is not written to an option file by this fix; add the same value to the option "
@@ -204,7 +265,10 @@ TEMPLATES.manual("MDB-5.10", "Define routines with a dedicated, least-privileged
 
 # ── 6 Logging ────────────────────────────────────────────────────────────
 
-TEMPLATES.manual("MDB-6.1", "Set log_error to an absolute path in the option file and restart MariaDB.")
+_option("6.1", "log_error", "{LOG_ERROR_PATH}",
+        "Write the error log to a file the server owns instead of to stderr.",
+        warning="The directory must exist and be writable by mysql; restart MariaDB to apply it.",
+        params=["LOG_ERROR_PATH"])
 TEMPLATES.manual("MDB-6.2", "Set log_bin to a path outside /, /var and /usr, then restart MariaDB.")
 _set("6.3", "log_warnings", "2", "Record aborted connections and refused access in the error log.")
 _plugin("6.4", "server_audit", "Install and enable the server_audit plugin.")

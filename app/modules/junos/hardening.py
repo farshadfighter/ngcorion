@@ -581,3 +581,24 @@ TEMPLATES.manual("JUNOS-6.10.5.6", "Restrict the REST cipher list to the Suite B
 TEMPLATES.manual("JUNOS-6.10.5.10", "Bind the REST service to the management address.")
 TEMPLATES.manual("JUNOS-6.10.5.11", "Bind the REST service to the out-of-band address only.")
 TEMPLATES.manual("JUNOS-6.14", "Set a configuration encryption key (request system set-encryption-key).")
+
+# ── 1 device lifecycle and 2 protect-RE ───────────────────────────────────
+# These are not a setting on the device: a release choice, a physical control, a
+# backup policy, or a firewall design that depends on which interfaces exist and
+# what may reach the Routing Engine. Each is stated so the operator sees it.
+TEMPLATES.manual("JUNOS-1.1", "Run a release on Juniper's Suggested Releases list and track SIRT advisories.")
+TEMPLATES.manual("JUNOS-1.2", "Replace every device whose last software version is no longer supported.")
+TEMPLATES.manual("JUNOS-1.3", "Restrict physical access to the chassis and its console port.")
+TEMPLATES.manual("JUNOS-1.4", "set system archival configuration transfer-on-commit with an scp archive site.")
+TEMPLATES.manual("JUNOS-1.5", "Store archives on an encrypted repository and transfer them over scp only.")
+TEMPLATES.manual("JUNOS-1.6", "Install the maximum RAM the platform supports.")
+TEMPLATES.manual("JUNOS-1.7", "Forward logs to the SIEM and alert on the events the policy names.")
+TEMPLATES.manual("JUNOS-1.8", "Zeroise the storage before disposal: request system zeroize.")
+TEMPLATES.manual("JUNOS-2.1", "Apply a protect-RE filter as filter input on every interface that reaches "
+                             "the Routing Engine.")
+TEMPLATES.manual("JUNOS-2.2", "Add explicit terms for SSH, NETCONF, SNMP and NTP to the protect-RE filter.")
+TEMPLATES.manual("JUNOS-2.3", "Add policer rate limits to the management-service terms.")
+TEMPLATES.manual("JUNOS-2.4", "Add a term for every protocol the Routing Engine must answer.")
+TEMPLATES.manual("JUNOS-2.5", "Add policers for ICMP, TCP SYN and UDP floods.")
+TEMPLATES.manual("JUNOS-2.6", "End every firewall filter with a deny term that logs.")
+TEMPLATES.manual("JUNOS-2.7", "Add a term that drops RFC1918 and internal prefixes inbound on external links.")

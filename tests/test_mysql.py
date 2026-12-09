@@ -282,7 +282,7 @@ class TestPasswordChannel:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 27
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 35
 
     def test_parameters(self):
         for rid in ("MYSQL-2.7", "MYSQL-4.2", "MYSQL-4.4", "MYSQL-4.8", "MYSQL-4.9-SQL-MODE",
