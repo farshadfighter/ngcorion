@@ -176,8 +176,104 @@ TEMPLATES.manual("PG-8.1", "Move the WAL, log and temporary directories off the 
 TEMPLATES.manual("PG-8.2", "Install pgBackRest and configure a stanza for this cluster.")
 TEMPLATES.manual("PG-8.3", "Review the remaining settings the benchmark lists for this release.")
 
-# ── parameters used above ────────────────────────────────────────────────
+# ── What the operator decides ────────────────────────────────────────────
+# The role, the addresses, the password: the benchmark says what has to be true, the
+# site says who and where. Each is a required parameter with no default.
 
+TEMPLATES.param(ParamMeta(
+    name="PG_ROLE", input_type="identifier", label="Role",
+    description="The role the change is made for.", required=True, placeholder="app_user"))
+TEMPLATES.param(ParamMeta(
+    name="PG_PASSWORD", input_type="password", label="Password",
+    description="The password set on the role. It is sent to the server and never stored.",
+    required=True, validation=r"[^\x00-\x1f'\"]{8,128}"))
+TEMPLATES.param(ParamMeta(
+    name="PG_LISTEN", input_type="text", label="Listen addresses",
+    description="Comma-separated addresses the server listens on, the ones clients actually use.",
+    required=True, validation=r"[0-9A-Fa-f:.,]{3,200}", placeholder="10.20.0.10,127.0.0.1"))
+TEMPLATES.param(ParamMeta(
+    name="PG_CONN_LIMIT", input_type="number", label="Connections per role",
+    description="How many concurrent connections the role may open.", required=True,
+    min_value=1, max_value=10000, default="50"))
+TEMPLATES.param(ParamMeta(
+    name="PG_FACILITY", input_type="select", label="Syslog facility",
+    description="The facility the central log collector watches.",
+    required=True, options=["local0", "local1", "local2", "local3", "local4", "local5",
+                            "local6", "local7"], default="local0"))
+
+
+def _sql_fix(check_id: str, description: str, statements, verify, warning: str = None,
+             params=(), restart: bool = False) -> None:
+    TEMPLATES.add(HardeningTemplate(
+        check_id=check_id, description=description, statements=list(statements),
+        verify_statements=list(verify), parameters=list(params), warning=warning,
+        requires_restart=restart))
+
+
+TEMPLATES.add(HardeningTemplate(
+    check_id="PG-1.3", description="Start the cluster's systemd unit at boot.",
+    statements=["systemctl enable postgresql"],
+    verify_statements=["systemctl is-enabled postgresql >/dev/null 2>&1 && echo PASS || echo FAIL"]))
+
+_sql_fix("PG-3.1.10", "Send the server's log to the facility the collector watches.",
+         ["SQL:ALTER SYSTEM SET syslog_facility = '{PG_FACILITY}'", "SQL:SELECT pg_reload_conf()"],
+         [("SQL:SELECT CASE WHEN current_setting('syslog_facility') = '{PG_FACILITY}' "
+           "THEN 'PASS' ELSE 'FAIL' END")],
+         params=["PG_FACILITY"])
+
+_sql_fix("PG-3.2", "Audit the sessions and statements the benchmark lists with pgaudit.",
+         ["SQL:CREATE EXTENSION IF NOT EXISTS pgaudit",
+          "SQL:DO $$ DECLARE v text := current_setting('shared_preload_libraries'); BEGIN "
+          "IF position('pgaudit' in v) = 0 THEN EXECUTE format('ALTER SYSTEM SET shared_preload_libraries = %L', "
+          "CASE WHEN v = '' THEN 'pgaudit' ELSE v || ',pgaudit' END); END IF; END $$"],
+         ["SQL:SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pgaudit') "
+          "THEN 'PASS' ELSE 'FAIL' END"],
+         warning="shared_preload_libraries changes take effect at the next restart, not at a reload.",
+         restart=True)
+
+_sql_fix("PG-4.3", "Take superuser away from the role.",
+         ["SQL:ALTER ROLE {PG_ROLE} NOSUPERUSER"],
+         ["SQL:SELECT CASE WHEN rolsuper = false THEN 'PASS' ELSE 'FAIL' END FROM pg_roles "
+          "WHERE rolname = '{PG_ROLE}'"],
+         params=["PG_ROLE"],
+         warning="The role loses every superuser power at once. Check what it administers first.")
+_sql_fix("PG-4.4", "Stop the role from logging in.",
+         ["SQL:ALTER ROLE {PG_ROLE} NOLOGIN"],
+         ["SQL:SELECT CASE WHEN rolcanlogin = false THEN 'PASS' ELSE 'FAIL' END FROM pg_roles "
+          "WHERE rolname = '{PG_ROLE}'"],
+         params=["PG_ROLE"], warning="An application that connects as this role stops working.")
+_sql_fix("PG-4.10", "Give the role a password.",
+         ["SQL:ALTER ROLE {PG_ROLE} PASSWORD '{PG_PASSWORD}'"],
+         ["SQL:SELECT CASE WHEN rolpassword IS NOT NULL THEN 'PASS' ELSE 'FAIL' END FROM pg_authid "
+          "WHERE rolname = '{PG_ROLE}'"],
+         params=["PG_ROLE", "PG_PASSWORD"])
+_sql_fix("PG-5.2", "Listen only on the addresses the clients use.",
+         ["SQL:ALTER SYSTEM SET listen_addresses = '{PG_LISTEN}'", "SQL:SELECT pg_reload_conf()"],
+         ["SQL:SELECT CASE WHEN current_setting('listen_addresses') = '{PG_LISTEN}' THEN 'PASS' "
+          "ELSE 'FAIL' END"],
+         params=["PG_LISTEN"],
+         warning="A client that connects to an address no longer listed cannot reach the server.")
+_sql_fix("PG-5.5", "Limit how many connections the role may open.",
+         ["SQL:ALTER ROLE {PG_ROLE} CONNECTION LIMIT {PG_CONN_LIMIT}"],
+         ["SQL:SELECT CASE WHEN rolconnlimit = {PG_CONN_LIMIT} THEN 'PASS' ELSE 'FAIL' END FROM pg_roles "
+          "WHERE rolname = '{PG_ROLE}'"],
+         params=["PG_ROLE", "PG_CONN_LIMIT"])
+_sql_fix("PG-6.11", "Make pgcrypto available to the databases that need it.",
+         ["SQL:CREATE EXTENSION IF NOT EXISTS pgcrypto"],
+         ["SQL:SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pgcrypto') "
+          "THEN 'PASS' ELSE 'FAIL' END"])
+_sql_fix("PG-7.1", "Create a replication role for the standbys.",
+         ["SQL:CREATE ROLE {PG_ROLE} WITH REPLICATION LOGIN PASSWORD '{PG_PASSWORD}'"],
+         ["SQL:SELECT CASE WHEN rolreplication AND rolcanlogin THEN 'PASS' ELSE 'FAIL' END FROM pg_roles "
+          "WHERE rolname = '{PG_ROLE}'"],
+         params=["PG_ROLE", "PG_PASSWORD"],
+         warning="If the role already exists the statement fails; set its password with PG-4.10 instead.")
+_sql_fix("PG-7.2", "Log the replication commands the standbys receive.",
+         ["SQL:ALTER SYSTEM SET log_replication_commands = on", "SQL:SELECT pg_reload_conf()"],
+         ["SQL:SELECT CASE WHEN current_setting('log_replication_commands') = 'on' THEN 'PASS' "
+          "ELSE 'FAIL' END"])
+
+# ── parameters used above ────────────────────────────────────────────────
 TEMPLATES.param(ParamMeta(
     name="PG_STATEMENT_TIMEOUT", input_type="number", label="Statement timeout (minutes)",
     description="A query running longer than this is cancelled. 15 minutes suits most application servers.",

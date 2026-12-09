@@ -231,6 +231,9 @@ class TemplateSet:
                 if not PASSWORD_RE.fullmatch(value):
                     return (f"Parameter {name}: a password of 8 to 128 characters without "
                             f"quotes or line breaks is required")
+                # A module whose quoting cannot carry every punctuation mark narrows it here.
+                if meta.validation and not re.fullmatch(meta.validation, value):
+                    return f"Parameter {name}: the password contains a character this target cannot take"
                 continue
             for bad in UNSAFE_TEXT_CHARS:
                 if bad in value:
