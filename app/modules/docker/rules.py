@@ -103,6 +103,15 @@ def bool_setting(d, key, flag_name=None) -> Optional[bool]:
     return v if isinstance(v, bool) else str(v).lower() == "true"
 
 
+def basesize_entries(d) -> List[str]:
+    """The dm.basesize entries of storage-opts, whether it is a list or one flag value."""
+    opts = setting(d, "storage-opts", "storage-opt")
+    if opts is None:
+        return []
+    items = opts if isinstance(opts, list) else [opts]
+    return [str(o) for o in items if "dm.basesize" in str(o)]
+
+
 def files(d) -> Dict[str, List[Tuple[str, str, str, str, str]]]:
     """The FILES section: per tag, (path, owner, group, mode, kind) of each file."""
     out: Dict[str, List[Tuple[str, str, str, str, str]]] = {}
@@ -483,19 +492,29 @@ def _register_specs() -> None:
                      if _tcp_hosts(d) else "The daemon listens on the local socket only"),
           "Give a TCP listener tlsverify with tlscacert, tlscert and tlskey, or remove it.",
           ["DAEMON_JSON", "DOCKERD_ARGS"])
-    _manual("2.9", "low",
-            "Set default-ulimits (nofile, nproc) in daemon.json to values the workloads need.",
-            lambda d: f"default-ulimits = {setting(d, 'default-ulimits', 'default-ulimit')}", ["DAEMON_JSON"])
+    _spec("2.9", "low",
+          lambda d: bool((setting(d, "default-ulimits", "default-ulimit") or {}).get("nofile"))
+          if isinstance(setting(d, "default-ulimits", "default-ulimit"), dict) else False,
+          lambda d: f"default-ulimits = {setting(d, 'default-ulimits', 'default-ulimit')}",
+          "Set default-ulimits (nofile, nproc) in daemon.json to values the workloads need.", ["DAEMON_JSON"])
     _spec("2.10", "medium",
           lambda d: _sec(d, "userns") or bool(setting(d, "userns-remap")),
           lambda d: f"userns active = {_sec(d, 'userns')}; userns-remap = {setting(d, 'userns-remap')}",
           "Set \"userns-remap\": \"default\" in daemon.json and restart Docker.", ["DOCKER_INFO", "DAEMON_JSON"])
-    _manual("2.11", "low",
-            "Leave cgroup-parent at its default unless a specific cgroup is required.",
-            lambda d: f"cgroup-parent = {setting(d, 'cgroup-parent') or 'default'}", ["DAEMON_JSON"])
-    _manual("2.12", "low",
-            "Do not set dm.basesize unless needed.",
-            lambda d: f"storage-opts = {setting(d, 'storage-opts', 'storage-opt')}", ["DAEMON_JSON"])
+    # 2.11 and 2.12: the document marks them Manual because whether an override is
+    # *needed* is the site's call - but it is measurable whether one is set, and
+    # removing it is a fix. The check below is what the control means when the
+    # answer is "no override"; the document's Manual label is left as it is, and the
+    # fix proves the new state itself.
+    _spec("2.11", "low",
+          lambda d: setting(d, "cgroup-parent") is None,
+          lambda d: f"cgroup-parent = {setting(d, 'cgroup-parent') or 'default'}",
+          "Leave cgroup-parent at its default unless a specific cgroup is required.",
+          ["DAEMON_JSON", "DOCKERD_ARGS"])
+    _spec("2.12", "low",
+          lambda d: not basesize_entries(d),
+          lambda d: f"storage-opts = {setting(d, 'storage-opts', 'storage-opt')}",
+          "Do not set dm.basesize unless needed.", ["DAEMON_JSON", "DOCKERD_ARGS"])
     _spec("2.13", "medium",
           lambda d: bool(setting(d, "authorization-plugins", "authorization-plugin")),
           lambda d: f"authorization-plugins = {setting(d, 'authorization-plugins', 'authorization-plugin')}",

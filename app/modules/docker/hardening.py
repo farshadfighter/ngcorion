@@ -48,6 +48,16 @@ TEMPLATES.param(ParamMeta(
     description="Where the daemon sends container logs, as scheme://host:port.",
     placeholder="tcp://10.0.0.20:514",
     validation=r"(?:udp|tcp|tcp\+udp)://[A-Za-z0-9._-]{1,64}:\d{1,5}"))
+# 2.9: the default nofile limit every container inherits. The workload decides
+# the number, so neither value has a default - the product does not guess it.
+TEMPLATES.param(ParamMeta(
+    name="DOCKER_NOFILE_SOFT", input_type="number", label="Soft open-file limit",
+    description="The nofile soft limit containers inherit when they set none of their own.",
+    min_value=1024, max_value=1048576))
+TEMPLATES.param(ParamMeta(
+    name="DOCKER_NOFILE_HARD", input_type="number", label="Hard open-file limit",
+    description="The nofile hard limit containers inherit. It must not be below the soft limit.",
+    min_value=1024, max_value=1048576))
 
 RESTART = ("Takes effect when the Docker daemon restarts (systemctl restart docker); running containers stop "
            "then unless live-restore is enabled.")
@@ -83,8 +93,14 @@ DAEMON_JSON = "/etc/docker/daemon.json"
 NEW = DAEMON_JSON + ".ngcorion-new"
 
 
-def daemon_json_edit(updates: Optional[Dict] = None, remove: Iterable[str] = (), flags: Iterable[str] = ()) -> str:
-    """One shell statement that merges `updates` into daemon.json and drops `remove`."""
+def daemon_json_edit(updates: Optional[Dict] = None, remove: Iterable[str] = (), flags: Iterable[str] = (),
+                     extra: str = "") -> str:
+    """One shell statement that merges `updates` into daemon.json and drops `remove`.
+
+    `extra` is Python run against the parsed file `d` before it is written: the
+    settings that are an entry inside a list (a storage option, a ulimit) cannot be
+    expressed as a top-level update or removal.
+    """
     py = (
         "import json, os\n"
         f"p = {DAEMON_JSON!r}\n"
@@ -92,6 +108,7 @@ def daemon_json_edit(updates: Optional[Dict] = None, remove: Iterable[str] = (),
         f"d.update(json.loads({json.dumps(updates or {})!r}))\n"
         f"for k in {list(remove)!r}:\n"
         "    d.pop(k, None)\n"
+        + (extra + "\n" if extra else "") +
         f"json.dump(d, open({NEW!r}, 'w'), indent=2)\n"
     )
     conflicts = "".join(
@@ -118,8 +135,9 @@ def daemon_json_check(expr: str) -> str:
 
 
 def _daemon(sec, description, updates=None, remove=(), flags=(), check="True", warning=None, confirm=False,
-            restart=True, params=()):
-    _add(sec, description, [daemon_json_edit(updates, remove, flags)], [daemon_json_check(check)],
+            restart=True, params=(), extra="", guard=""):
+    statement = ("{ " + guard + "; } || exit 1; " if guard else "") + daemon_json_edit(updates, remove, flags, extra)
+    _add(sec, description, [statement], [daemon_json_check(check)],
          warning=" ".join(x for x in (warning, RESTART if restart else None) if x) or None,
          confirm=confirm, restart=restart, params=params)
 
@@ -143,6 +161,44 @@ _daemon("2.10", "Enable user namespace remapping (userns-remap: default)", {"use
         warning="Docker starts with a new, empty image and container store under the remapped root; existing "
                 "containers and images are not visible until it is turned off again, and bind-mounted files "
                 "need ownership changes. Host networking and --privileged no longer work.", confirm=True)
+# 2.11 and 2.12 are both "the daemon must not carry an override nobody needed":
+# the fix removes the setting rather than inventing one, and it refuses when the
+# same value is given on the dockerd command line, because there the daemon reads
+# it from the unit file and daemon.json would not win.
+_daemon("2.11", "Drop a cgroup-parent override and let Docker use its default cgroup",
+        remove=["cgroup-parent"], flags=["cgroup-parent"], check="not d.get('cgroup-parent')",
+        warning="Containers no longer start under that cgroup; any host rule, quota or monitoring tied to "
+                "the old cgroup path stops applying to them.")
+_daemon("2.12", "Remove the dm.basesize storage option so the device-mapper base size is not overridden",
+        flags=["storage-opt"], check="not [o for o in (d.get('storage-opts') if isinstance(d.get('storage-opts'), list) "
+                                     "else [d.get('storage-opts')] if d.get('storage-opts') else []) if 'dm.basesize' in str(o)]",
+        extra=("o = d.get('storage-opts')\n"
+               "if isinstance(o, list):\n"
+               "    d['storage-opts'] = [x for x in o if 'dm.basesize' not in str(x)]\n"
+               "    if not d['storage-opts']:\n"
+               "        d.pop('storage-opts')\n"
+               "elif isinstance(o, str) and 'dm.basesize' in o:\n"
+               "    d.pop('storage-opts')"),
+        warning="Only meaningful with the devicemapper driver, which the benchmark tells the host to leave; "
+                "on any other driver this removes a setting that had no effect.")
+_daemon("2.9", "Give containers a default nofile limit instead of the daemon's unlimited default",
+        flags=["default-ulimit"],
+        check="isinstance(d.get('default-ulimits'), dict) and bool(d['default-ulimits'].get('nofile'))",
+        # The numbers have to land in daemon.json as numbers: a quoted "65536" is
+        # not a ulimit and dockerd refuses the file. So the dict is built here, not
+        # passed through the JSON of `updates`, and the two values are compared
+        # before anything is written.
+        guard="[ {DOCKER_NOFILE_HARD} -ge {DOCKER_NOFILE_SOFT} ] || "
+              "{ echo 'the hard limit must not be below the soft limit' >&2; false; }",
+        extra=("u = d.get('default-ulimits')\n"
+               "if not isinstance(u, dict):\n"
+               "    u = {}\n"
+               "    d['default-ulimits'] = u\n"
+               "u['nofile'] = {'Name': 'nofile', 'Soft': int('{DOCKER_NOFILE_SOFT}'), "
+               "'Hard': int('{DOCKER_NOFILE_HARD}')}"),
+        warning="Every container that sets no limit of its own now inherits these. A limit below what a "
+                "workload needs shows up as an error opening files under load, not at start-up.",
+        params=["DOCKER_NOFILE_SOFT", "DOCKER_NOFILE_HARD"])
 _daemon("2.15", "Block privilege escalation in containers by default (no-new-privileges)",
         {"no-new-privileges": True}, flags=["no-new-privileges"], check="d.get('no-new-privileges') is True",
         warning="setuid programs (sudo, su, ping on some images) stop gaining privileges inside containers.",
@@ -224,6 +280,19 @@ for _sec, _tag, _label, _owner, _group, _mode, _sev in R.FILE_RULES:
               f"[ $(( 0$m & ~0{_mode:o} & 07777 )) -eq 0 ] || r=FAIL; done; echo $r"])
 
 
+# 5.1: a host that is in a swarm by accident (or that never needed one) is taken
+# out of it. It is one command, but it is the operator's decision that the swarm is
+# not needed - that is what the confirmation records.
+_add("5.1", "Leave the swarm on a host that is not meant to be part of one",
+     ["state=$(docker info --format '{{.Swarm.LocalNodeState}}' 2>/dev/null); "
+      "[ \"$state\" = active ] || { echo \"swarm mode is not active on this host (${state:-no answer}): "
+      "nothing to do\"; exit 0; }; docker swarm leave --force"],
+     ["[ \"$(docker info --format '{{.Swarm.LocalNodeState}}' 2>/dev/null)\" = active ] && echo FAIL || echo PASS"],
+     warning="The node leaves the swarm and every service that was scheduled on it stops being managed here; "
+             "its containers keep running but are no longer part of the cluster. On the last manager this "
+             "destroys the cluster's state, and the services cannot be recovered from it.",
+     confirm=True)
+
 # Guidance only ──────────────────────────────────────────────────────────
 
 _GUIDANCE = {
@@ -253,7 +322,6 @@ _GUIDANCE = {
     "4.9": "Move secrets out of the Dockerfiles (BuildKit --secret, docker secrets).",
     "4.10": "Install packages only from GPG-verified repositories.",
     "4.11": "Validate the signatures of artifacts added to images.",
-    "5.1": "If the host is not meant to be in a swarm: docker swarm leave.",
 }
 _RUNTIME = "Recreate the container with the setting described in the finding (docker run / compose file)."
 

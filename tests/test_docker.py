@@ -306,7 +306,7 @@ class TestPrivacy:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 52
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 56
 
     @pytest.mark.parametrize("rid", ["DKR-2.2", "DKR-2.4", "DKR-2.5", "DKR-2.10", "DKR-2.15"])
     def test_disruptive_changes_need_confirmation(self, rid):
@@ -322,7 +322,12 @@ class TestTemplates:
             assert found <= allowed, (cid, sorted(found - allowed))
 
     def test_runtime_findings_are_guidance_only(self):
-        assert all(TEMPLATES.templates[r.id].manual_only for r in R.all_rules() if r.section.startswith("5."))
+        # Section 5 is about how containers were started, which is the container's
+        # own definition; 5.1 is the exception - it is a host-level swarm decision,
+        # so the product takes the node out of the swarm instead of describing it.
+        assert all(TEMPLATES.templates[r.id].manual_only
+                   for r in R.all_rules() if r.section.startswith("5.") and r.id != "DKR-5.1")
+        assert not TEMPLATES.templates["DKR-5.1"].manual_only
 
     def test_daemon_json_edit_is_valid_python(self):
         stmt = daemon_json_edit({"icc": False}, remove=["debug"], flags=["icc"])
@@ -332,6 +337,40 @@ class TestTemplates:
 
     def test_live_restore_refuses_swarm(self):
         assert "swarm mode" in TEMPLATES.templates["DKR-2.16"].statements[0]
+
+    def test_the_ulimit_is_written_as_numbers_and_compared_first(self):
+        """2.9 is Manual in the document because the limit is the workload's own number,
+        so both values come from the operator. They have to reach daemon.json as JSON
+        numbers - a quoted "65536" fails dockerd - and a hard limit below the soft one
+        must stop the run before the file is touched."""
+        template = TEMPLATES.templates["DKR-2.9"]
+        assert not template.manual_only and template.requires_restart
+        assert TEMPLATES.missing("DKR-2.9", {}) == ["DOCKER_NOFILE_SOFT", "DOCKER_NOFILE_HARD"]
+        statement = TEMPLATES.statements("DKR-2.9", {"DOCKER_NOFILE_SOFT": "4096",
+                                                     "DOCKER_NOFILE_HARD": "65536"})[0]
+        assert "'Soft': int('4096'), 'Hard': int('65536')" in statement
+        assert '"Soft": "4096"' not in statement
+        assert "[ 65536 -ge 4096 ]" in statement and "below the soft limit" in statement
+
+    def test_the_two_removals_drop_the_override_and_refuse_a_command_line_value(self):
+        for cid, key, extra in (("DKR-2.11", "cgroup-parent", ""),
+                                ("DKR-2.12", "dm.basesize", "dm.basesize")):
+            template = TEMPLATES.templates[cid]
+            assert not template.manual_only, cid
+            statement = TEMPLATES.statements(cid, {})[0]
+            # Never on the dockerd command line: daemon.json would not win there.
+            assert "change it in the service unit instead" in statement, cid
+            assert key in statement, cid
+            if extra:
+                assert "d['storage-opts'] = [x for x in o if 'dm.basesize' not in str(x)]" in statement
+
+    def test_the_swarm_is_left_only_after_confirmation(self):
+        template = TEMPLATES.templates["DKR-5.1"]
+        assert not template.manual_only and template.warning
+        assert TEMPLATES.missing("DKR-5.1", {}) == ["CONFIRM"]
+        statement = TEMPLATES.statements("DKR-5.1", {"CONFIRM": "yes"})[0]
+        assert "docker swarm leave --force" in statement
+        assert "state" in statement and "nothing to do" in statement
 
     def test_daemon_json_edit_on_a_local_file(self, tmp_path):
         """The merge itself, run with a real python3 on a copy of the file."""
