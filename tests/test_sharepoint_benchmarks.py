@@ -143,7 +143,12 @@ def test_every_control_has_a_hardening_entry():
     ids = {r.id for r in R.all_rules()}
     assert ids == set(TEMPLATES.templates)
     for template in TEMPLATES.templates.values():
-        assert template.manual_only and template.description, template.check_id
+        assert template.description, template.check_id
+        # An entry is either a script that runs, or the benchmark's own text
+        # saying the control is a screen an administrator has to work through.
+        if not template.manual_only:
+            assert template.statements, template.check_id
+            assert template.verify_by_reaudit, template.check_id
 
 
 def test_a_missing_section_is_not_read_as_compliant():
