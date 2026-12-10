@@ -379,6 +379,50 @@ _add("MYSQL-9.3-MASTER-INFO", "Keep the replication metadata in a table",
      [sql("SET PERSIST master_info_repository = 'TABLE'")],
      [check("IFNULL(@@global.master_info_repository, 'TABLE') = 'TABLE'")])
 
+# The memcached plugin is unloaded and its options removed from the option files,
+# so it does not come back at the next restart.
+_add("MYSQL-4.7-MEMCACHED", "Unload the daemon_memcached plugin and stop it loading at startup",
+     [sql("SET @s = IF((SELECT COUNT(*) FROM information_schema.PLUGINS "
+          "WHERE PLUGIN_NAME = 'daemon_memcached') > 0, 'UNINSTALL PLUGIN daemon_memcached', 'DO 0'); "
+          "PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st")]
+     + [optionfile.remove_option(_OPTION_FILES, _n) for _n in (
+         "daemon_memcached_option", "daemon_memcached_enable_binary_protocol",
+         "daemon_memcached_r_batch_size", "daemon_memcached_w_batch_size")],
+     [check("(SELECT COUNT(*) FROM information_schema.PLUGINS "
+            "WHERE PLUGIN_NAME = 'daemon_memcached' AND PLUGIN_STATUS = 'ACTIVE') = 0")],
+     warning="A client that speaks the memcached protocol to this server loses it.")
+
+# The audit plugin is loaded as a permanent plugin: it can then not be unloaded
+# without restarting the server, which is what the control asks for.
+_option("MYSQL-6.8", "audit-log", "FORCE_PLUS_PERMANENT",
+        "Load the audit plugin so it cannot be unloaded at runtime",
+        warning="If the audit plugin is not installed, MySQL refuses to start. Install it with "
+                "INSTALL PLUGIN audit_log SONAME 'audit_log.so' first.")
+
+# 7.1: the 8.0 documents name default_authentication_plugin and the 9.x documents
+# authentication_policy. The fix sets the newer setting and takes the older one out
+# of the option files, which satisfies both - and never writes the option the 9.x
+# server no longer knows, which would stop it from starting.
+_add("MYSQL-7.1", "Make caching_sha2_password the default authentication plugin",
+     [sql("SET PERSIST authentication_policy = 'caching_sha2_password,,,'"),
+      optionfile.remove_option(_OPTION_FILES, "default_authentication_plugin")],
+     [check("IFNULL(@@global.authentication_policy, '') LIKE '%caching_sha2_password%'"),
+      optionfile.absent_option(_OPTION_FILES, "default_authentication_plugin")],
+     warning="A new account is created with caching_sha2_password: a client library too old to speak it can no "
+             "longer log in, and a server that set default_authentication_plugin explicitly changes behaviour "
+             "at its next restart.", params=["CONFIRM"], restart=True)
+
+# The 5.6 and 5.7 documents' settings. They live in the option file, so the fix
+# writes the file and the value applies at the next restart.
+_option("MYSQL-5X-SECURE-AUTH", "secure_auth", "ON",
+        "Refuse the pre-4.1 password format",
+        warning="An account whose password was stored in the old format can no longer log in.")
+_drop("MYSQL-5X-OLD-PASSWORDS", "old_passwords",
+      "Stop forcing the old password hash (old_passwords=0 is the default)")
+_option("MYSQL-5X-LOG-WARNINGS", "log_warnings", "2",
+        "Log aborted connections and access-denied errors")
+
+
 for _r in R.all_rules():
     if _r.id not in TEMPLATES.templates:
         TEMPLATES.manual(_r.id, _GUIDANCE.get(_r.id[len("MYSQL-"):], _GUIDANCE.get(_r.section, _r.remediation)))

@@ -286,7 +286,7 @@ class TestPasswordChannel:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 46
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 52
 
     def test_parameters(self):
         for rid in ("MYSQL-2.7", "MYSQL-4.2", "MYSQL-4.4", "MYSQL-4.8", "MYSQL-4.9-SQL-MODE",
@@ -417,3 +417,39 @@ class TestLive:
             assert run_template(SPEC, conn, "MYSQL-7.5", {"CONFIRM": "yes"})["success"]
         finally:
             conn.execute(f"SQL:SET PERSIST log_error_verbosity = {before}")
+
+
+class TestServerSettingsFromTheFile:
+    def test_the_memcached_plugin_is_unloaded_only_when_it_is_there(self):
+        t = TEMPLATES.templates["MYSQL-4.7-MEMCACHED"]
+        assert "information_schema.PLUGINS" in t.statements[0]
+        assert "UNINSTALL PLUGIN daemon_memcached" in t.statements[0] and "DO 0" in t.statements[0]
+        # the plugin and the four options that would load it again
+        assert len(t.statements) == 5
+        assert "PLUGIN_STATUS = 'ACTIVE'" in t.verify_statements[0]
+
+    def test_the_default_authentication_plugin_is_removed_not_written(self):
+        """9.x no longer knows the option, and a server that carries it does not start."""
+        t = TEMPLATES.templates["MYSQL-7.1"]
+        for statement in t.statements:
+            assert "default_authentication_plugin =" not in statement, statement[:80]
+        assert any("default[_-]authentication[_-]plugin" in s for s in t.statements)
+        assert "caching_sha2_password" in t.statements[0]
+        assert t.requires_restart and t.parameters == ["CONFIRM"]
+
+    def test_the_audit_plugin_is_loaded_as_permanent(self):
+        t = TEMPLATES.templates["MYSQL-6.8"]
+        assert "audit-log = FORCE_PLUS_PERMANENT" in t.statements[0]
+        assert t.requires_restart
+        # a permanent plugin that is not installed stops the server from starting
+        assert "INSTALL PLUGIN audit_log" in t.warning
+
+    def test_the_legacy_settings_are_written_and_read_back(self):
+        for cid, text in (("MYSQL-5X-SECURE-AUTH", "secure_auth = ON"),
+                          ("MYSQL-5X-LOG-WARNINGS", "log_warnings = 2")):
+            t = TEMPLATES.templates[cid]
+            assert text in t.statements[0], cid
+            assert t.requires_restart, cid
+        # old_passwords is removed: its default is the value the control wants
+        old = TEMPLATES.templates["MYSQL-5X-OLD-PASSWORDS"]
+        assert "old[_-]passwords" in old.statements[0] and "printf '" not in old.statements[0]
