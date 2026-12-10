@@ -107,6 +107,53 @@ def _cases(fn):
     return out
 
 
+_MISSING = object()
+
+
+class _MonkeyPatch:
+    """The parts of pytest's monkeypatch the tests use: environment and attributes, undone after."""
+
+    def __init__(self):
+        self._undo = []
+
+    def setenv(self, name, value):
+        old = os.environ.get(name, _MISSING)
+        self._undo.append(lambda: (os.environ.__setitem__(name, old) if old is not _MISSING
+                                   else os.environ.pop(name, None)))
+        os.environ[name] = str(value)
+
+    def delenv(self, name, raising=True):
+        old = os.environ.get(name, _MISSING)
+        if old is _MISSING and raising:
+            raise KeyError(name)
+        self._undo.append(lambda: os.environ.__setitem__(name, old))
+        os.environ.pop(name, None)
+
+    def setattr(self, target, name, value=_MISSING, raising=True):
+        if isinstance(target, str):
+            module, _, attr = target.rpartition(".")
+            target = __import__(module, fromlist=[attr])
+            if value is _MISSING:
+                value, name = name, attr
+        old = getattr(target, name, _MISSING)
+        if old is _MISSING and raising:
+            raise AttributeError(name)
+        self._undo.append(lambda: (setattr(target, name, old) if old is not _MISSING else delattr(target, name)))
+        setattr(target, name, value)
+
+    def delattr(self, target, name, raising=True):
+        old = getattr(target, name, _MISSING)
+        if old is _MISSING and raising:
+            raise AttributeError(name)
+        self._undo.append(lambda: setattr(target, name, old))
+        delattr(target, name)
+
+    def undo(self):
+        for undo in reversed(self._undo):
+            undo()
+        self._undo.clear()
+
+
 def _arguments(fn, given):
     """Fill in tmp_path; a fixture this runner cannot provide skips the test."""
     out = dict(given)
@@ -118,6 +165,8 @@ def _arguments(fn, given):
             continue
         if name == "tmp_path":
             out[name] = pathlib.Path(tempfile.mkdtemp(prefix="ngcorion-test-"))
+        elif name == "monkeypatch":
+            out[name] = _MonkeyPatch()
         else:
             raise _Skipped(f"no value for fixture {name!r}")
     return out
@@ -161,6 +210,7 @@ def _run_file(path):
             if getattr(fn, "_skipif", None):
                 skipped += 1
                 continue
+            args = {}
             try:
                 args = _arguments(fn, given)
                 if instance is not None:
@@ -173,6 +223,10 @@ def _run_file(path):
             except Exception:  # noqa: BLE001 - a failing test is the result
                 failed += 1
                 failures.append((path, name, traceback.format_exc()))
+            finally:
+                for value in args.values():
+                    if isinstance(value, _MonkeyPatch):
+                        value.undo()
     return passed, failed, skipped, failures
 
 

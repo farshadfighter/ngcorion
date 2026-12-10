@@ -32,6 +32,7 @@ from app.modules.benchmark.templates import PLACEHOLDER_RE
 from app.modules.kubernetes import hardening as H
 from app.modules.kubernetes import kubelet as KB
 from app.modules.kubernetes import objects as O
+from app.modules.kubernetes import rbac as B
 from app.modules.kubernetes import rules as R
 from app.modules.kubernetes.collect import NO_KUBERNETES, collect, kubernetes_commands
 from app.modules.kubernetes.hardening import TEMPLATES
@@ -164,7 +165,7 @@ class TestPrivacy:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 90
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 99
 
     def test_parameters(self):
         assert TEMPLATES.missing("K8S-1.2.11", {}) == ["CONFIRM"]
@@ -377,27 +378,54 @@ def test_the_benchmark_edition_is_named_and_a_newer_node_is_called_out():
 class TestClusterObjects:
     """The kubectl statements, run against a kubectl that keeps the cluster's state in files."""
 
-    FAKE = r'''#!/bin/bash
-S="$KSTATE"; mkdir -p "$S"
-case "$*" in
-  *"get namespaces -o jsonpath={.items[*].metadata.name}"*) printf 'default web kube-system\n';;
-  *"get namespaces -o jsonpath={range"*)
-     for ns in default web kube-system; do
-       printf '%s %s\n' "$ns" "$(sed -n "s/^$ns=//p" "$S/psa" 2>/dev/null)"
-     done;;
-  *"label namespace"*)
-     rest=${*##*label namespace }; ns=${rest%% *}; pair=${rest#* }
-     echo "$ns=${pair#*=}" >> "$S/psa";;
-  *"get networkpolicies -A"*) cat "$S/netpol" 2>/dev/null;;
-  *"apply -f -"*) ns=${*##*-n }; ns=${ns%% *}; echo "$ns" >> "$S/netpol";;
-  *"get daemonset kube-proxy"*) cat "$S/dsargs" 2>/dev/null;;
-  *"get configmap kube-proxy -o jsonpath"*) cat "$S/conf";;
-  *"patch configmap kube-proxy"*)
-     printf '%s' "${*##* -p }" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["config.conf"], end="")' > "$S/conf.new" \
-       && mv "$S/conf.new" "$S/conf";;
-  *"rollout restart"*) echo restarted;;
-  *) echo "unexpected kubectl: $*" >&2; exit 9;;
-esac
+    FAKE = r'''#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[1:]
+state = os.environ["KSTATE"]
+def read(name):
+    try:
+        return open(os.path.join(state, name)).read()
+    except FileNotFoundError:
+        return ""
+def write(name, text):
+    open(os.path.join(state, name), "w").write(text)
+ns, words, i = "", [], 0
+while i < len(a):
+    if a[i] == "--kubeconfig":
+        i += 2
+        continue
+    if a[i].startswith("--request-timeout"):
+        i += 1
+        continue
+    if a[i] == "-n":
+        ns = a[i + 1]
+        i += 2
+        continue
+    words.append(a[i])
+    i += 1
+if words[:2] == ["get", "namespaces"] and any("range" in w for w in words):
+    for n in ("default", "web", "kube-system"):
+        level = next((l.split("=", 1)[1] for l in read("psa").splitlines() if l.startswith(n + "=")), "")
+        print(n, level)
+elif words[:2] == ["get", "namespaces"]:
+    print("default web kube-system")
+elif words[0] == "label":
+    write("psa", read("psa") + words[2] + "=" + words[3].split("=", 1)[1] + "\n")
+elif words[:2] == ["get", "networkpolicies"]:
+    print(read("netpol"), end="")
+elif words[0] == "apply":
+    write("netpol", read("netpol") + ns + "\n")
+elif words[:2] == ["get", "daemonset"]:
+    print(read("dsargs"), end="")
+elif words[:2] == ["get", "configmap"]:
+    print(read("conf"), end="")
+elif words[0] == "patch":
+    write("conf", json.loads(words[words.index("-p") + 1])["data"]["config.conf"])
+elif words[0] == "rollout":
+    print("restarted")
+else:
+    sys.stderr.write("unexpected kubectl: " + " ".join(a) + "\n")
+    sys.exit(9)
 '''
 
     def cluster(self, tmp_path, monkeypatch):
@@ -459,7 +487,11 @@ esac
         assert "metricsBindAddress: 0.0.0.0:10249" in (state / "conf").read_text()
 
     def test_every_statement_fails_closed_without_kubectl(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("PATH", str(tmp_path))          # no kubectl at all
+        # A PATH with the shell and nothing else: the statement must stop at its first guard.
+        shell = tmp_path / "shell"
+        shell.mkdir()
+        (shell / "bash").symlink_to(subprocess.check_output(["which", "bash"], text=True).strip())
+        monkeypatch.setenv("PATH", str(shell))
         for statement in (O.psa_label("baseline"), O.psa_check("baseline"),
                           O.netpol(["Ingress"]), O.netpol_check(["Ingress"]),
                           O.proxy_metrics("127.0.0.1:10249"), O.proxy_metrics_check("127.0.0.1:10249")):
@@ -517,3 +549,129 @@ class TestNewParameters:
         statement = TEMPLATES.statements("K8S-4.2.12", {})[0]
         assert 'tlsCipherSuites=["TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"' in statement
         assert "TLS_RSA_WITH_AES_128_CBC_SHA" not in statement
+
+
+class TestRbac:
+    """The role and binding edits, against a kubectl that keeps the objects in a file."""
+
+    FAKE = r'''#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[1:]
+state = os.environ["KSTATE"]; db = os.path.join(state, "objects.json")
+data = json.load(open(db))
+def save(): json.dump(data, open(db, "w"))
+ns, out, i = "", [], 0
+while i < len(a):
+    if a[i] == "--kubeconfig": i += 2; continue
+    if a[i].startswith("--request-timeout"): i += 1; continue
+    if a[i] == "-n": ns = a[i + 1]; i += 2; continue
+    out.append(a[i]); i += 1
+key = lambda kind, name: f"{kind}/{ns}/{name}"
+if out[0] == "get":
+    o = data.get(key(out[1], out[2]))
+    if o is None: sys.stderr.write("NotFound\n"); sys.exit(1)
+    print(json.dumps(o))
+elif out[0] == "patch":
+    data[key(out[1], out[2])].update(json.loads(out[out.index("-p") + 1])); save()
+elif out[0] == "replace":
+    o = json.load(open(out[out.index("-f") + 1]))
+    data[key(o["kind"].lower(), o["metadata"]["name"])] = o; save()
+else:
+    sys.exit(9)
+'''
+
+    def cluster(self, tmp_path, monkeypatch, objects):
+        import json
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        kubectl = bin_dir / "kubectl"
+        kubectl.write_text(self.FAKE)
+        kubectl.chmod(0o755)
+        (tmp_path / "admin.conf").write_text("# kubeconfig\n")
+        state = tmp_path / "state"
+        state.mkdir()
+        (state / "objects.json").write_text(json.dumps(objects))
+        monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+        monkeypatch.setenv("KSTATE", str(state))
+        return state
+
+    def run(self, statement, tmp_path):
+        return subprocess.run(["bash", "-c", statement.replace("/etc/kubernetes/admin.conf",
+                                                               str(tmp_path / "admin.conf"))],
+                              capture_output=True, text=True, timeout=60)
+
+    OBJECTS = {
+        "clusterrole//acme-reader": {
+            "kind": "ClusterRole", "metadata": {"name": "acme-reader"},
+            "rules": [{"apiGroups": [""], "resources": ["secrets", "configmaps"], "verbs": ["get", "list", "watch"]},
+                      {"apiGroups": [""], "resources": ["pods"], "verbs": ["get", "create"]}]},
+        "clusterrole//wide-open": {
+            "kind": "ClusterRole", "metadata": {"name": "wide-open"},
+            "rules": [{"apiGroups": ["*"], "resources": ["*"], "verbs": ["*"]}]},
+        "clusterrole//edit": {"kind": "ClusterRole", "metadata": {"name": "edit"}, "rules": []},
+        "clusterrolebinding//admins": {
+            "kind": "ClusterRoleBinding", "metadata": {"name": "admins"},
+            "subjects": [{"kind": "User", "name": "alice"}, {"kind": "Group", "name": "ops"}]},
+    }
+    SECRETS = [(["secrets"], ["get", "list", "watch"], "")]
+
+    def test_the_grant_goes_and_the_rest_of_the_role_stays(self, tmp_path, monkeypatch):
+        import json
+        state = self.cluster(tmp_path, monkeypatch, json.loads(json.dumps(self.OBJECTS)))
+        assert self.run(B.check_grants("acme-reader", self.SECRETS), tmp_path).stdout.strip() == "FAIL"
+        assert self.run(B.remove_grants("acme-reader", self.SECRETS), tmp_path).stdout.strip() == "APPLIED"
+        rules = json.loads((state / "objects.json").read_text())["clusterrole//acme-reader"]["rules"]
+        # the secret is gone, the configmap in the same rule is not
+        assert rules[0] == {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get", "list", "watch"]}
+        assert rules[1]["resources"] == ["pods"]
+        assert self.run(B.check_grants("acme-reader", self.SECRETS), tmp_path).stdout.strip() == "PASS"
+
+    def test_only_the_offending_verb_goes(self, tmp_path, monkeypatch):
+        import json
+        state = self.cluster(tmp_path, monkeypatch, json.loads(json.dumps(self.OBJECTS)))
+        self.run(B.remove_grants("acme-reader", [(["pods"], ["create"], "")]), tmp_path)
+        rules = json.loads((state / "objects.json").read_text())["clusterrole//acme-reader"]["rules"]
+        assert rules[1]["verbs"] == ["get"]
+
+    def test_a_wildcard_role_is_refused_and_left_alone(self, tmp_path, monkeypatch):
+        import json
+        state = self.cluster(tmp_path, monkeypatch, json.loads(json.dumps(self.OBJECTS)))
+        before = (state / "objects.json").read_text()
+        out = self.run(B.remove_grants("wide-open", self.SECRETS), tmp_path)
+        assert out.returncode == 1 and "wildcard" in out.stderr
+        assert (state / "objects.json").read_text() == before
+
+    def test_a_role_the_cluster_owns_is_refused(self, tmp_path, monkeypatch):
+        import json
+        self.cluster(tmp_path, monkeypatch, json.loads(json.dumps(self.OBJECTS)))
+        out = self.run(B.remove_grants("edit", self.SECRETS), tmp_path)
+        assert out.returncode == 1 and "the cluster manages" in out.stderr
+
+    def test_a_role_that_does_not_exist_is_an_error_not_a_pass(self, tmp_path, monkeypatch):
+        import json
+        self.cluster(tmp_path, monkeypatch, json.loads(json.dumps(self.OBJECTS)))
+        assert self.run(B.remove_grants("nosuch", self.SECRETS), tmp_path).returncode == 1
+        assert self.run(B.check_grants("nosuch", self.SECRETS), tmp_path).stdout.strip() == "FAIL"
+
+    def test_a_subject_goes_out_of_the_binding(self, tmp_path, monkeypatch):
+        import json
+        state = self.cluster(tmp_path, monkeypatch, json.loads(json.dumps(self.OBJECTS)))
+        assert self.run(B.check_subject("admins", "User", "alice"), tmp_path).stdout.strip() == "FAIL"
+        assert self.run(B.remove_subject("admins", "User", "alice"), tmp_path).stdout.strip() == "APPLIED"
+        assert json.loads((state / "objects.json").read_text())["clusterrolebinding//admins"]["subjects"] == [
+            {"kind": "Group", "name": "ops"}]
+        assert self.run(B.check_subject("admins", "User", "alice"), tmp_path).stdout.strip() == "PASS"
+        # a subject that is not there is refused rather than reported as done
+        assert self.run(B.remove_subject("admins", "User", "bob"), tmp_path).returncode == 1
+
+    def test_the_operator_names_the_object(self):
+        assert TEMPLATES.missing("K8S-5.1.2", {}) == ["RBAC_ROLE", "CONFIRM"]
+        assert TEMPLATES.missing("K8S-5.1.1", {}) == ["RBAC_BINDING", "RBAC_SUBJECT_KIND",
+                                                      "RBAC_SUBJECT_NAME", "CONFIRM"]
+        # the fix and the check read the same object, and the check cannot pass by accident
+        t = TEMPLATES.templates["K8S-5.1.13"]
+        assert "{RBAC_ROLE}" in t.statements[0] and "{RBAC_ROLE}" in t.verify_statements[0]
+
+    def test_a_name_that_is_not_a_kubernetes_name_is_refused(self):
+        with pytest.raises(ValueError):
+            B.remove_grants("acme-reader; rm -rf /", self.SECRETS)

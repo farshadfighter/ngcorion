@@ -27,6 +27,7 @@ from app.modules.benchmark.templates import HardeningTemplate, ParamMeta, Templa
 
 from . import kubelet as K
 from . import objects as O
+from . import rbac as B
 from . import rules as R
 from .collect import ADMIN_KUBECONFIG, FILE_GROUPS, KUBELET_CONFIG_PATH, MANIFESTS
 
@@ -51,6 +52,22 @@ TEMPLATES.param(ParamMeta(
     name="NETPOL_TRAFFIC", input_type="select", label="Default-deny scope",
     description="What the default-deny NetworkPolicy blocks. Ingress-only keeps outbound traffic working.",
     required=True, options=["Ingress", "Ingress and Egress"]))
+TEMPLATES.param(ParamMeta(
+    name="RBAC_ROLE", input_type="text", label="Role",
+    description="The role the finding names: its name, or namespace/name for a namespaced Role.",
+    required=True, validation=r"[a-z0-9][-a-z0-9.:/]{0,251}[a-z0-9]", placeholder="acme-reader"))
+TEMPLATES.param(ParamMeta(
+    name="RBAC_BINDING", input_type="text", label="Binding",
+    description="The binding the finding names: its name, or namespace/name for a RoleBinding.",
+    required=True, validation=r"[a-z0-9][-a-z0-9.:/]{0,251}[a-z0-9]", placeholder="acme-admins"))
+TEMPLATES.param(ParamMeta(
+    name="RBAC_SUBJECT_KIND", input_type="select", label="Subject kind",
+    description="What the binding grants cluster-admin to.",
+    required=True, options=["User", "Group", "ServiceAccount"]))
+TEMPLATES.param(ParamMeta(
+    name="RBAC_SUBJECT_NAME", input_type="text", label="Subject name",
+    description="The subject to take out of the binding.",
+    required=True, validation=r"[A-Za-z0-9][-A-Za-z0-9._:@]{0,252}", placeholder="alice"))
 
 
 def _add(sec, description, statements, verify, warning=None, params=(), restart=False):
@@ -445,6 +462,47 @@ _add("5.1.5", "Stop mounting tokens of the default service accounts",
       "echo \"$out\" | grep -qvx false && echo FAIL || echo PASS"],
      warning="Pods that use the default service account and call the Kubernetes API lose their token when they are "
              "next recreated; give those workloads their own service account first.", params=["CONFIRM"])
+
+
+
+# RBAC ───────────────────────────────────────────────────────────────────
+# The audit names the role that grants too much; the fix takes exactly that
+# grant out of it. A wildcard rule or a role the cluster owns is refused: the
+# operator is told why rather than losing access by surprise.
+
+def _role_fix(sec, triples, description, warning=None):
+    _add(sec, description, [B.remove_grants("{RBAC_ROLE}", triples)], [B.check_grants("{RBAC_ROLE}", triples)],
+         warning=" ".join(x for x in (warning, "A workload that relied on this grant stops being allowed to do it. "
+                                      "The role keeps every other rule.") if x), params=["RBAC_ROLE", "CONFIRM"])
+
+
+_role_fix("5.1.2", [(["secrets"], ["get", "list", "watch"], "")],
+          "Take read access to Secrets out of the role")
+_role_fix("5.1.4", [(["pods"], ["create"], "")], "Take the permission to create pods out of the role")
+_role_fix("5.1.8", [(["clusterroles", "roles"], ["bind", "escalate"], "rbac.authorization.k8s.io"),
+                    (["users", "groups", "serviceaccounts"], ["impersonate"], ""),
+                    (["userextras", "uids"], ["impersonate"], "authentication.k8s.io")],
+          "Take bind, escalate and impersonate out of the role",
+          warning="Impersonation is how an operator reaches a cluster without a personal account: check that nobody "
+                  "depends on it before removing it.")
+_role_fix("5.1.9", [(["persistentvolumes"], ["create"], "")],
+          "Take the permission to create persistent volumes out of the role")
+_role_fix("5.1.10", [(["nodes/proxy"], ["get", "create", "update", "patch", "delete", "list", "watch"], "")],
+          "Take access to the nodes/proxy sub-resource out of the role")
+_role_fix("5.1.11", [(["certificatesigningrequests/approval"], ["update", "patch"], "certificates.k8s.io")],
+          "Take the permission to approve certificate requests out of the role")
+_role_fix("5.1.12", [(["validatingwebhookconfigurations", "mutatingwebhookconfigurations"],
+                      ["create", "update", "patch", "delete"], "admissionregistration.k8s.io")],
+          "Take write access to the admission webhook configurations out of the role")
+_role_fix("5.1.13", [(["serviceaccounts/token"], ["create"], "")],
+          "Take the permission to mint service account tokens out of the role")
+
+_add("5.1.1", "Take a subject out of the binding that grants it cluster-admin",
+     [B.remove_subject("{RBAC_BINDING}", "{RBAC_SUBJECT_KIND}", "{RBAC_SUBJECT_NAME}")],
+     [B.check_subject("{RBAC_BINDING}", "{RBAC_SUBJECT_KIND}", "{RBAC_SUBJECT_NAME}")],
+     warning="What that subject did through cluster-admin stops working. Give it a narrower role first, or keep one "
+             "break-glass account and leave it bound.",
+     params=["RBAC_BINDING", "RBAC_SUBJECT_KIND", "RBAC_SUBJECT_NAME", "CONFIRM"])
 
 
 # Guidance only ──────────────────────────────────────────────────────────
