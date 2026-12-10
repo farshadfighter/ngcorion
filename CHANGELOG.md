@@ -16,6 +16,21 @@
   what fast refresh refuses; they moved to a module of their own. The target picker
   also stops keeping a second copy of the target a restored device type implies -
   it was already resolved on every render, so the effect only cost a render.
+- **A fix the re-audit accepts now reads as passed where the audit stored the
+  control as not applicable.** A benchmark that scores none of its controls kept
+  saying "for review" after the operator had just fixed one, so the work looked
+  like it had not happened. It is the finding the re-audit or the fix's own
+  verification accepted, never the absence of one.
+- **Active Directory, DNS, DHCP and IIS hardening can arm the device-side rollback
+  again.** The guard reached for the Windows module's private executor, which a
+  benchmark module's connection does not have, so every run on those four families
+  was refused before it changed anything.
+- **`hardening_runs.guard_method` holds the longer descriptions.** The column was
+  80 characters and the Active Directory one is 92, so that run failed to be
+  recorded at all.
+- **VMware ESXi hardening 5.5 can be run a second time.** It removed the hardware
+  management controller's vmk interface and then failed looking for it again; it
+  now finishes when the interface is already gone, as removal is one-way.
 
 ## 2.9.0 — 2026-12-10
 
