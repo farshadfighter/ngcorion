@@ -8,6 +8,7 @@ import logging
 from pathlib import Path
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
@@ -180,6 +181,7 @@ from app.modules.vmware.worker import start_vmware_syncer, stop_vmware_syncer
 from app.middleware.body_limit import BodySizeLimitMiddleware
 from app.middleware.license_middleware import LicenseMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
+from app.middleware.validation_errors import request_validation_error
 
 logger = logging.getLogger(__name__)
 
@@ -350,6 +352,7 @@ app = FastAPI(
     version=settings.VERSION,
     redirect_slashes=False,
     lifespan=lifespan,
+    exception_handlers={RequestValidationError: request_validation_error},
     docs_url=None,
     redoc_url=None,
     # The auto-registered /openapi.json is unauthenticated by default - it would
