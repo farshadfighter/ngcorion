@@ -111,10 +111,28 @@ sa.ext.declarative = _mod("sqlalchemy.ext.declarative", declarative_base=lambda:
 
 
 # ── pydantic ──────────────────────────────────────────────────────────────────
+class _Factory:
+    """A field whose default is built per instance (`Field(default_factory=dict)`)."""
+
+    def __init__(self, factory):
+        self.factory = factory
+
+    def __call__(self):
+        return self.factory()
+
+
 class _BaseModel:
     def __init__(self, **data):
         for name in getattr(type(self), "_fields", []):
-            setattr(self, name, data.get(name, getattr(type(self), name, None)))
+            if name in data:
+                value = data[name]
+            else:
+                value = getattr(type(self), name, None)
+                # A default_factory is called per instance, as pydantic does: one
+                # shared dict would leak between models.
+                if isinstance(value, _Factory):
+                    value = value()
+            setattr(self, name, value)
         for key, value in data.items():
             setattr(self, key, value)
 
@@ -128,7 +146,9 @@ class _BaseModel:
     dict = model_dump
 
 
-def _field(default=None, **kw):
+def _field(default=None, default_factory=None, **kw):
+    if default_factory is not None:
+        return _Factory(default_factory)
     return default if default is not None else kw.get("default")
 
 
