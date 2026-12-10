@@ -89,5 +89,7 @@
   "You are hardening {{target}} - choose an asset": "در حال مقاوم‌سازی {{target}} هستید - یک دارایی انتخاب کنید",
   "You are hardening {{target}} on {{asset}} ({{ip}})": "در حال مقاوم‌سازی {{target}} روی {{asset}} ({{ip}}) هستید",
   "yyyy/mm/dd": "سال/ماه/روز",
-  "The host's release is detected when the audit runs: {{editions}}.": "نسخهٔ میزبان هنگام اجرای ممیزی شناسایی می‌شود: {{editions}}."
+  "The host's release is detected when the audit runs: {{editions}}.": "نسخهٔ میزبان هنگام اجرای ممیزی شناسایی می‌شود: {{editions}}.",
+  "Virtual machine": "ماشین مجازی",
+  "No virtual machine in your inventory yet - add one under Asset Management, mark its asset type as virtual, or bring it in from a hypervisor under Auto Discovery.": "هنوز ماشین مجازی‌ای در دارایی‌های شما نیست — آن را در «مدیریت دارایی» اضافه کنید، نوع دارایی‌اش را «مجازی» بگذارید، یا آن را از هایپروایزر در «کشف خودکار» وارد کنید."
 }

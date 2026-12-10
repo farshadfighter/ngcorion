@@ -120,6 +120,11 @@
 .tp-asset.on { background: #f1f5fb; }
 .tp-asset-text { min-width: 0; display: flex; flex-direction: column; }
 .tp-asset-name { font-size: 13.5px; font-weight: 700; }
+/* A virtual machine in the asset list: the virtual-machine targets offer only these. */
+.tp-vm {
+    display: inline-block; margin-inline-start: 6px; padding: 1px 6px; border-radius: 999px;
+    background: #ffedd5; color: #9a3412; font-size: 10px; font-weight: 700; vertical-align: 1px;
+}
 .tp-asset-meta {
     font: 11.5px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     color: #4b5563; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;

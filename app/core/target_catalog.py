@@ -21,6 +21,7 @@ from typing import Optional, Tuple
 CATEGORIES: Tuple[Tuple[str, str], ...] = (
     ("network", "Network & security"),
     ("servers", "Servers & OS"),
+    ("virtual", "Virtual machines"),
     ("platforms", "Containers & virtualisation"),
     ("databases", "Databases"),
     ("web", "Web & application servers"),
@@ -28,6 +29,12 @@ CATEGORIES: Tuple[Tuple[str, str], ...] = (
 )
 
 MODES = ("audit", "hardening")
+
+# Which assets a target offers. "any" is every asset of the family, physical or virtual; "virtual" is
+# the guest operating systems only - a virtual machine is audited with the same benchmark as the same
+# OS on physical hardware, so the virtual targets reuse the OS device types and differ only in the
+# assets they offer.
+SCOPES = ("any", "virtual")
 
 
 @dataclass(frozen=True)
@@ -57,6 +64,9 @@ class Target:
     versions: Tuple[TargetVersion, ...] = ()
     modes: Tuple[str, ...] = MODES
     keywords: Tuple[str, ...] = field(default_factory=tuple)
+    # Which assets it offers: SCOPES. "virtual" targets offer only virtual machines, and are listed
+    # apart from the same OS on physical hardware.
+    scope: str = "any"
 
     @property
     def device_types(self) -> Tuple[str, ...]:
@@ -65,6 +75,24 @@ class Target:
 
 def _versions(group: Optional[str], *pairs) -> Tuple[TargetVersion, ...]:
     return tuple(TargetVersion(dt, label, group) for dt, label in pairs)
+
+
+# The OS releases, declared once: the physical and the virtual target of an operating system cover
+# exactly the same ones, because the benchmark is the operating system's, not the hardware's.
+_WINDOWS_VERSIONS = _versions(None, ("windows-2008r2", "2008 R2"),
+                              ("windows-2012", "2012"), ("windows-2012r2", "2012 R2"),
+                              ("windows-2016", "2016"), ("windows-2019", "2019"),
+                              ("windows-2022", "2022"), ("windows-2025", "2025"))
+
+_LINUX_VERSIONS = (
+    _versions("Ubuntu", ("linux-ubuntu-26", "26.04 LTS"), ("linux-ubuntu-24", "24.04 LTS"),
+              ("linux-ubuntu-22", "22.04 LTS"), ("linux-ubuntu-20", "20.04 LTS"))
+    + _versions("Red Hat", ("linux-redhat-10", "10"), ("linux-redhat-9", "9"), ("linux-redhat-8", "8"))
+    + _versions("Rocky Linux", ("linux-rocky-10", "10"), ("linux-rocky-9", "9"), ("linux-rocky-8", "8"))
+    + _versions("Oracle Linux", ("linux-oracle-9", "9"), ("linux-oracle-8", "8"))
+    + _versions("AlmaLinux", ("linux-almalinux-9", "9"), ("linux-almalinux-8", "8"))
+    + _versions("Debian", ("linux-debian-12", "12"), ("linux-debian-11", "11"))
+)
 
 
 TARGETS: Tuple[Target, ...] = (
@@ -98,23 +126,23 @@ TARGETS: Tuple[Target, ...] = (
     Target("sophos", "Sophos Firewall", "Firewall · Sophos guidance", "network", "sophos", "firewall", "SO", "HTTPS API",
            device_type="sophos", keywords=("sophos", "sfos", "xgs", "xg firewall", "firewall", "utm")),
     Target("windows", "Windows Server", "Operating system", "servers", "windows", "windows", "WS", "WinRM",
-           versions=_versions(None, ("windows-2008r2", "2008 R2"),
-                              ("windows-2012", "2012"), ("windows-2012r2", "2012 R2"),
-                              ("windows-2016", "2016"), ("windows-2019", "2019"),
-                              ("windows-2022", "2022"), ("windows-2025", "2025")),
+           versions=_WINDOWS_VERSIONS,
            keywords=("microsoft", "os")),
     Target("linux", "Linux", "Ubuntu · Red Hat · Rocky · Oracle · Debian · AlmaLinux", "servers", "linux", "linux",
            "LX", "SSH",
-           versions=(
-               _versions("Ubuntu", ("linux-ubuntu-26", "26.04 LTS"), ("linux-ubuntu-24", "24.04 LTS"),
-                         ("linux-ubuntu-22", "22.04 LTS"), ("linux-ubuntu-20", "20.04 LTS"))
-               + _versions("Red Hat", ("linux-redhat-10", "10"), ("linux-redhat-9", "9"), ("linux-redhat-8", "8"))
-               + _versions("Rocky Linux", ("linux-rocky-10", "10"), ("linux-rocky-9", "9"), ("linux-rocky-8", "8"))
-               + _versions("Oracle Linux", ("linux-oracle-9", "9"), ("linux-oracle-8", "8"))
-               + _versions("AlmaLinux", ("linux-almalinux-9", "9"), ("linux-almalinux-8", "8"))
-               + _versions("Debian", ("linux-debian-12", "12"), ("linux-debian-11", "11"))
-           ),
+           versions=_LINUX_VERSIONS,
            keywords=("ubuntu", "red hat", "rhel", "rocky", "alma", "oracle linux", "debian", "os")),
+    # A guest operating system: the same benchmark as the OS on physical hardware, offered apart so a
+    # virtual machine is found as one - the asset list is narrowed to virtual machines, and the asset's
+    # host stays in the report.
+    Target("vm-windows", "Windows virtual machine",
+           "Guest on a hypervisor · CIS Windows Server benchmark", "virtual", "windows", "windows", "WV", "WinRM",
+           versions=_WINDOWS_VERSIONS, scope="virtual",
+           keywords=("vm", "virtual machine", "guest", "vdi", "hyper-v", "esxi", "vcenter")),
+    Target("vm-linux", "Linux virtual machine",
+           "Guest on a hypervisor · CIS Linux benchmark", "virtual", "linux", "linux", "LV", "SSH",
+           versions=_LINUX_VERSIONS, scope="virtual",
+           keywords=("vm", "virtual machine", "guest", "vdi", "hyper-v", "esxi", "vcenter")),
     Target("mssql", "SQL Server", "Microsoft database", "databases", "mssql", "database", "MS", "SQL Server login",
            versions=_versions(None, ("mssql-2016", "2016"), ("mssql-2017", "2017"),
                               ("mssql-2019", "2019"), ("mssql-2022", "2022"),
@@ -178,8 +206,9 @@ def targets_for(mode: str) -> Tuple[Target, ...]:
 
 
 def target_for_device_type(device_type: str) -> Optional[Target]:
-    """The catalog entry that covers a device type, or None."""
+    """The catalog entry that covers a device type, or None. The operating system's own entry rather
+    than the virtual-machine one that shares its device types."""
     for t in TARGETS:
-        if device_type in t.device_types:
+        if t.scope == "any" and device_type in t.device_types:
             return t
     return None

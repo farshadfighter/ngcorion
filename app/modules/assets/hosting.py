@@ -19,6 +19,28 @@ _HOSTED_TYPE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+# Only a machine: narrower than _HOSTED_TYPE_PATTERN, which also covers applications and databases.
+_VM_TYPE_PATTERN = re.compile(
+    r"(?<![A-Za-z])(vm|virtual\s*machine|virtual\s*server)(?![A-Za-z])",
+    re.IGNORECASE,
+)
+
+
+def is_virtual_asset(asset) -> bool:
+    """True when the asset is a virtual machine: its type is marked virtual, its type name reads as
+    one, or it carries the BIOS uuid of a machine read from a hypervisor
+    (Asset.vm_bios_uuid, written by the VMware sync). Used by the audit/hardening target picker to
+    offer the virtual-machine targets only the machines.
+    """
+    if getattr(asset, "vm_bios_uuid", None):
+        return True
+    asset_type = getattr(asset, "asset_type", None)
+    if asset_type is None:
+        return False
+    if getattr(asset_type, "is_virtual", False):
+        return True
+    return bool(_VM_TYPE_PATTERN.search(getattr(asset_type, "type_name", "") or ""))
+
 
 def requires_hosting(asset_type_name: str, is_virtual: bool = False) -> bool:
     """True when assets of this type must name their host: the type is

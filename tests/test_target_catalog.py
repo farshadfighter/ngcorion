@@ -16,7 +16,9 @@ from sqlalchemy.orm import Session
 
 from app.core.asset_icons import ICON_KEYS, suggest_icon
 from app.core.database import engine
-from app.core.target_catalog import ALL_DEVICE_TYPES, CATEGORIES, TARGETS, target_for_device_type, targets_for
+from app.core.target_catalog import (
+    ALL_DEVICE_TYPES, CATEGORIES, SCOPES, TARGETS, target_for_device_type, targets_for,
+)
 from app.models import Asset, User, UserRole
 from app.models.asset_types import AssetType
 from app.models.audit import DeviceType
@@ -71,6 +73,23 @@ class TestRegistry:
         assert target_for_device_type("cisco").id == "cisco"
         assert target_for_device_type("nope") is None
         assert targets_for("audit") and targets_for("hardening")
+
+    def test_a_virtual_target_shares_the_os_versions(self):
+        """A virtual machine is audited with its operating system's benchmark, so the virtual targets
+        offer exactly the same device types - and the operating system's own target stays the one a
+        device type resolves to."""
+        for os_id, vm_id in (("windows", "vm-windows"), ("linux", "vm-linux")):
+            os_target = next(t for t in TARGETS if t.id == os_id)
+            vm_target = next(t for t in TARGETS if t.id == vm_id)
+            assert os_target.scope == "any" and vm_target.scope == "virtual"
+            assert vm_target.device_types == os_target.device_types
+            assert vm_target.family == os_target.family
+            assert vm_target.category == "virtual"
+            for dt in vm_target.device_types:
+                assert target_for_device_type(dt).id == os_id, dt
+
+    def test_every_scope_is_known(self):
+        assert {t.scope for t in TARGETS} <= set(SCOPES)
 
 
 def _asset(type_name=None, os_name=None, os_version=None, manufacturer=None, model=None, name="a"):
@@ -140,6 +159,30 @@ class TestApi:
         v = lambda c: next(x for x in linux(c).versions if x.device_type == "linux-ubuntu-22")  # noqa: E731
         assert v(after).asset_count == v(before).asset_count + 1
         assert [c.id for c in after.categories] == [c for c, _ in CATEGORIES if any(x.category == c for x in after.targets)]
+
+    def test_a_virtual_machine_counts_for_the_virtual_target(self, db, admin):
+        """The virtual-machine target counts only the virtual machines; the operating system's own
+        target counts both, because a virtual machine is still a Windows or Linux server."""
+        before = targets_router.get_catalog(mode="audit", current_user=admin, db=db)
+        physical = AssetType(type_name="Catalog Physical Server", category="Infrastructure")
+        guest = AssetType(type_name="Catalog Guest", category="Infrastructure", is_virtual=True)
+        db.add_all([physical, guest])
+        db.flush()
+        db.add_all([
+            Asset(asset_name="cat-phys-01", asset_type_id=physical.id, os_name="Ubuntu", os_version="22.04",
+                  user_id=admin.id),
+            Asset(asset_name="cat-vm-01", asset_type_id=guest.id, os_name="Ubuntu", os_version="22.04",
+                  user_id=admin.id),
+        ])
+        db.flush()
+        after = targets_router.get_catalog(mode="audit", current_user=admin, db=db)
+        target = lambda c, i: next(x for x in c.targets if x.id == i)  # noqa: E731
+        version = lambda c, i, dt: next(v for v in target(c, i).versions if v.device_type == dt)  # noqa: E731
+        assert target(after, "linux").asset_count == target(before, "linux").asset_count + 2
+        assert target(after, "vm-linux").asset_count == target(before, "vm-linux").asset_count + 1
+        assert version(after, "vm-linux", "linux-ubuntu-22").asset_count \
+            == version(before, "vm-linux", "linux-ubuntu-22").asset_count + 1
+        assert target(after, "vm-linux").scope == "virtual"
 
     def test_bad_mode(self, db, admin):
         with pytest.raises(HTTPException) as exc:

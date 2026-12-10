@@ -353,6 +353,13 @@ class Asset(Base):
         from app.core.asset_icons import icon_badge
         return icon_badge(self)
 
+    @property
+    def is_virtual(self) -> bool:
+        """A virtual machine: its type is marked virtual, its type name reads as one, or it was read
+        from a hypervisor (vm_bios_uuid). See app/modules/assets/hosting.py."""
+        from app.modules.assets.hosting import is_virtual_asset
+        return is_virtual_asset(self)
+
     @validates("serial_number")
     def _serial_blank_is_none(self, key, value):
         """An empty serial is "none": it is unique, so "" would make the next asset without one collide."""

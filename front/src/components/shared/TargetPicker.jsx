@@ -41,6 +41,7 @@ const familyRelation = (assetFamily, targetFamily) => {
 const CATEGORY_COLORS = {
     network: "#1d4ed8",
     servers: "#334155",
+    virtual: "#c2410c",
     platforms: "#0e7490",
     databases: "#6d28d9",
     web: "#7c3aed",
@@ -71,6 +72,14 @@ export function TargetPicker({ mode = "audit", deviceType, assetId, onChange, er
     const [assetsFor, setAssetsFor] = useState(null);
     const [assetQuery, setAssetQuery] = useState("");
     const [showOther, setShowOther] = useState(false);
+    // The chosen target, by id. It cannot be derived from the device type alone: "Windows virtual
+    // machine" and "Windows Server" share their versions, so the device type is the same for both.
+    const [targetId, setTargetId] = useState(null);
+
+    const targets = useMemo(() => catalog?.targets || [], [catalog]);
+    const selected = targets.find((t) => t.id === targetId)
+        || targets.find((t) => targetHas(t, deviceType)) || null;
+    const version = selected?.versions.find((v) => v.device_type === deviceType) || null;
 
     useEffect(() => {
         let cancelled = false;
@@ -82,7 +91,10 @@ export function TargetPicker({ mode = "audit", deviceType, assetId, onChange, er
                 if (!deviceType) {
                     const targets = res.data.targets || [];
                     const first = [...targets].sort((a, b) => b.asset_count - a.asset_count)[0];
-                    if (first) onChange({ device_type: preferredDeviceType(first), asset_id: "" }, null);
+                    if (first) {
+                        setTargetId(first.id);
+                        onChange({ device_type: preferredDeviceType(first), asset_id: "" }, null);
+                    }
                 }
             })
             .catch((e) => { if (!cancelled) setLoadError(errorText(e)); });
@@ -91,20 +103,30 @@ export function TargetPicker({ mode = "audit", deviceType, assetId, onChange, er
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mode]);
 
+    // A device type chosen elsewhere (a form restored with a run's settings): select the target that
+    // offers it. The operating system's own target comes first, so it is the one restored.
+    useEffect(() => {
+        if (!catalog || !deviceType || targetId) return;
+        const match = (catalog.targets || []).find((t) => targetHas(t, deviceType));
+        if (match) setTargetId(match.id);
+    }, [catalog, deviceType, targetId]);
+
     // Assets for the chosen family (the backend filters by device type and
-    // keeps unknown-type assets, which go under "Other / unknown type").
+    // keeps unknown-type assets, which go under "Other / unknown type"). A
+    // virtual-machine target lists only the virtual machines.
+    const scope = selected?.scope || "any";
+    const assetsKey = deviceType ? `${deviceType}|${scope}` : null;
     useEffect(() => {
         if (!deviceType) return undefined;
         let cancelled = false;
-        api.get(`/api/assets/?device_type=${encodeURIComponent(deviceType)}`)
-            .then((res) => { if (!cancelled) { setAssets(res.data || []); setAssetsFor(deviceType); } })
-            .catch(() => { if (!cancelled) { setAssets([]); setAssetsFor(deviceType); } });
+        api.get("/api/assets/", {
+            params: { device_type: deviceType, ...(scope === "virtual" ? { virtual: true } : {}) },
+        })
+            .then((res) => { if (!cancelled) { setAssets(res.data || []); setAssetsFor(assetsKey); } })
+            .catch(() => { if (!cancelled) { setAssets([]); setAssetsFor(assetsKey); } });
         return () => { cancelled = true; };
-    }, [deviceType]);
+    }, [deviceType, scope, assetsKey]);
 
-    const targets = useMemo(() => catalog?.targets || [], [catalog]);
-    const selected = targets.find((t) => targetHas(t, deviceType)) || null;
-    const version = selected?.versions.find((v) => v.device_type === deviceType) || null;
     const inventoryTargets = useMemo(
         () => targets.filter((t) => t.asset_count > 0).sort((a, b) => b.asset_count - a.asset_count),
         [targets]
@@ -145,7 +167,7 @@ export function TargetPicker({ mode = "audit", deviceType, assetId, onChange, er
         : view === ALL ? tr("All supported targets") : categoryLabel(view);
 
     // ── assets ──
-    const loadingAssets = Boolean(deviceType) && assetsFor !== deviceType;
+    const loadingAssets = Boolean(deviceType) && assetsFor !== assetsKey;
     const aq = assetQuery.trim().toLowerCase();
     const visibleAssets = aq
         ? assets.filter((a) => `${a.asset_name} ${a.ip_address || ""}`.toLowerCase().includes(aq))
@@ -165,7 +187,7 @@ export function TargetPicker({ mode = "audit", deviceType, assetId, onChange, er
             return;
         }
         if (!selected.versions.length) {
-            matched.push({ asset: a, state: "match", text: tr("Detected {{label}}", { label: selected.label }) });
+            matched.push({ asset: a, state: "match", text: tr("Detected {{label}}", { label: tb(selected.label) }) });
         } else if (a.inferred_device_variant === deviceType) {
             matched.push({ asset: a, state: "match", text: tr("Matches {{versionText}}", { versionText }) });
         } else if (!a.inferred_device_variant) {
@@ -183,6 +205,7 @@ export function TargetPicker({ mode = "audit", deviceType, assetId, onChange, er
 
     const pickTarget = (t) => {
         if (selected && t.id === selected.id) return;
+        setTargetId(t.id);
         onChange({ device_type: preferredDeviceType(t), asset_id: "" }, null);
         setAssetQuery("");
         setShowOther(false);
@@ -219,7 +242,10 @@ export function TargetPicker({ mode = "audit", deviceType, assetId, onChange, er
                     className={`tp-asset ${on ? "on" : ""}`} onClick={() => pickAsset(a)}>
                 <AssetIcon icon={a.resolved_icon} size={34} />
                 <span className="tp-asset-text">
-                    <span className="tp-asset-name">{a.asset_name}</span>
+                    <span className="tp-asset-name">
+                        {a.asset_name}
+                        {a.is_virtual && <span className="tp-vm" title={tr("Virtual machine")}>{tr("VM")}</span>}
+                    </span>
                     <span className="tp-asset-meta">
                         {a.ip_address || tr("No IP")}
                         {(a.os_name || a.os_version) && ` · ${[a.os_name, a.os_version].filter(Boolean).join(" ")}`}
@@ -287,7 +313,7 @@ export function TargetPicker({ mode = "audit", deviceType, assetId, onChange, er
                                             <AssetIcon icon={t.icon} size={40} color={CATEGORY_COLORS[t.category]}
                                                        monogram={t.monogram} title={t.label} />
                                             <span className="tp-card-text">
-                                                <span className="tp-card-name">{t.label}</span>
+                                                <span className="tp-card-name">{tb(t.label)}</span>
                                                 <span className="tp-card-sub">{tb(t.description)}</span>
                                                 <span className={`tp-card-count ${t.asset_count ? "has" : ""}`}>
                                                     {t.asset_count ? tr("{{asset_count}} in inventory", { asset_count: t.asset_count }) : tr("No assets yet")}
@@ -349,7 +375,9 @@ export function TargetPicker({ mode = "audit", deviceType, assetId, onChange, er
                     <div className="tp-loading">{tr("Loading assets…")}</div>
                 ) : matched.length === 0 && other.length === 0 ? (
                     <div className="tp-empty">
-                        {tr("No {{target}} asset in your inventory yet - add it under Asset Management first.", { target: selected ? selected.label : "" })}
+                        {selected?.scope === "virtual"
+                            ? tr("No virtual machine in your inventory yet - add one under Asset Management, mark its asset type as virtual, or bring it in from a hypervisor under Auto Discovery.")
+                            : tr("No {{target}} asset in your inventory yet - add it under Asset Management first.", { target: selected ? tb(selected.label) : "" })}
                     </div>
                 ) : (
                     <div className="tp-asset-list" role="radiogroup" aria-label={tr("Asset")}>
@@ -373,7 +401,7 @@ export function TargetPicker({ mode = "audit", deviceType, assetId, onChange, er
                     <AssetIcon icon={selected.icon} size={36} color={CATEGORY_COLORS[selected.category]} monogram={selected.monogram} />
                     <div className="tp-summary-text">
                         <span>{(() => {
-                            const target = <b>{selected.label}{version ? ` ${versionText}` : ""}</b>;
+                            const target = <b>{tb(selected.label)}{version ? ` ${versionText}` : ""}</b>;
                             if (!chosenAsset) {
                                 return mode === "audit"
                                     ? tx("You are auditing {{target}} - choose an asset", { target })

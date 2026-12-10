@@ -9,6 +9,7 @@ test_topology.py / test_asset_deletion.py).
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -22,7 +23,7 @@ from app.core.database import engine
 from app.models.asset import Asset
 from app.models.asset_types import AssetType
 from app.models.user import User
-from app.modules.assets.hosting import requires_hosting
+from app.modules.assets.hosting import is_virtual_asset, requires_hosting
 from app.modules.assets.service import AssetService
 
 
@@ -100,6 +101,50 @@ def test_requires_hosting_false_for_infrastructure_types(type_name):
 def test_requires_hosting_does_not_false_positive_on_substrings():
     # "app" must not match words that merely contain it as a substring.
     assert requires_hosting("Happy Path Monitor") is False
+
+
+# ======================================================================
+# is_virtual_asset: what the audit/hardening virtual-machine targets offer
+# ======================================================================
+
+class _Asset:
+    """Just the two fields is_virtual_asset reads."""
+    def __init__(self, type_name=None, is_virtual=False, vm_bios_uuid=None):
+        self.vm_bios_uuid = vm_bios_uuid
+        self.asset_type = (SimpleNamespace(type_name=type_name, is_virtual=is_virtual)
+                           if type_name is not None else None)
+
+
+@pytest.mark.parametrize("asset", [
+    _Asset(type_name="Virtual Machine"),          # a VM by name
+    _Asset(type_name="Guest VM"),
+    _Asset(type_name="Virtual Server"),
+    _Asset(type_name="Anything", is_virtual=True),  # the type is marked virtual
+    _Asset(type_name="Server", vm_bios_uuid="421e0c1e-1e3a-4f7e-8f3a-1c2d3e4f5a6b"),  # read from a hypervisor
+    _Asset(type_name=None, vm_bios_uuid="421e0c1e"),  # no type, but it came from vCenter
+])
+def test_is_virtual_asset_true(asset):
+    assert is_virtual_asset(asset) is True
+
+
+@pytest.mark.parametrize("asset", [
+    _Asset(type_name="Physical Server"),
+    _Asset(type_name="Cisco Router"),
+    _Asset(type_name="Application"),   # hosted, but not a machine
+    _Asset(type_name="Database"),
+    _Asset(type_name=None),
+])
+def test_is_virtual_asset_false(asset):
+    assert is_virtual_asset(asset) is False
+
+
+def test_a_virtual_machine_type_is_also_one_by_name(db, user):
+    """The flag and the name agree: a type named "Virtual Machine" is virtual even without the flag,
+    which is how types created before the flag was added are read."""
+    asset = _make_asset(db, user, "Virtual Machine")
+    db.refresh(asset)
+    assert asset.is_virtual is True
+    assert _make_asset(db, user, "Physical Server").is_virtual is False
 
 
 # ======================================================================

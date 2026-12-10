@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Virtual machines are a service of their own in the audit and hardening pickers.**
+  A virtual machine is audited and hardened with its operating system's benchmark —
+  there is no separate CIS document for a guest — but it was only reachable by
+  picking "Windows Server" or "Linux" and hoping the asset was in the list.
+  - A new **Virtual machines** category holds **Windows virtual machine** and
+    **Linux virtual machine**, covering the same releases as the operating system's
+    own targets. The device types are shared, so a run started from either is the
+    same run against the same benchmark.
+  - Those two targets list only virtual machines. `GET /api/assets/` takes
+    `virtual=true|false`, and an asset counts as a virtual machine when its asset
+    type is marked virtual, its type name reads as one (VM, Virtual Machine, Virtual
+    Server — how types created before the flag are read), or it carries the BIOS uuid
+    written by the VMware sync.
+  - The asset rows in the picker carry a VM badge, and `AssetResponse.is_virtual`
+    exposes the same answer to the API.
+  - The picker now remembers the chosen target by id: "Windows virtual machine" and
+    "Windows Server" share their versions, so the device type alone could not tell
+    them apart.
+
 ## 2.9.0 — 2026-12-10
 
 ### Added

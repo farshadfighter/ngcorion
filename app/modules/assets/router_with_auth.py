@@ -140,6 +140,11 @@ def get_assets(
                     "type can't be determined (unknown) are returned; assets belonging to "
                     "a different known family are excluded.",
     ),
+    virtual: Optional[bool] = Query(
+        None,
+        description="true: only virtual machines; false: only assets that are not. Omit for both. "
+                    "Used by the audit/hardening picker's virtual-machine targets.",
+    ),
     current_user: User = Depends(require_permission("ASSET_LIST", "read")),
     db: Session = Depends(get_db)
 ):
@@ -149,12 +154,14 @@ def get_assets(
     Supports optional pagination via page and page_size query parameters.
     If pagination params are omitted, returns all results (backward compatible).
     Optionally filters by device_type so hardening/audit flows only list assets
-    matching the selected service/vendor (plus unknown-type assets).
+    matching the selected service/vendor (plus unknown-type assets), and by
+    `virtual` so a virtual-machine target lists only virtual machines.
     Users with read permission for ASSET_LIST can see all assets.
 
     """
     from sqlalchemy.orm import joinedload
     from app.models import Asset
+    from app.modules.assets.hosting import is_virtual_asset
 
     # Permission-based access, narrowed to the user's asset scope when they have one
     # (app/modules/asset_scope): a limited operator sees only the granted assets.
@@ -165,13 +172,17 @@ def get_assets(
 
     # Device-type filtering is a Python-side heuristic over free-text fields +
     # the asset_type relationship, so eager-load the type and filter in memory.
-    if device_type:
+    # The virtual filter is one too (it reads the type and the BIOS uuid).
+    if device_type or virtual is not None:
         from app.utils.device_classification import (
             normalize_device_type, infer_device_family, family_matches
         )
-        requested = normalize_device_type(device_type)
         assets = query.all()
-        assets = [a for a in assets if family_matches(infer_device_family(a), requested)]
+        if device_type:
+            requested = normalize_device_type(device_type)
+            assets = [a for a in assets if family_matches(infer_device_family(a), requested)]
+        if virtual is not None:
+            assets = [a for a in assets if is_virtual_asset(a) == virtual]
         if page is not None and page_size is not None:
             start = (page - 1) * page_size
             return assets[start:start + page_size]

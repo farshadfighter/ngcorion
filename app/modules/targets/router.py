@@ -14,6 +14,7 @@ from app.core.database import get_db
 from app.core.dependencies import get_current_user, require_permission
 from app.core.target_catalog import CATEGORIES, MODES, targets_for
 from app.models import Asset, User
+from app.modules.assets.hosting import is_virtual_asset
 from app.utils.device_classification import (
     LINUX_ROLE_FAMILIES, WINDOWS_ROLE_FAMILIES, infer_device_family, infer_device_variant,
 )
@@ -54,6 +55,9 @@ class CatalogTarget(BaseModel):
     # Empty for a family that does not declare editions (its benchmark covers the
     # family as a whole).
     editions: List[str] = []
+    # "any" (every asset of the family) or "virtual" (virtual machines only) -
+    # the picker narrows the asset list by it.
+    scope: str = "any"
 
 
 class CatalogCategory(BaseModel):
@@ -84,16 +88,26 @@ def get_catalog(
     require_permission("AUDITING" if mode == "audit" else "HARDENING", "read")(current_user=current_user, db=db)
 
     families, variants = Counter(), Counter()
+    virtual_families, virtual_variants = Counter(), Counter()
     for asset in db.query(Asset).options(joinedload(Asset.asset_type)).all():
         family = infer_device_family(asset)
+        variant = infer_device_variant(asset)
+        virtual = is_virtual_asset(asset)
         families[family] += 1
+        variants[variant] += 1
+        if virtual:
+            virtual_families[family] += 1
+            virtual_variants[variant] += 1
         # A domain controller (or another Windows role) is a Windows Server too.
         if family in WINDOWS_ROLE_FAMILIES:
             families["windows"] += 1
+            if virtual:
+                virtual_families["windows"] += 1
         # A Docker host or Kubernetes node is a Linux server too.
         if family in LINUX_ROLE_FAMILIES:
             families["linux"] += 1
-        variants[infer_device_variant(asset)] += 1
+            if virtual:
+                virtual_families["linux"] += 1
 
     targets = targets_for(mode)
     return Catalog(
@@ -105,10 +119,13 @@ def get_catalog(
                 id=t.id, label=t.label, description=t.description, category=t.category, family=t.family,
                 icon=t.icon, monogram=t.monogram, connects_via=t.connects_via, device_type=t.device_type,
                 versions=[CatalogVersion(device_type=v.device_type, label=v.label, group=v.group,
-                                         asset_count=variants[v.device_type]) for v in t.versions],
+                                         asset_count=(virtual_variants if t.scope == "virtual"
+                                                      else variants)[v.device_type])
+                          for v in t.versions],
                 keywords=list(t.keywords),
-                asset_count=families[t.family],
+                asset_count=(virtual_families if t.scope == "virtual" else families)[t.family],
                 editions=_editions_of(t.family),
+                scope=t.scope,
             )
             for t in targets
         ],
