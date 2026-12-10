@@ -5,9 +5,10 @@ is sent back with Set operation="update". Each fix is verified by running
 its rule again on a fresh collection.
 
 Changes that can cut off access - device access on the WAN zone, TLS for
-syslog - need confirmation. Multi-factor authentication, certificates,
-ports, rules' IPS policies, SNMP, syslog servers and backups need choices
-only the administrator can make and stay as guidance.
+syslog - need confirmation. The policy a rule runs is a name the operator
+supplies (IPS, zero-day), so it is applied to the rules the audit counts;
+multi-factor authentication, certificates, ports, SNMP, syslog servers and
+backups need choices only the administrator can make and stay as guidance.
 """
 
 from app.modules.benchmark.templates import HardeningTemplate, ParamMeta, TemplateSet
@@ -72,6 +73,31 @@ _add("3.7", "Log traffic on every allow rule", ["SFOS:rules-log"],
      warning="Log volume grows with the traffic those rules allow.")
 _add("4.1", "Turn on Advanced Threat Protection", ["SFOS:set ATP - ThreatProtectionStatus=Enable"])
 
+for _name, _label, _description, _example in (
+        ("IPS_POLICY", "IPS policy", "The Intrusion Prevention policy the WAN-facing allow rules run, "
+                                     "as it is named under Intrusion prevention > Policies.",
+         "WAN to DMZ"),
+        ("ZERO_DAY_POLICY", "Zero-day protection policy",
+         "The zero-day protection policy every allow rule runs, as it is named under Rules and "
+         "policies > Zero-day protection.", "DefaultProtection")):
+    TEMPLATES.param(ParamMeta(
+        name=_name, input_type="text", label=_label, description=_description, required=True,
+        validation=r"[A-Za-z0-9 ._-]{1,64}", placeholder=_example))
+
+# 5.4 and 4.2 are the same edit on a different field of the rule's NetworkPolicy:
+# the policy the rule runs is the operator's choice, the rules that carry it are
+# the ones the audit counts.
+_add("5.4", "Give every enabled allow rule the IPS policy the operator names",
+     ["SFOS:allow-rules NetworkPolicy/IntrusionPrevention '{IPS_POLICY}'"],
+     params=["IPS_POLICY"],
+     warning="Every rule that allows traffic now inspects it with this policy. A policy that is too "
+             "strict for a protocol the network relies on drops that traffic.")
+_add("4.2", "Give every enabled allow rule the zero-day protection policy the operator names",
+     ["SFOS:allow-rules NetworkPolicy/ZeroDayProtection '{ZERO_DAY_POLICY}'"],
+     params=["ZERO_DAY_POLICY"],
+     warning="Every allow rule now runs zero-day inspection; traffic the policy treats as suspicious "
+             "is held until it is scanned, which adds latency to the first request.")
+
 # 1.1.10 is the name the device reports; the audit rejects the shipped default,
 # so the operator supplies the name the firewall should carry.
 _add("1.1.10", "Name the firewall",
@@ -98,7 +124,6 @@ _GUIDANCE = {
     "3.4": "Backup & firmware > Backup and restore: schedule an encrypted backup to a remote destination.",
     "3.5": "Administration > Licensing: renew or remove every expired subscription.",
     "3.6": "Site-to-site VPN > IPsec connections: use main mode / IKEv2, never aggressive mode.",
-    "4.2": "Rules and policies: select a zero-day protection policy on every rule that allows traffic.",
     "4.3": "Email > General settings: enable zero-day protection in MTA mode.",
     "4.4": "Rules and policies: require the Security Heartbeat on the rules that protect endpoints.",
     "4.5": "Active threat response: enable the MDR threat feeds where the subscription provides them.",
@@ -108,7 +133,6 @@ _GUIDANCE = {
     "5.2": "Rules and policies > SSL/TLS inspection: attach an inspection rule to every policy that carries web "
            "traffic.",
     "5.3": "Applications > Application filter: block risk level 4 and 5 categories.",
-    "5.4": "Select an IPS policy on each rule that allows traffic from the WAN.",
     "5.5": "Web > Protection: publish the servers behind a WAF policy.",
     "5.6": "Email > Policies: enable antivirus, spam and zero-day protection for the mail flow.",
     "5.7": "Intrusion prevention > DoS and spoof protection: enable it on the WAN zone.",

@@ -94,6 +94,8 @@ class SophosConnection:
             return self.each(args[0], _parse(args[1:]))
         if op == "rules-log":
             return self.rules_log()
+        if op == "allow-rules":
+            return self.allow_rules(args[0], " ".join(args[1:]))
         raise SophosAPIError(f"unknown Sophos edit '{op}'")
 
     def set(self, entity: str, section: str, assignments: List[Tuple[str, str]]) -> str:
@@ -157,6 +159,35 @@ class SophosConnection:
                 self.api.set(el)
                 changed.append(el.findtext("Name"))
         return f"logging turned on for: {', '.join(changed) or 'none needed'}"
+
+    # The security policy a rule runs (IPS, zero-day) is a field of the rule's
+    # NetworkPolicy. Only enabled rules that accept traffic are touched: a rule
+    # that blocks something has nothing to inspect.
+    _RULE_FIELDS = {"NetworkPolicy/IntrusionPrevention", "NetworkPolicy/ZeroDayProtection"}
+
+    def allow_rules(self, path: str, value: str) -> str:
+        """Set one policy field on every enabled rule that allows traffic."""
+        if path not in self._RULE_FIELDS:
+            raise SophosAPIError(f"{path} is not a policy field a fix may set")
+        if not value:
+            raise SophosAPIError("a policy name is needed")
+        changed = []
+        for rule in self.api.get("FirewallRule"):
+            el = strip_transaction(rule)
+            policy = el.find("NetworkPolicy")
+            if policy is None or (policy.findtext("Action") or "").lower() != "accept":
+                continue
+            if (el.findtext("Status") or "Enable").lower() != "enable":
+                continue
+            node = child_path(el, path, create=False)
+            if node is None:
+                continue
+            if (node.text or "").strip() == value:
+                continue
+            node.text = value
+            self.api.set(el)
+            changed.append(el.findtext("Name"))
+        return f"rules changed: {', '.join(changed) or 'none needed'}"
 
     def check(self, rule_id: str) -> str:
         """Verify a fix: collect a fresh dump and evaluate one rule on it; prints PASS or FAIL with the

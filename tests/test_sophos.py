@@ -39,7 +39,8 @@ from fake_sophos import FakeSophos  # noqa: E402
 
 DUMP = (Path(__file__).parent / "mock_data" / "sophos" / "sfos20_fw01_sample_dump.txt").read_text()
 PARAMS = {"CONFIRM": "yes", "LOCKOUT_ATTEMPTS": "5", "MIN_PASSWORD_LENGTH": "14",
-          "HOSTNAME": "fw01.corp.example.com"}
+          "HOSTNAME": "fw01.corp.example.com", "IPS_POLICY": "WAN to DMZ",
+          "ZERO_DAY_POLICY": "DefaultProtection"}
 
 
 @pytest.fixture
@@ -200,7 +201,7 @@ class TestFixes:
             after = run(collect(conn))[1]
             assert all(after[cid] == "pass" for cid, r in results.items() if r["success"])
             assert sorted(k for k, v in after.items() if v == "fail") == [
-                "SOPHOS-1.1.6", "SOPHOS-1.2.1", "SOPHOS-4.2", "SOPHOS-5.10", "SOPHOS-5.4"]
+                "SOPHOS-1.1.6", "SOPHOS-1.2.1", "SOPHOS-5.10"]
 
     def test_only_named_fields_change(self, fw):
         with connectors.CONNECTORS["sophos_api"].open("127.0.0.1", creds(fw)) as conn:
@@ -288,10 +289,26 @@ class TestTemplates:
         assert set(TEMPLATES.templates) == expected
         v22 = [cid for cid, t in TEMPLATES.templates.items()
                if not t.manual_only and cid in {r.id for r in R.build_rules()}]
-        assert len(v22) == 9
+        assert len(v22) == 11
         assert all(TEMPLATES.templates[c].verify_statements == [f"SFOS:check {c}"] for c in v22)
-        for rid in ("SOPHOS-1.1.8", "SOPHOS-1.2.1", "SOPHOS-5.4"):
+        for rid in ("SOPHOS-1.1.8", "SOPHOS-1.2.1"):
             assert TEMPLATES.templates[rid].manual_only
+
+    def test_the_rule_policies_take_their_name_from_the_operator(self):
+        """4.2 and 5.4 are the same edit on two fields of the rule's
+        NetworkPolicy; which policy a rule runs is the operator's choice."""
+        assert TEMPLATES.missing("SOPHOS-5.4", {}) == ["IPS_POLICY"]
+        assert TEMPLATES.missing("SOPHOS-4.2", {}) == ["ZERO_DAY_POLICY"]
+        assert TEMPLATES.statements("SOPHOS-5.4", {"IPS_POLICY": "WAN to DMZ"}) == [
+            "SFOS:allow-rules NetworkPolicy/IntrusionPrevention 'WAN to DMZ'"]
+
+    def test_a_policy_field_a_fix_may_not_set_is_refused(self):
+        from app.modules.sophos.api import SophosAPIError
+        from app.modules.sophos.edit import SophosConnection
+        conn = SophosConnection.__new__(SophosConnection)
+        import pytest
+        with pytest.raises(SophosAPIError):
+            conn.allow_rules("NetworkPolicy/Action", "accept")
 
     def test_parameters(self):
         assert TEMPLATES.missing("SOPHOS-1.1.6", {}) == ["CONFIRM"]
