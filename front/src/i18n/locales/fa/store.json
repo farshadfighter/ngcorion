@@ -3,6 +3,7 @@
   "Account is inactive": "حساب کاربری غیرفعال است",
   "An error occurred": "خطایی رخ داد",
   "Analysis complete: {{finding_count}} finding(s) across {{asset_count}} asset(s).": "تحلیل تکمیل شد: {{finding_count}} یافته در {{asset_count}} دارایی.",
+  "Apache Tomcat": "Apache Tomcat",
   "Apache Web Server": "وب‌سرور Apache",
   "Approved {{count}}.": "{{count}} مورد تأیید شد.",
   "Approving the virtual machine failed": "تأیید ماشین مجازی انجام نشد",

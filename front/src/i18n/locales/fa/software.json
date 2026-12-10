@@ -1,4 +1,6 @@
 {
+  "SharePoint audit": "ممیزی SharePoint",
+  "Tomcat audit": "ممیزی Tomcat",
   "{{added}} added, {{updated}} updated, {{removed}} removed": "{{added}} اضافه، {{updated}} به‌روز، {{removed}} حذف",
   "{{count}} changes": "{{count, number}} تغییر",
   "{{count}} CVEs in the local database": "{{count, number}} CVE در پایگاه محلی",

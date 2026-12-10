@@ -1,4 +1,5 @@
 {
+  "VM": "VM",
   "{{asset_count}} in inventory": "{{asset_count}} در دارایی‌ها",
   "{{count}} results for \"{{query}}\"": "{{count, number}} نتیجه برای «{{query}}»",
   "{{displayPortCount}} ports": "{{displayPortCount}} پورت",
