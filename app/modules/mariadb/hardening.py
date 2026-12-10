@@ -33,6 +33,20 @@ TEMPLATES.param(ParamMeta(
     name="LOG_ERROR_PATH", input_type="text", label="Error log path",
     description="Absolute path of the error log, outside the data directory.",
     placeholder="/var/log/mysql/error.log", validation=r"/[A-Za-z0-9_./-]{1,200}"))
+TEMPLATES.param(ParamMeta(
+    name="ACCOUNT_USER", input_type="identifier", label="Account name",
+    description="The MariaDB account the fix changes, as mysql.user holds it.",
+    placeholder="repl"))
+TEMPLATES.param(ParamMeta(
+    name="ACCOUNT_HOST", input_type="text", label="Account host",
+    description="The host part of the account: a name, an address, a pattern such as 10.0.0.% or %.",
+    default="%", validation=r"[A-Za-z0-9_.%:-]{1,255}", placeholder="%"))
+TEMPLATES.param(ParamMeta(
+    name="ACCOUNT_PASSWORD", input_type="password", label="New password",
+    description="The password the account is given. The application that uses the account must be "
+                "updated with it.",
+    required=True, validation=r"[A-Za-z0-9._~!@#%^+=:*-]{16,128}",
+    placeholder="a-32-character-passphrase-goes-here"))
 
 _CONF_DIR = "/etc/mysql/mariadb.conf.d"
 _CONF_FILE = f"{_CONF_DIR}/99-ngcorion.cnf"
@@ -179,10 +193,25 @@ TEMPLATES.manual("MDB-2.3", "Use an option file or a prompt; never put a passwor
 TEMPLATES.manual("MDB-2.4", "Give each application its own account.")
 TEMPLATES.manual("MDB-2.5", "Generate a unique CA and certificate for this server (mariadb-install-db "
                             "--auth-root-authentication-method=normal, or your own CA).")
-TEMPLATES.manual("MDB-2.6", "SET GLOBAL default_password_lifetime = 365, then for every account whose "
-                            "password_lifetime is 0 or above 365 run ALTER USER <name>@'<host>' PASSWORD "
-                            "EXPIRE INTERVAL 365 DAY. A per-account lifetime needs a decision about that "
-                            "account, so this is not applied automatically.")
+
+# The global lifetime and the per-account ones are both part of the control: an
+# account carrying its own 0 or a value above 365 keeps failing it.
+TEMPLATES.add(HardeningTemplate(
+    check_id="MDB-2.6",
+    description="Expire every password within a year.",
+    statements=[SQL_PREFIX + "SET GLOBAL default_password_lifetime = 365",
+                _persist("default-password-lifetime", "365"),
+                SQL_PREFIX + "SET SESSION group_concat_max_len = 1048576",
+                SQL_PREFIX + "SELECT GROUP_CONCAT(CONCAT(QUOTE(User), '@', QUOTE(Host)) SEPARATOR ', ') "
+                             "INTO @u FROM mysql.user WHERE password_lifetime = 0 OR password_lifetime > 365; "
+                             "SET @s = IF(@u IS NULL, 'DO 0', "
+                             "CONCAT('ALTER USER ', @u, ' PASSWORD EXPIRE INTERVAL 365 DAY')); "
+                             "PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st"],
+    verify_statements=[SQL_PREFIX + "SELECT IF(@@default_password_lifetime BETWEEN 1 AND 365 AND "
+                                    "(SELECT COUNT(*) FROM mysql.user WHERE password_lifetime = 0 "
+                                    "OR password_lifetime > 365) = 0, 'PASS', 'FAIL')"],
+    warning="An account whose password is older than 365 days must change it at its next login.",
+))
 TEMPLATES.manual("MDB-2.7", "ALTER USER <name>@'<host>' ACCOUNT LOCK for the accounts that are not in use.")
 TEMPLATES.manual("MDB-2.8", "ALTER USER <name>@'localhost' IDENTIFIED VIA unix_socket for the local "
                             "administrative accounts.")
@@ -192,8 +221,31 @@ _option("2.9", "bind-address", "{BIND_ADDRESS}",
                 "option file is corrected; restart MariaDB to apply it.",
         params=["BIND_ADDRESS"])
 _set("2.10", "tls_version", "'TLSv1.2,TLSv1.3'", "Require TLS 1.2 or newer for every TLS connection.")
-TEMPLATES.manual("MDB-2.11", "ALTER USER <name>@'<host>' REQUIRE X509 (or SUBJECT/ISSUER) for the "
-                             "accounts that connect over the network.")
+
+# 2.11 and 8.2 judge every account that connects from somewhere other than the
+# machine itself, so the fix acts on all of them rather than on one named account.
+_MDB_REMOTE = "Host NOT IN ('localhost','127.0.0.1','::1')"
+
+
+def _remote_ssl_fix(clause: str) -> str:
+    return SQL_PREFIX + (
+        "SET SESSION group_concat_max_len = 1048576; "
+        "SELECT GROUP_CONCAT(CONCAT(QUOTE(User), '@', QUOTE(Host)) SEPARATOR ', ') INTO @u "
+        f"FROM mysql.user WHERE {_MDB_REMOTE} AND (ssl_type IS NULL OR ssl_type = ''); "
+        f"SET @s = IF(@u IS NULL, 'DO 0', CONCAT('ALTER USER ', @u, ' {clause}')); "
+        "PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st")
+
+
+TEMPLATES.add(HardeningTemplate(
+    check_id="MDB-2.11",
+    description="Require a client certificate from every remote account.",
+    statements=[_remote_ssl_fix("REQUIRE X509")],
+    verify_statements=[SQL_PREFIX + "SELECT IF((SELECT COUNT(*) FROM mysql.user WHERE "
+                                    f"{_MDB_REMOTE} AND (ssl_type IS NULL OR ssl_type NOT IN "
+                                    "('ANY','X509','SPECIFIED'))) = 0, 'PASS', 'FAIL')"],
+    warning="Every account that connects over the network must now present a client certificate "
+            "signed by the server's CA; a client without one is refused.",
+))
 _set("2.12", "ssl_cipher", "'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:"
                            "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384'",
      "Restrict the TLS cipher list to approved ECDHE suites.",
@@ -223,7 +275,17 @@ _mode("3.10", '"$(v file-key-management-filename)"', "750",
 
 TEMPLATES.manual("MDB-4.1", "Upgrade to the current MariaDB 10.11 minor release; minor releases carry "
                             "the security fixes.")
-TEMPLATES.manual("MDB-4.2", "DROP DATABASE test; after checking that nothing uses it.")
+_EXAMPLE_SCHEMAS = ("test", "employees", "sakila", "world")
+TEMPLATES.add(HardeningTemplate(
+    check_id="MDB-4.2",
+    description="Drop the example and test databases.",
+    statements=[SQL_PREFIX + "; ".join(f"DROP DATABASE IF EXISTS `{s}`" for s in _EXAMPLE_SCHEMAS)],
+    verify_statements=[SQL_PREFIX + "SELECT IF((SELECT COUNT(*) FROM information_schema.SCHEMATA "
+                                    "WHERE SCHEMA_NAME IN ("
+                                    + ", ".join(f"'{s}'" for s in _EXAMPLE_SCHEMAS)
+                                    + ")) = 0, 'PASS', 'FAIL')"],
+    warning="The test, employees, sakila and world schemas and their data are deleted.",
+))
 _drop("4.3", "allow-suspicious-udfs",
       "Remove allow-suspicious-udfs so a library without the expected symbols cannot be loaded as a UDF.",
       warning="A UDF that was loaded this way stays loaded until MariaDB restarts.")
@@ -274,24 +336,73 @@ _set("6.3", "log_warnings", "2", "Record aborted connections and refused access 
 _plugin("6.4", "server_audit", "Install and enable the server_audit plugin.")
 TEMPLATES.manual("MDB-6.5", "Load server_audit with FORCE_PLUS_PERMANENT (server_audit = "
                             "FORCE_PLUS_PERMANENT in the option file) and restart MariaDB.")
-TEMPLATES.manual("MDB-6.6", "Set encrypt_binlog = ON with the file key management plugin loaded, then "
-                            "restart MariaDB.")
+_option("6.6", "encrypt-binlog", "ON",
+        "Encrypt the binary and relay logs with the file key management plugin.",
+        warning="The file key management plugin must be configured first, or the server refuses to "
+                "start; restart MariaDB to apply it.")
 
 # ── 7 Authentication ─────────────────────────────────────────────────────
 
-TEMPLATES.manual("MDB-7.1", "ALTER USER <name> IDENTIFIED VIA mysql_native_password USING "
-                            "PASSWORD('<new>') for every account on mysql_old_password.")
-TEMPLATES.manual("MDB-7.2", "Remove password values from the option files; use a defaults file with mode "
-                            "600 and pass it with --defaults-file.")
-TEMPLATES.manual("MDB-7.3", "Move every account to unix_socket, ed25519 or another strong plugin: ALTER "
-                            "USER <name>@'<host>' IDENTIFIED VIA ed25519 USING PASSWORD('<new>').")
+_ACCOUNT = "'{ACCOUNT_USER}'@'{ACCOUNT_HOST}'"
+for _sec, _plugin_name in (("7.1", "mysql_native_password"), ("7.3", "ed25519")):
+    # 7.1 moves an account off mysql_old_password, 7.3 off any weak plugin; both
+    # need a new password, because the old hash cannot be carried across plugins.
+    TEMPLATES.add(HardeningTemplate(
+        check_id=f"MDB-{_sec}",
+        description="Move the account to a strong authentication plugin.",
+        statements=[SQL_PREFIX + f"ALTER USER {_ACCOUNT} IDENTIFIED VIA {_plugin_name} "
+                                  "USING PASSWORD('{ACCOUNT_PASSWORD}')"],
+        verify_statements=[SQL_PREFIX + f"SELECT IF((SELECT COUNT(*) FROM mysql.user WHERE "
+                                        f"User = '{{ACCOUNT_USER}}' AND Host = '{{ACCOUNT_HOST}}' "
+                                        f"AND plugin = '{_plugin_name}') = 1, 'PASS', 'FAIL')"],
+        parameters=["ACCOUNT_USER", "ACCOUNT_HOST", "ACCOUNT_PASSWORD"],
+        warning="The application that uses this account fails to connect until it is given the new "
+                "password." + (" The ed25519 plugin must be installed and the client must support it."
+                               if _plugin_name == "ed25519" else ""),
+    ))
+
+_PASSWORD_LINE = ("r=PASS; for F in " + _OPTION_FILES + "; do [ -f \"$F\" ] || continue; "
+                  "grep -qiE '^[[:space:]]*password[[:space:]]*=[[:space:]]*[^[:space:]]' \"$F\" "
+                  "&& r=FAIL; done; echo $r")
+TEMPLATES.add(HardeningTemplate(
+    check_id="MDB-7.2",
+    description="Remove passwords from the option files.",
+    statements=[optionfile.remove_option(_OPTION_FILES, "password")],
+    verify_statements=[_PASSWORD_LINE],
+    warning="A client that relied on the password in .my.cnf can no longer log in without it; move "
+            "the credentials to a defaults file only root can read first.",
+))
 _plugin("7.4", "simple_password_check", "Install simple_password_check and set the password policy.",
         extra=[SQL_PREFIX + "SET GLOBAL simple_password_check_minimal_length = 14",
                SQL_PREFIX + "SET GLOBAL strict_password_validation = ON",
                _persist("simple_password_check_minimal_length", "14"),
                _persist("strict_password_validation", "ON")])
-TEMPLATES.manual("MDB-7.5", "ALTER USER <name>@'%' ... to a specific host, or DROP the account.")
-TEMPLATES.manual("MDB-7.6", "DROP USER ''@'localhost' and every other account with an empty name.")
+
+# A wildcard host is fixed by renaming the account to the address it really
+# connects from; RENAME USER keeps the password, so the application keeps its
+# credential and only the host changes.
+TEMPLATES.add(HardeningTemplate(
+    check_id="MDB-7.5",
+    description="Replace the wildcard host with the address the account uses.",
+    statements=[SQL_PREFIX + "RENAME USER '{ACCOUNT_USER}'@'%' TO " + _ACCOUNT],
+    verify_statements=[SQL_PREFIX + "SELECT IF((SELECT COUNT(*) FROM mysql.user WHERE "
+                                    "User = '{ACCOUNT_USER}' AND Host = '%') = 0, 'PASS', 'FAIL')"],
+    parameters=["ACCOUNT_USER", "ACCOUNT_HOST"],
+    warning="Only rename it to an address the application really connects from; a client that "
+            "arrives from anywhere else is refused.",
+))
+TEMPLATES.add(HardeningTemplate(
+    check_id="MDB-7.6",
+    description="Drop every anonymous account.",
+    statements=[SQL_PREFIX + "SET SESSION group_concat_max_len = 1048576; "
+                             "SELECT GROUP_CONCAT(CONCAT(QUOTE(User), '@', QUOTE(Host)) SEPARATOR ', ') "
+                             "INTO @u FROM mysql.user WHERE User = ''; "
+                             "SET @s = IF(@u IS NULL, 'DO 0', CONCAT('DROP USER ', @u)); "
+                             "PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st"],
+    verify_statements=[SQL_PREFIX + "SELECT IF((SELECT COUNT(*) FROM mysql.user WHERE User = '') = 0, "
+                                    "'PASS', 'FAIL')"],
+    warning="A client that connects without a user name is refused.",
+))
 TEMPLATES.manual("MDB-7.7", "Install password_reuse_check and set password_reuse_check_interval.")
 
 # ── 8 Transport security ─────────────────────────────────────────────────
@@ -300,16 +411,36 @@ _set("8.1", "require_secure_transport", "ON",
      "Refuse every connection that does not use TLS.",
      warning="The server must already have ssl_cert, ssl_key and ssl_ca configured, or every "
              "connection, including the audit's own, is refused after this change.")
-TEMPLATES.manual("MDB-8.2", "ALTER USER <name>@'<host>' REQUIRE SSL for the accounts that connect over "
-                            "the network.")
+TEMPLATES.add(HardeningTemplate(
+    check_id="MDB-8.2",
+    description="Require TLS from every remote account.",
+    statements=[_remote_ssl_fix("REQUIRE SSL")],
+    verify_statements=[SQL_PREFIX + "SELECT IF((SELECT COUNT(*) FROM mysql.user WHERE "
+                                    f"{_MDB_REMOTE} AND (ssl_type IS NULL OR ssl_type NOT IN "
+                                    "('ANY','X509','SPECIFIED','SSL'))) = 0, 'PASS', 'FAIL')"],
+    warning="Every account that connects over the network must now use TLS; a client that cannot is "
+            "refused.",
+))
 TEMPLATES.manual("MDB-8.3", "Set max_connections and a per-account MAX_USER_CONNECTIONS for the "
                             "application accounts.")
 
 # ── 9 Replication security ───────────────────────────────────────────────
 
 TEMPLATES.manual("MDB-9.1", "Use TLS for replication: CHANGE MASTER TO ... MASTER_SSL=1, MASTER_SSL_CA=...")
-TEMPLATES.manual("MDB-9.2", "CHANGE MASTER TO MASTER_SSL_VERIFY_SERVER_CERT = 1 on the replica.")
-TEMPLATES.manual("MDB-9.3", "REVOKE SUPER FROM the replication account; it needs only REPLICATION SLAVE.")
+_set("9.2", "master_ssl_verify_server_cert", "ON",
+     "Make the replica verify the master's certificate.",
+     warning="The master must present a certificate the replica's CA signed, or replication stops.")
+TEMPLATES.add(HardeningTemplate(
+    check_id="MDB-9.3",
+    description="Remove SUPER from the replication account.",
+    statements=[SQL_PREFIX + f"REVOKE SUPER ON *.* FROM {_ACCOUNT}"],
+    verify_statements=[SQL_PREFIX + "SELECT IF((SELECT COUNT(*) FROM mysql.user WHERE "
+                                    "User = '{ACCOUNT_USER}' AND Host = '{ACCOUNT_HOST}' "
+                                    "AND Super_priv = 'N') = 1, 'PASS', 'FAIL')"],
+    parameters=["ACCOUNT_USER", "ACCOUNT_HOST"],
+    warning="A replication account that relied on SUPER (for example to set global variables from "
+            "the replica) loses that ability.",
+))
 TEMPLATES.manual("MDB-9.4", "Restrict the replication TLS ciphers with MASTER_SSL_CIPHER to the approved "
                             "list.")
 TEMPLATES.manual("MDB-9.5", "Require a client certificate from the replicas: MASTER_SSL_CA plus "

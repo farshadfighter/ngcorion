@@ -41,6 +41,21 @@ TEMPLATES.param(ParamMeta(
     name="LOG_ERROR_PATH", input_type="text", label="Error log path",
     description="Absolute path of the error log, outside the data directory.",
     placeholder="/var/log/mysql/error.log", validation=r"/[A-Za-z0-9_./-]{1,200}"))
+TEMPLATES.param(ParamMeta(
+    name="ACCOUNT_USER", input_type="identifier", label="Account name",
+    description="The MySQL account the fix changes, as mysql.user holds it. Leave the host empty "
+                "for an account that connects from one address; '%' means every address.",
+    placeholder="repl"))
+TEMPLATES.param(ParamMeta(
+    name="ACCOUNT_HOST", input_type="text", label="Account host",
+    description="The host part of the account: a name, an address, a pattern such as 10.0.0.% or %.",
+    default="%", validation=r"[A-Za-z0-9_.%:-]{1,255}", placeholder="%"))
+TEMPLATES.param(ParamMeta(
+    name="ACCOUNT_PASSWORD", input_type="password", label="New password",
+    description="The password the account is given. The application that uses the account must be "
+                "updated with it.",
+    required=True, validation=r"[A-Za-z0-9._~!@#%^+=:*-]{16,128}",
+    placeholder="a-32-character-passphrase-goes-here"))
 
 
 def _add(check_id, description, statements, verify, warning=None, params=(), restart=False):
@@ -277,6 +292,92 @@ _option("MYSQL-6.1", "log_error", "{LOG_ERROR_PATH}",
 _drop("MYSQL-6.4", "log-raw",
       "Remove log-raw so statements written to the general log stay hashed.",
       warning="Restart MySQL to apply it.")
+
+# ── settings and privileges that a live statement changes ────────────────
+
+_add("MYSQL-2.2.1", "Encrypt the binary and relay logs",
+     [sql("SET PERSIST binlog_encryption = ON")],
+     [check("@@global.binlog_encryption = 1")],
+     warning="The server needs a keyring component loaded, or the change is refused; without the key "
+             "the logs cannot be read after a restart.", params=["CONFIRM"])
+
+# 2.16 and 8.2 judge every account that connects from somewhere other than the
+# machine itself, so the fix acts on all of them rather than on one named account.
+_REMOTE = ("Host NOT IN ('localhost','127.0.0.1','::1') "
+           "AND User NOT IN ('mysql.session','mysql.sys','mysql.infoschema')")
+_remote_ssl_fix = sql(
+    "SET SESSION group_concat_max_len = 1048576; "
+    f"SELECT GROUP_CONCAT(CONCAT(QUOTE(User), '@', QUOTE(Host)) SEPARATOR ', ') INTO @u "
+    f"FROM mysql.user WHERE {_REMOTE} AND (ssl_type IS NULL OR ssl_type = ''); "
+    "SET @s = IF(@u IS NULL, 'DO 0', CONCAT('ALTER USER ', @u, ' REQUIRE X509')); "
+    "PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st")
+_remote_ssl_verify = check(
+    f"(SELECT COUNT(*) FROM mysql.user WHERE {_REMOTE} "
+    "AND (ssl_type IS NULL OR ssl_type NOT IN ('X509','SPECIFIED'))) = 0")
+_remote_ssl_warning = ("Every account that connects over the network must now present a client "
+                       "certificate signed by the server's CA; a client without one is refused.")
+for _remote_ssl_id in ("MYSQL-2.16", "MYSQL-8.2"):
+    _add(_remote_ssl_id, "Require a client certificate from every remote account",
+         [_remote_ssl_fix], [_remote_ssl_verify],
+         warning=_remote_ssl_warning, params=["CONFIRM"])
+
+_ACCOUNT = "'{ACCOUNT_USER}'@'{ACCOUNT_HOST}'"
+
+_add("MYSQL-7.3", "Give the account a password",
+     [sql(f"ALTER USER {_ACCOUNT} IDENTIFIED BY '{{ACCOUNT_PASSWORD}}'")],
+     [check(f"(SELECT COUNT(*) FROM mysql.user WHERE User = '{{ACCOUNT_USER}}' AND "
+            f"Host = '{{ACCOUNT_HOST}}' AND (authentication_string <> '' "
+            "OR plugin IN ('auth_socket','unix_socket'))) = 1")],
+     warning="The application that uses this account fails to connect until it is given the new "
+             "password. To keep an unused account instead, lock it with ACCOUNT LOCK.",
+     params=["ACCOUNT_USER", "ACCOUNT_HOST", "ACCOUNT_PASSWORD"])
+
+for _super_id in ("MYSQL-9.3", "MYSQL-9.4"):
+    _add(_super_id, "Remove SUPER from the replication account",
+         # 1141: the account does not hold SUPER, so there is nothing to remove.
+         [f"SQL[ok=1141]:REVOKE SUPER ON *.* FROM {_ACCOUNT}"],
+         [check(f"(SELECT COUNT(*) FROM mysql.user WHERE User = '{{ACCOUNT_USER}}' AND "
+                f"Host = '{{ACCOUNT_HOST}}' AND Super_priv = 'N') = 1")],
+         warning="A replication account that relied on SUPER (for example to set global variables "
+                 "from the replica) loses that ability.",
+         params=["ACCOUNT_USER", "ACCOUNT_HOST"])
+
+_PASSWORD_LINE = ("r=PASS; for F in " + _OPTION_FILES + "; do [ -f \"$F\" ] || continue; "
+                  "grep -qiE '^[[:space:]]*password[[:space:]]*=[[:space:]]*[^[:space:]]' \"$F\" "
+                  "&& r=FAIL; done; echo $r")
+_add("MYSQL-7.2", "Remove passwords from the option files",
+     [optionfile.remove_option(_OPTION_FILES, "password")],
+     [_PASSWORD_LINE],
+     warning="A client that relied on the password in .my.cnf can no longer log in without it; move "
+             "the credentials to a login path (mysql_config_editor) first.", params=["CONFIRM"])
+
+# A wildcard host is fixed by renaming the account to the address it really
+# connects from; RENAME USER keeps the password, so the application keeps its
+# credential and only the host changes.
+_WILDCARD = "'{ACCOUNT_USER}'@'%'"
+for _wildcard_id in ("MYSQL-7.6", "MYSQL-9.5"):
+    _add(_wildcard_id, "Replace the wildcard host with the address the account uses",
+         [sql(f"RENAME USER {_WILDCARD} TO '{_ACCOUNT}'")],
+         [check(f"(SELECT COUNT(*) FROM mysql.user WHERE User = '{{ACCOUNT_USER}}' "
+                "AND Host = '%') = 0")],
+         warning="Only rename it to an address the application really connects from; a client that "
+                 "arrives from anywhere else is refused.",
+         params=["ACCOUNT_USER", "ACCOUNT_HOST"])
+
+_add("MYSQL-2.17", "Allow only the approved TLS ciphers",
+     [sql("SET PERSIST ssl_cipher = 'ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:"
+          "ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:"
+          "ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305'")],
+     [check("@@global.ssl_cipher <> '' AND @@global.ssl_cipher NOT REGEXP "
+            "'NULL|RC4|3DES|EXPORT|MD5|aNULL|eNULL'")],
+     warning="A client that can only negotiate an older cipher suite can no longer connect.",
+     params=["CONFIRM"])
+
+# master_info_repository was removed in 8.0.23, where TABLE is the only value and
+# the check already reads as compliant; the fix only runs where it still exists.
+_add("MYSQL-9.3-MASTER-INFO", "Keep the replication metadata in a table",
+     [sql("SET PERSIST master_info_repository = 'TABLE'")],
+     [check("IFNULL(@@global.master_info_repository, 'TABLE') = 'TABLE'")])
 
 for _r in R.all_rules():
     if _r.id not in TEMPLATES.templates:

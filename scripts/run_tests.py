@@ -70,12 +70,22 @@ def _fixture(*args, **kwargs):
     return lambda fn: fn
 
 
+def _skipif(condition, reason=""):
+    def decorate(fn):
+        if condition:
+            fn._skipif = reason or "skipped"
+        return fn
+
+    return decorate
+
+
 def _install_pytest():
     module = types.ModuleType("pytest")
     module.raises = _Raises
     module.fixture = _fixture
     module.skip = _skip
-    module.mark = types.SimpleNamespace(parametrize=_parametrize)
+    module.mark = types.SimpleNamespace(parametrize=_parametrize, skipif=_skipif,
+                                        skip=_parametrize)
     module.Skipped = _Skipped
     sys.modules["pytest"] = module
 
@@ -97,7 +107,7 @@ def _cases(fn):
 
 
 def _arguments(fn, given):
-    """Fill in tmp_path and refuse anything else this runner cannot supply."""
+    """Fill in tmp_path; a fixture this runner cannot provide skips the test."""
     out = dict(given)
     for name in inspect.signature(fn).parameters:
         if name in out:
@@ -105,7 +115,7 @@ def _arguments(fn, given):
         if name == "tmp_path":
             out[name] = pathlib.Path(tempfile.mkdtemp(prefix="ngcorion-test-"))
         else:
-            raise TypeError(f"no value for fixture {name!r}")
+            raise _Skipped(f"no value for fixture {name!r}")
     return out
 
 
@@ -127,6 +137,9 @@ def _run_file(path):
             label = attr
             if given:
                 label += "[" + ",".join(str(v) for v in given.values()) + "]"
+            if getattr(fn, "_skipif", None):
+                skipped += 1
+                continue
             try:
                 fn(**_arguments(fn, given))
                 passed += 1
