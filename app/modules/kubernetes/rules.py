@@ -16,6 +16,7 @@ specific edition's PDF and can differ slightly from the edition in use.
 """
 
 import re
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
@@ -45,18 +46,41 @@ def node(d) -> Dict[str, str]:
     return out
 
 
-def _blocks(d, name) -> Dict[str, str]:
-    out, cur, buf = {}, None, []
-    for line in section(d, name).split("\n"):
+@lru_cache(maxsize=64)
+def _split_blocks(text: str) -> Tuple[Tuple[str, str], ...]:
+    """A section split on its `### name` markers, computed once per section text."""
+    out, cur, buf = [], None, []
+    for line in text.split("\n"):
         if line.startswith("### "):
             if cur:
-                out[cur] = "\n".join(buf).strip()
+                out.append((cur, "\n".join(buf).strip()))
             cur, buf = line[4:].strip(), []
         else:
             buf.append(line)
     if cur:
-        out[cur] = "\n".join(buf).strip()
-    return out
+        out.append((cur, "\n".join(buf).strip()))
+    return tuple(out)
+
+
+def _blocks(d, name) -> Dict[str, str]:
+    return dict(_split_blocks(section(d, name)))
+
+
+
+
+@lru_cache(maxsize=64)
+def parsed_yaml(text: str):
+    """A YAML document parsed once per text.
+
+    Every rule reads the same manifests and the same kubelet configuration, and the
+    manifests are tens of kilobytes: parsing them again for each of the 131 rules made
+    a single audit take minutes. The text is the cache key, so a different dump is a
+    different entry and nothing goes stale.
+    """
+    try:
+        return yaml.safe_load(text)
+    except yaml.YAMLError:
+        return None
 
 
 def manifest(d, comp) -> Dict[str, Any]:
@@ -65,10 +89,7 @@ def manifest(d, comp) -> Dict[str, Any]:
     text = _blocks(d, "MANIFESTS").get(comp, "")
     if not text or text == "MISSING":
         return {}
-    try:
-        data = yaml.safe_load(text)
-    except yaml.YAMLError:
-        return {}
+    data = parsed_yaml(text)
     return data if isinstance(data, dict) else {}
 
 
@@ -118,10 +139,7 @@ def kubelet_config(d) -> Dict[str, Any]:
     text = section(d, "KUBELET_CONFIG")
     if not text or text.strip() == "MISSING":
         return {}
-    try:
-        data = yaml.safe_load(text)
-    except yaml.YAMLError:
-        return {}
+    data = parsed_yaml(text)
     return data if isinstance(data, dict) else {}
 
 
@@ -171,10 +189,7 @@ def proxy_config(d) -> Optional[Dict[str, Any]]:
     text = section(d, "K8S_PROXY_CONFIG").strip()
     if not text or text == "NONE":
         return None
-    try:
-        data = yaml.safe_load(text)
-    except yaml.YAMLError:
-        return None
+    data = parsed_yaml(text)
     return data if isinstance(data, dict) else None
 
 
@@ -574,10 +589,7 @@ def _control_plane_config_rules(r: List[BenchmarkRule]) -> None:
 
 
 def _yaml(text):
-    try:
-        return yaml.safe_load(text)
-    except yaml.YAMLError:
-        return None
+    return parsed_yaml(text)
 
 
 def _node_rules(r: List[BenchmarkRule]) -> None:
