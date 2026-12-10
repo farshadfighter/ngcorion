@@ -26,15 +26,16 @@ def upgrade() -> None:
         'asset_inventory',
         sa.Column(
             'provided_services',
-            postgresql.JSON(astext_type=sa.Text()),
+            postgresql.JSONB(astext_type=sa.Text()),
             nullable=False,
-            server_default=sa.text("'[]'::json"),
+            server_default=sa.text("'[]'::jsonb"),
             comment='Services this asset provides, as audit/hardening target ids '
                     '(iis, active_directory, dns_server, mssql, ...)',
         ),
     )
     # "Which assets provide IIS?" is asked by the picker on every load; a GIN
-    # index answers it without reading every row.
+    # index answers it without reading every row. (jsonb, not json: the json
+    # type has no GIN operator class.)
     op.create_index(
         'ix_asset_inventory_provided_services',
         'asset_inventory',

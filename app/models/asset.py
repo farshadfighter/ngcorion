@@ -15,7 +15,7 @@ from typing import Optional, Dict, Any, List
 import re
 from app.core.database import Base
 from app.models.enums import StatusEnum, ConfidentialityLevelEnum, RiskLevelEnum
-from sqlalchemy.dialects.postgresql import JSON
+from sqlalchemy.dialects.postgresql import JSON, JSONB
 
 class Asset(Base):
     """
@@ -182,7 +182,7 @@ class Asset(Base):
     )
 
     provided_services = Column(
-        JSON,
+        JSONB,
         nullable=False,
         default=list,
         server_default="[]",
@@ -190,7 +190,8 @@ class Asset(Base):
                 "(app/core/asset_services.py: iis, active_directory, "
                 "dns_server, mssql, ...). The operator records them, and the "
                 "audit/hardening picker lists the asset under each one instead "
-                "of guessing the service from free text."
+                "of guessing the service from free text. JSONB, not JSON: it "
+                "is indexed (GIN) and json has no operator class for that."
     )
 
     owner_id = Column(
