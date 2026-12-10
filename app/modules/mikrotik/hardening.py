@@ -148,8 +148,6 @@ TEMPLATES.manual("MIKROTIK-3.5", "Configure the remote authentication server.")
 TEMPLATES.manual("MIKROTIK-5.2", "Enable SNMPv3 with SHA authentication and AES encryption.")
 TEMPLATES.manual("MIKROTIK-7.1", "Limit neighbour discovery to the trusted interfaces.")
 TEMPLATES.manual("MIKROTIK-7.2", "Disable every interface that is not in use.")
-TEMPLATES.manual("MIKROTIK-8.2", "Review every scheduled script; an unattended script is a "
-                                 "persistence path.")
 TEMPLATES.manual("MIKROTIK-8.3", "Run /system backup save and /export and copy the files off "
                                  "the device.")
 TEMPLATES.manual("MIKROTIK-8.4", "Remove the packages the device does not use.")

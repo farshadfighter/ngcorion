@@ -89,6 +89,23 @@ def test_no_scored_rule_is_left_without_a_fix():
 
 
 @pytest.mark.parametrize("spec", SPECS, ids=KEYS)
+def test_no_fix_is_replaced_by_a_later_registration(spec):
+    """A second registration for the same control replaces the first without a
+    word. Picking a better entry than the manual one is how a module is built, so
+    manual-then-fix is expected; a *fix* that gets replaced loses its statements
+    unless the module says the replacement is deliberate (``REPLACEMENTS``). The
+    source-order test below only sees ``check_id="..."``; a helper that takes the
+    id as its first argument hid the MariaDB binary-log fix from it, which is why
+    this one looks at what was actually registered."""
+    declared = set(getattr(spec.templates, "declared_replacements", frozenset()))
+    lost = [cid for cid, previous_was_manual in spec.templates.replaced
+            if not previous_was_manual and cid not in declared]
+    assert not lost, (
+        f"{spec.key} registers a fix and then replaces it, so the first one never "
+        f"runs: {sorted(lost)}")
+
+
+@pytest.mark.parametrize("spec", SPECS, ids=KEYS)
 def test_a_fix_is_never_overridden_by_a_later_manual_registration(spec):
     """``TemplateSet.templates`` is a plain dict, so a ``TEMPLATES.manual()`` line
     placed after the fix for the same control silently replaces it: the control

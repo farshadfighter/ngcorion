@@ -435,11 +435,16 @@ _option("6.1", "log_error", "{LOG_ERROR_PATH}",
         "Write the error log to a file the server owns instead of to stderr.",
         warning="The directory must exist and be writable by mysql; restart MariaDB to apply it.",
         params=["LOG_ERROR_PATH"])
-TEMPLATES.manual("MDB-6.2", "Set log_bin to a path outside /, /var and /usr, then restart MariaDB.")
 _set("6.3", "log_warnings", "2", "Record aborted connections and refused access in the error log.")
 _plugin("6.4", "server_audit", "Install and enable the server_audit plugin.")
-TEMPLATES.manual("MDB-6.5", "Load server_audit with FORCE_PLUS_PERMANENT (server_audit = "
-                            "FORCE_PLUS_PERMANENT in the option file) and restart MariaDB.")
+# FORCE_PLUS_PERMANENT is the load option the plugin is given, so the fix writes it
+# the same way the server reads it. A plugin loaded this way cannot be unloaded at
+# run time, which is the control; the restart is what puts it in effect.
+_option("6.5", "server_audit", "FORCE_PLUS_PERMANENT",
+        "Load the audit plugin so it cannot be unloaded at run time",
+        warning="With FORCE_PLUS_PERMANENT the plugin can only be removed by editing this option file and "
+                "restarting; UNINSTALL PLUGIN is refused. The server refuses to start if the plugin is "
+                "missing, so check it is installed before restarting.")
 _option("6.6", "encrypt-binlog", "ON",
         "Encrypt the binary and relay logs with the file key management plugin.",
         warning="The file key management plugin must be configured first, or the server refuses to "

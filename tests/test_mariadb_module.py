@@ -359,6 +359,30 @@ def test_every_automatic_fix_verifies_with_a_pass_or_fail_signal():
         assert "PASS" in joined and "FAIL" in joined, template.check_id
 
 
+def test_the_binary_log_and_the_audit_plugin_are_written_to_the_option_file():
+    """6.2 moves the binary log off the system partition and 6.5 loads the audit
+    plugin so it cannot be unloaded; both are start-up options, so both are written
+    to the option file and report a restart, not a running server.
+
+    6.2 used to be lost: a later ``TEMPLATES.manual("MDB-6.2", ...)`` replaced the
+    fix that had already been registered for it.
+    """
+    from app.modules.mariadb.hardening import TEMPLATES
+
+    binlog = TEMPLATES.get("MDB-6.2")
+    assert binlog is not None and not binlog.manual_only
+    assert binlog.requires_restart
+    assert TEMPLATES.missing("MDB-6.2", {}) == ["BINLOG_PATH"]
+    statement = TEMPLATES.statements("MDB-6.2", {"BINLOG_PATH": "/data/mysql-bin/log"})[0]
+    assert "log-bin" in statement and "/data/mysql-bin/log" in statement
+
+    audit = TEMPLATES.get("MDB-6.5")
+    assert audit is not None and not audit.manual_only
+    assert audit.requires_restart
+    statement = TEMPLATES.statements("MDB-6.5", {})[0]
+    assert "server-audit = FORCE_PLUS_PERMANENT" in statement
+
+
 class TestPrivilegeRevokes:
     """Section 5: the operator names the account; the fix removes the global
     grant the audit counts and reads the same column back."""

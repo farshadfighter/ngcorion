@@ -61,7 +61,7 @@ VMX_KEYS = ("isolation\\.tools\\.(copy|paste|dnd|diskShrink|diskWiper)\\.disable
             "log\\.rotateSize|log|mks\\.enable3d|virtualHW\\.version|"
             "(floppy|serial|parallel|usb)[0-9]*\\.present|(usb_xhci|ehci|ahci|sound|ide[0-9]+:[0-9]+|sata[0-9]+:[0-9]+)\\.present|"
             "ide[0-9]+:[0-9]+\\.deviceType|sata[0-9]+:[0-9]+\\.deviceType|"
-            "scsi[0-9]+:[0-9]+\\.mode|pciPassthru[0-9]+\\.present|"
+            "scsi[0-9]+:[0-9]+\\.mode|pciPassthru[0-9]+\\.present|sched\\.mem\\.pshare\\.enable|"
             # The ESXi 6.7 and 7 documents audit these VMX settings (a value the
             # document calls for is named there; the check reads it).
             "isolation\\.tools\\.ghi\\.(autologon|protocolhandler\\.info|trayicon)\\.disable|"

@@ -232,10 +232,27 @@ class TestPrivacy:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 104
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 106
         for rid in ("ESXI-3.1", "ESXI-3.20", "ESXI-8.1",
                 "ESXI-2.1", "ESXI-1.4", "ESXI-6.2.2"):
             assert TEMPLATES.templates[rid].manual_only, rid
+
+    def test_the_audio_device_and_page_sharing_are_switched_off(self):
+        """7.10 and 7.23 are Manual in the document because the VM owner decides
+        whether the device or the sharing is needed - but the state is readable and
+        the fix writes it. The evidence names the VMs either way."""
+        for cid, needle in (("ESXI-7.10", "(sound|hdaudio)"), ("ESXI-7.23", "sched.mem.pshare.enable")):
+            template = TEMPLATES.get(cid)
+            assert template is not None and not template.manual_only, cid
+            statement = TEMPLATES.statements(cid, {})[0]
+            assert needle in statement, cid
+            assert "FALSE" in statement, cid
+            assert "PASS" in TEMPLATES.verify_statements(cid, {})[0], cid
+        # Page sharing is on unless the key says otherwise, so a VM without the key
+        # is reported too; audio is reported only when a device is switched on.
+        vms = ("### web\nsound.present = \"TRUE\"\n### db\nsched.mem.pshare.enable = \"TRUE\"\n")
+        assert "web" in evidence(dump(VMS=vms), "ESXI-7.10")
+        assert "db" in evidence(dump(VMS=vms), "ESXI-7.23")
 
     def test_the_vlan_and_account_controls_take_their_value_from_the_operator(self):
         """5.9 and 5.10 act on a port group the host names, and the VLAN it

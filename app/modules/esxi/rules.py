@@ -567,8 +567,14 @@ def build_rules() -> List[BenchmarkRule]:
         offenders = vm_devices(pattern)
         _rule(r, sec, title, "medium", lambda d: not offenders(d),
               lambda d: f"{len(vms(d))} VMs; devices present: {_names(offenders(d))}", fix, ["VMS"], level=level)
+    # 7.10 and 7.23 stay Manual, as the document has them - whether a VM needs its
+    # audio device, or can afford to lose page sharing, is the VM owner's call. The
+    # evidence names the VMs either way, and the fix switches the setting.
     man("7.10", "Virtual machines must remove unnecessary audio devices", "low",
-        "Remove sound/audio devices from the VMs unless they are required.")
+        "Remove sound/audio devices from the VMs unless they are required.",
+        lambda d: "VMs with audio enabled: " + _names(
+            name for name, keys in vms(d).items() for k, v in keys.items()
+            if re.match(r"^(sound|hdaudio)\.present$", k) and _true(v)), sections=["VMS"])
     man("7.11", "Virtual machines must remove unnecessary AHCI devices", "low",
         "Remove AHCI controllers that no disk uses.")
     device_rule("7.12", "Virtual machines must remove unnecessary USB/XHCI devices",
@@ -594,7 +600,11 @@ def build_rules() -> List[BenchmarkRule]:
     _vm_rule(r, "7.22", "Virtual machines must deactivate virtual disk wiping operations", "medium",
              "isolation.tools.diskWiper.disable", _vm_true, False, "Set isolation.tools.diskWiper.disable = TRUE.")
     man("7.23", "Virtual machines must restrict sharing of memory pages with other VMs", "medium",
-        "Set sched.mem.pshare.enable = FALSE in the VM's advanced settings.")
+        "Set sched.mem.pshare.enable = FALSE in the VM's advanced settings.",
+        lambda d: "VMs sharing memory pages: " + _names(
+            name for name, keys in vms(d).items()
+            if keys.get("sched.mem.pshare.enable") is None or _true(keys["sched.mem.pshare.enable"])),
+        sections=["VMS"])
     _vm_rule(r, "7.24", "Virtual machines must not be able to obtain host information from the hypervisor", "medium",
              "tools.guestlib.enableHostInfo", _vm_false, True, "Set tools.guestlib.enableHostInfo = FALSE.")
     man("7.25", "Virtual machines must enable diagnostic logging", "low",

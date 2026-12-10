@@ -204,9 +204,23 @@ _schannel("7.6", "Enable TLS 1.2 for the server", "Protocols\\TLS 1.2\\Server", 
 for _sec, _c in (("7.7", "NULL"), ("7.8", "DES 56/56")):
     _schannel(_sec, f"Disable the {_c} cipher", f"Ciphers\\{_c}", {"Enabled": 0}, "$k.GetValue('Enabled') -eq 0",
               warning="Takes effect after a restart.")
-for _c in ("RC4 40/128", "RC4 56/128", "RC4 64/128", "RC4 128/128"):
-    _schannel("7.9", f"Disable the {_c} cipher", f"Ciphers\\{_c}", {"Enabled": 0}, "$k.GetValue('Enabled') -eq 0",
-              warning="Takes effect after a restart.")
+
+
+def _ciphers(sec, names, warning):
+    """One control that disables several ciphers: every key goes in the same
+    template. Registering a template per cipher under one id would keep only the
+    last one, and the other ciphers would stay enabled while the fix reported it
+    had run."""
+    TEMPLATES.add(HardeningTemplate(
+        check_id=f"IIS-{sec}",
+        description="Disable the " + ", ".join(names) + " ciphers",
+        statements=[_reg(f"Ciphers\\{c}", {"Enabled": 0}) for c in names],
+        verify_statements=[_reg_ok(f"Ciphers\\{c}", "$k.GetValue('Enabled') -eq 0") for c in names],
+        requires_restart=True, warning=warning))
+
+
+_ciphers("7.9", ("RC4 40/128", "RC4 56/128", "RC4 64/128", "RC4 128/128"),
+         warning="Takes effect after a restart.")
 _schannel("7.10", "Disable the AES 128/128 cipher", "Ciphers\\AES 128/128", {"Enabled": 0}, "$k.GetValue('Enabled') -eq 0",
           warning="Removes the AES-128 suites many clients prefer; clients without AES-256 suites fail. Takes effect after a restart.",
           confirm=True)
@@ -221,9 +235,8 @@ for _sec, _p in (("7.4E", "TLS 1.0"), ("7.5E", "TLS 1.1")):
               "$k.GetValue('Enabled') -ne 0 -and $k.GetValue('DisabledByDefault') -eq 0",
               warning=f"The IIS 7 document asks for {_p} to stay enabled; browsers and scanners flag it. "
                       "Takes effect after a restart.", confirm=True)
-for _c in ("RC2 40/128", "RC2 56/128", "RC2 128/128"):
-    _schannel("7.9RC2", f"Disable the {_c} cipher", f"Ciphers\\{_c}", {"Enabled": 0}, "$k.GetValue('Enabled') -eq 0",
-              warning="Takes effect after a restart.")
+_ciphers("7.9RC2", ("RC2 40/128", "RC2 56/128", "RC2 128/128"),
+         warning="Takes effect after a restart.")
 _schannel("7.11T3", "Disable the Triple DES 168 cipher", "Ciphers\\Triple DES 168", {"Enabled": 0},
           "$k.GetValue('Enabled') -eq 0",
           warning="Clients that only offer 3DES can no longer connect. Takes effect after a restart.", confirm=True)

@@ -193,6 +193,20 @@ class TestEditions:
         seven = {r.id for r in R.build_rules("CIS Microsoft IIS 7 Benchmark v1.8.0")}
         assert {"IIS-7.9RC2", "IIS-7.11T3", "IIS-3.11enc"} <= seven
 
+    def test_every_cipher_of_a_group_is_switched_off(self):
+        """7.9 and 7.9RC2 cover several ciphers each. Registering one template per
+        cipher under the same id kept only the last one, so three of the four RC4
+        ciphers stayed enabled while the fix reported that it had run."""
+        from app.modules.iis.hardening import TEMPLATES
+
+        rc4 = TEMPLATES.get("IIS-7.9")
+        assert not rc4.manual_only
+        assert len(rc4.statements) == 4 and len(rc4.verify_statements) == 4
+        for cipher in ("RC4 40/128", "RC4 56/128", "RC4 64/128", "RC4 128/128"):
+            assert any(f"Ciphers\\{cipher}" in s for s in rc4.statements), cipher
+        rc2 = TEMPLATES.get("IIS-7.9RC2")
+        assert len(rc2.statements) == 3
+
     def test_the_encryption_provider_control_reads_the_key_acl(self):
         ok = S.dump(IIS_CRYPTO=["BUILTIN\\Administrators", "NT AUTHORITY\\SYSTEM"])
         bad = S.dump(IIS_CRYPTO=["BUILTIN\\Administrators", "BUILTIN\\IIS_IUSRS"])

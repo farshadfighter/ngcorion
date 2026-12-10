@@ -575,3 +575,6 @@ AD_SPECIFIC_FIXES = frozenset({
     "AD-CIS-2.3.10.8", "AD-CIS-2.3.10.9", "AD-CIS-2.3.10.12", "AD-CIS-18.9.19.5",
     "AD-CIS-5.1",
 })
+# These replace the member-server template from the Windows module on purpose, so
+# the registry check that looks for a fix replaced by a later registration knows.
+TEMPLATES.declared_replacements = set(AD_SPECIFIC_FIXES)

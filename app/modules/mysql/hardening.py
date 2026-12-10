@@ -80,6 +80,17 @@ TEMPLATES.param(ParamMeta(
                 "updated with it.",
     required=True, validation=r"[A-Za-z0-9._~!@#%^+=:*-]{16,128}",
     placeholder="a-32-character-passphrase-goes-here"))
+# 8.3: how many connections this server may hold is a fact about its memory and
+# its clients, so neither number has a default.
+TEMPLATES.param(ParamMeta(
+    name="MAX_CONNECTIONS", input_type="number", label="Maximum connections",
+    description="Connections the server accepts at once (its max_connections).",
+    min_value=10, max_value=1000000, placeholder="500"))
+TEMPLATES.param(ParamMeta(
+    name="MAX_USER_CONNECTIONS", input_type="number", label="Maximum connections per account",
+    description="Connections one account may hold at once (the server-wide max_user_connections). "
+                "0 would mean no limit, which is what the control forbids.",
+    min_value=1, max_value=1000000, placeholder="50"))
 
 
 def _add(check_id, description, statements, verify, warning=None, params=(), restart=False):
@@ -641,6 +652,24 @@ _add("MYSQL-5.12", "Turn allow_nonexistent_definer off",
             "WHERE VARIABLE_NAME = 'allow_nonexistent_definer' AND VARIABLE_VALUE <> 'OFF') = 0")],
      warning="A dump that names a definer which does not exist can no longer be restored; create the "
              "definer account first.")
+
+# 7.9 and 8.3 are settings like any other: the first is a switch the benchmark
+# names outright, the second takes two numbers the operator gives. Neither has a
+# value the product could pick.
+_add("MYSQL-7.9", "Turn activate_all_roles_on_login off so each account activates only its own roles",
+     ["SQL[ok=1193]:SET PERSIST activate_all_roles_on_login = OFF"],
+     [check("(SELECT COUNT(*) FROM performance_schema.global_variables "
+            "WHERE VARIABLE_NAME = 'activate_all_roles_on_login' AND VARIABLE_VALUE <> 'OFF') = 0")],
+     warning="A user no longer gets every granted role at login; an account that relied on that has to be "
+             "given SET DEFAULT ROLE before it connects again.")
+_add("MYSQL-8.3", "Cap the server's connections and each account's share of them",
+     [sql("SET PERSIST max_connections = {MAX_CONNECTIONS}; "
+          "SET PERSIST max_user_connections = {MAX_USER_CONNECTIONS}")],
+     [check("@@global.max_connections = {MAX_CONNECTIONS} AND "
+            "@@global.max_user_connections = {MAX_USER_CONNECTIONS}")],
+     warning="A limit below what the applications need shows up as 'Too many connections' under load. "
+             "Sessions already open keep running; only new ones are refused.",
+     params=["MAX_CONNECTIONS", "MAX_USER_CONNECTIONS"])
 
 # Four controls the product does not yet change. MYSQL-1.4 is not a setting at
 # all: the variable is in the environment of a process something else started, and

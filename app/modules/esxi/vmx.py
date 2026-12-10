@@ -78,6 +78,7 @@ def _sh(text: str) -> str:
 DEVICES = {
     "pciPassthru": r"pciPassthru[0-9]+",
     "usb": r"(usb|usb_xhci|ehci)",
+    "sound": r"(sound|hdaudio)",
     "serial": r"serial[0-9]*",
     "parallel": r"parallel[0-9]*",
     "ide": r"(ide|sata)[0-9]+:[0-9]+",

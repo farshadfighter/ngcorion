@@ -321,11 +321,11 @@ _VMX_WARNING = ("The value is written to every VM's .vmx file. A powered-on VM r
                 "powers off, so power the VMs off first; the fix names the VMs it could not reach.")
 
 
-def _vmx_fix(sec: str, description: str, key: str, value: str) -> None:
+def _vmx_fix(sec: str, description: str, key: str, value: str, warning: str = _VMX_WARNING) -> None:
     TEMPLATES.add(HardeningTemplate(
         check_id=f"ESXI-{sec}", description=description,
         statements=[vmx.set_key(key, value)], verify_statements=[vmx.check_key(key, value)],
-        warning=_VMX_WARNING))
+        warning=warning))
 
 
 # The flags: TRUE is the value the control asks for, FALSE is the one it forbids.
@@ -367,10 +367,19 @@ for _sec, _key, _value in (
         ("VM-VNC", "RemoteDisplay.vnc.enabled", "FALSE")):
     _vmx_fix(_sec, f"Set {_key} = {_value} on every virtual machine", _key, _value)
 
+# 7.23: page sharing is what the hypervisor does by default, so the fix has to
+# write the value rather than remove a key, and the cost is real memory.
+_vmx_fix("7.23", "Set sched.mem.pshare.enable = FALSE on every virtual machine",
+         "sched.mem.pshare.enable", "FALSE",
+         warning="The host stops detecting identical memory pages, so the same workload needs more "
+                 "physical memory - often noticeably more on a host that runs many cloned guests. "
+                 + _VMX_WARNING)
+
 # Devices a VM does not need are switched off rather than removed: the device
 # number differs per VM, and a key that is absent falls back to the VM's default.
 for _sec, _devices in (
         ("7.7", "pciPassthru"),
+        ("7.10", "sound"),
         ("7.12", "usb"),
         ("7.13", "serial"),
         ("7.14", "parallel"),

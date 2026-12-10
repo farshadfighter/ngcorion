@@ -10,7 +10,7 @@ been validated against the parameter's metadata first.
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.hardening_param_security import ParameterSecurityError
 
@@ -90,9 +90,25 @@ class TemplateSet:
     def __init__(self):
         self.templates: Dict[str, HardeningTemplate] = {}
         self.params: Dict[str, ParamMeta] = {}
+        # Every id that was registered more than once, as (id, whether the entry it
+        # replaced was the manual one). The dict keeps the last registration, so a
+        # second one silently replaces the first - which is how a fix disappears
+        # behind a later ``manual()`` for the same control. The list makes that
+        # visible to the test suite instead of leaving it to be spotted in the
+        # report.
+        self.replaced: List[Tuple[str, bool]] = []
+        # The ids a module means to replace on purpose, because its own template is
+        # the right one for that platform (the domain controller's registry path,
+        # for instance). Everything else that replaces a fix is a mistake.
+        self.declared_replacements: set = set()
 
     # ── registration ──
     def add(self, template: HardeningTemplate) -> HardeningTemplate:
+        previous = self.templates.get(template.check_id)
+        if previous is not None:
+            entry = (template.check_id, previous.manual_only)
+            if entry not in self.replaced:
+                self.replaced.append(entry)
         self.templates[template.check_id] = template
         return template
 

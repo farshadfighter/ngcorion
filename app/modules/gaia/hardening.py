@@ -88,6 +88,32 @@ _cmds("4.3", "Keep audit logs locally and remotely",
       ["set syslog auditlogs add {SYSLOG_HOST} logswitch on"], params=["SYSLOG_HOST"])
 _cmds("4.4", "Set the time zone", ["set timezone {TIMEZONE}"], params=["TIMEZONE"])
 _cmds("5.2", "Use SNMPv3", ["set snmp agent version 3"])
+# 5.3: the audit wants the v3 user to authenticate and to encrypt, which means a
+# user name and two secrets only the site has. The fix creates that user; the
+# passwords are never echoed back, and the verdict comes from re-reading the
+# device's configuration, so a build that rejects the sub-command reports that it
+# did not land instead of claiming success.
+TEMPLATES.param(ParamMeta(
+    name="SNMP_USER", input_type="text", label="SNMPv3 user name",
+    description="The user the monitoring station authenticates as.",
+    required=True, validation=r"[A-Za-z0-9_.@-]{1,32}", placeholder="monitoring"))
+TEMPLATES.param(ParamMeta(
+    name="SNMP_AUTH_PASSWORD", input_type="password", label="Authentication password",
+    description="The user's authentication secret. It is written to the device's configuration and never "
+                "shown again.",
+    required=True, validation=r"[A-Za-z0-9._~!@#%^+=:*-]{8,64}"))
+TEMPLATES.param(ParamMeta(
+    name="SNMP_PRIV_PASSWORD", input_type="password", label="Privacy password",
+    description="The user's encryption secret, for the encrypted SNMPv3 sessions the control asks for.",
+    required=True, validation=r"[A-Za-z0-9._~!@#%^+=:*-]{8,64}"))
+_cmds("5.3", "Create the SNMPv3 user that authenticates and encrypts",
+      ["set snmp agent version 3",
+       "add snmp usm user {SNMP_USER} authentication-method sha256 "
+       "authentication-password {SNMP_AUTH_PASSWORD} privacy-method aes "
+       "privacy-password {SNMP_PRIV_PASSWORD}"],
+      params=["SNMP_USER", "SNMP_AUTH_PASSWORD", "SNMP_PRIV_PASSWORD"],
+      warning="Adding the same user twice is refused by the device. Both secrets are stored in the "
+              "device's configuration, so every configuration backup now holds them.")
 # 5.1: the community string is a secret of the site, so the operator names it
 # and the fix deletes that one. A device with several keeps failing the control
 # until each is removed; the run says which are left.
@@ -115,7 +141,6 @@ TEMPLATES.manual("GAIA-3.1", "Give every account a password.")
 TEMPLATES.manual("GAIA-3.5", "Give each administrator their own account and remove generic ones.")
 TEMPLATES.manual("GAIA-3.6", "Assign the adminRole or a narrower role.")
 TEMPLATES.manual("GAIA-3.7", "Require MFA for every administrator through the AAA server.")
-TEMPLATES.manual("GAIA-5.3", "Configure the SNMPv3 user with authentication and privacy.")
 TEMPLATES.manual("GAIA-7.1", "Disable every interface that is not in use.")
 TEMPLATES.manual("GAIA-7.2", "Keep the management interface on its own VLAN.")
 TEMPLATES.manual("GAIA-7.3", "Enable anti-spoofing on every external interface.")
