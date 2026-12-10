@@ -117,6 +117,14 @@ _add("1.1", "Set the SSH login banner",
      ["$config['system']['ssh']['sshbanner'] = '{BANNER_TEXT}';"],
      params=["BANNER_TEXT"], reload=True)
 
+_add("1.2", "Register the device with AutoConfigBackup",
+     ["if (!is_array($config['system']['acb'])) { $config['system']['acb'] = array(); }",
+      "$config['system']['acb']['enable'] = '';"],
+     reload=True,
+     warning="The device uploads an encrypted copy of its configuration to Netgate's service on every "
+             "change, so a copy of the firewall's configuration leaves the site. Check that this is allowed "
+             "here before enabling it; the device has to be registered with the service afterwards.")
+
 _add("1.3", "Set the message of the day",
      ["$config['system']['motd'] = '{MOTD_TEXT}';"],
      params=["MOTD_TEXT"])
