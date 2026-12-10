@@ -269,6 +269,30 @@ _add("5.4.3", "Give every OpenVPN server a TLS key",
              "configuration now holds a secret.",
      confirm=True, reload=True)
 
+TEMPLATES.param(ParamMeta(
+    name="CERT_REF", input_type="text", label="Certificate reference",
+    description="The internal id of the CA-signed certificate the VPN portal should present, as the "
+                "certificate's own page in certificate manager shows it in the URL.",
+    required=True, validation=r"[A-Za-z0-9]{8,40}", placeholder="5f2a9c7d1e4b8a3c6d0f2b7e"))
+
+# 5.4.2: the portal keeps presenting whatever certificate the server carries. The
+# operator names the CA-signed one; every OpenVPN server is pointed at it.
+_add("5.4.2", "Present the CA-signed certificate the operator names on every OpenVPN server",
+     ["if (empty($config['openvpn']['openvpn-server'])) {",
+      "  fwrite(STDERR, 'this device has no OpenVPN server to change'); exit(1);",
+      "}",
+      "$c = false;",
+      "if (!empty($config['cert'])) {",
+      "  foreach ($config['cert'] as $cert) { if ($cert['refid'] === '{CERT_REF}') { $c = true; } }",
+      "}",
+      "if (!$c) { fwrite(STDERR, 'no certificate with that reference is on this device'); exit(1); }",
+      "foreach ($config['openvpn']['openvpn-server'] as &$s) { $s['certref'] = '{CERT_REF}'; }",
+      "unset($s);"],
+     params=["CERT_REF"], confirm=True, reload=True,
+     warning="Every client of those VPN servers may be asked to trust the new certificate; a client "
+             "that pinned the old one refuses to connect until it is updated. The certificate's key "
+             "must match the CA the clients trust.")
+
 _add("6.1", "Send the logs to a remote syslog server",
      ["if (!is_array($config['syslog'])) { $config['syslog'] = array(); }",
       "$config['syslog']['enable'] = '';",
@@ -294,7 +318,6 @@ _GUIDANCE = {
     "4.1.6": "Restrict the ICMP rules to the sources that need them and rate-limit echo requests.",
     "5.1.3": "Install NET-SNMP and configure SNMPv3 users; remove every v1/v2c community.",
     "5.4.1": "System > User Manager > Authentication Servers: authenticate VPN users against the directory.",
-    "5.4.2": "VPN > OpenVPN: select a CA-signed certificate instead of the default one.",
 }
 
 from . import rules as R  # noqa: E402 - the guidance follows the rule ids

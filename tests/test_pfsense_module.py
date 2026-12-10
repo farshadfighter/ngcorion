@@ -257,6 +257,20 @@ def test_the_openvpn_tls_key_is_minted_on_the_device():
     assert template.warning and "client" in template.warning.lower()
 
 
+def test_the_openvpn_portal_takes_the_certificate_the_operator_names():
+    """5.4.2: the reference of a certificate already on the device is the one
+    fact the product does not hold; pointing each server at it is the fix."""
+    from app.modules.pfsense.hardening import TEMPLATES
+
+    template = TEMPLATES.get("PFSENSE-5.4.2")
+    assert not template.manual_only and template.verify_by_reaudit
+    assert template.parameters == ["CONFIRM", "CERT_REF"]
+    statement = TEMPLATES.statements(
+        "PFSENSE-5.4.2", {"CERT_REF": "5f2a9c7d1e4b8a3c6d0f2b7e", "CONFIRM": "yes"})[0]
+    assert "no certificate with that reference" in statement
+    assert "$s['certref'] = '5f2a9c7d1e4b8a3c6d0f2b7e';" in statement
+
+
 def test_remote_logging_is_a_setting_the_product_writes():
     """The server address is a value the operator holds; enabling it and
     pointing it at that address is not a decision the product has to make."""
