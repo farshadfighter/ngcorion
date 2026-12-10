@@ -306,15 +306,20 @@ class TestPrivacy:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 50
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 52
 
     @pytest.mark.parametrize("rid", ["DKR-2.2", "DKR-2.4", "DKR-2.5", "DKR-2.10", "DKR-2.15"])
     def test_disruptive_changes_need_confirmation(self, rid):
         assert TEMPLATES.missing(rid, {}) == ["CONFIRM"]
 
     def test_no_shell_text_reads_as_a_parameter(self):
+        """Brace text in a shell statement must be a parameter the template
+        declares - never a `${var}` or a `{{.Info}}` the engine would try to
+        substitute. The two fixes that take a value declare it."""
         for cid, t in TEMPLATES.templates.items():
-            assert not [m for s in t.statements + t.verify_statements for m in PLACEHOLDER_RE.findall(s)], cid
+            allowed = {"{" + p + "}" for p in t.parameters}
+            found = {m for s in t.statements + t.verify_statements for m in PLACEHOLDER_RE.findall(s)}
+            assert found <= allowed, (cid, sorted(found - allowed))
 
     def test_runtime_findings_are_guidance_only(self):
         assert all(TEMPLATES.templates[r.id].manual_only for r in R.all_rules() if r.section.startswith("5."))
@@ -580,3 +585,33 @@ class TestSwarmAutoLock:
     def test_a_host_outside_a_swarm_passes(self):
         assert "not part of a swarm" in TEMPLATES.get("DKR-7.5").statements[0]
         assert "echo PASS" in TEMPLATES.get("DKR-7.5").verify_statements[0]
+
+
+class TestDaemonSettingsThatNeedAValue:
+    """2.8 and 2.14 are daemon.json settings whose value only the operator
+    knows: the certificate paths and the log server."""
+
+    def test_the_tls_fix_takes_the_three_paths_and_does_nothing_without_a_listener(self):
+        t = TEMPLATES.get("DKR-2.8")
+        assert TEMPLATES.missing("DKR-2.8", {}) == ["DOCKER_TLS_CA", "DOCKER_TLS_CERT", "DOCKER_TLS_KEY",
+                                                    "CONFIRM"]
+        stmt = t.statements[0]
+        # a host that only listens on the local socket already passes
+        assert "no TCP listener to secure" in stmt
+        assert "tlsverify" in stmt and "dockerd --validate" in stmt
+
+    def test_the_tls_fix_refuses_a_path_that_is_not_a_path(self):
+        from app.core.hardening_param_security import ParameterSecurityError
+        with pytest.raises(ParameterSecurityError):
+            TEMPLATES.statements("DKR-2.8", {"DOCKER_TLS_CA": "/etc/x; rm -rf /", "DOCKER_TLS_CERT": "/a",
+                                             "DOCKER_TLS_KEY": "/b", "CONFIRM": "yes"})
+
+    def test_the_log_fix_names_the_server_the_operator_gives(self):
+        stmt = TEMPLATES.statements("DKR-2.14", {"SYSLOG_ADDRESS": "tcp://10.0.0.20:514", "CONFIRM": "yes"})[0]
+        assert "tcp://10.0.0.20:514" in stmt and "log-driver" in stmt
+        assert TEMPLATES.missing("DKR-2.14", {}) == ["SYSLOG_ADDRESS", "CONFIRM"]
+
+    def test_a_log_address_that_is_not_a_server_is_refused(self):
+        from app.core.hardening_param_security import ParameterSecurityError
+        with pytest.raises(ParameterSecurityError):
+            TEMPLATES.statements("DKR-2.14", {"SYSLOG_ADDRESS": "file:///etc/passwd", "CONFIRM": "yes"})

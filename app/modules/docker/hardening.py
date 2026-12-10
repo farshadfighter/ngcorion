@@ -31,15 +31,32 @@ TEMPLATES.param(ParamMeta(
     name="CONFIRM", input_type="select", label="Confirm the change",
     description="This change has side effects described in the check's warning. Choose 'yes' to apply it.",
     required=True, options=["yes"]))
+TEMPLATES.param(ParamMeta(
+    name="DOCKER_TLS_CA", input_type="text", label="CA certificate",
+    description="The CA that signed the daemon's certificate, as a path on the Docker host.",
+    placeholder="/etc/docker/tls/ca.pem", validation=r"/[A-Za-z0-9_./-]{1,200}"))
+TEMPLATES.param(ParamMeta(
+    name="DOCKER_TLS_CERT", input_type="text", label="Daemon certificate",
+    description="The certificate the daemon presents to clients, as a path on the Docker host.",
+    placeholder="/etc/docker/tls/server-cert.pem", validation=r"/[A-Za-z0-9_./-]{1,200}"))
+TEMPLATES.param(ParamMeta(
+    name="DOCKER_TLS_KEY", input_type="text", label="Daemon key",
+    description="The private key of the daemon certificate, readable only by root, as a path on the host.",
+    placeholder="/etc/docker/tls/server-key.pem", validation=r"/[A-Za-z0-9_./-]{1,200}"))
+TEMPLATES.param(ParamMeta(
+    name="SYSLOG_ADDRESS", input_type="text", label="Remote log server",
+    description="Where the daemon sends container logs, as scheme://host:port.",
+    placeholder="tcp://10.0.0.20:514",
+    validation=r"(?:udp|tcp|tcp\+udp)://[A-Za-z0-9._-]{1,64}:\d{1,5}"))
 
 RESTART = ("Takes effect when the Docker daemon restarts (systemctl restart docker); running containers stop "
            "then unless live-restore is enabled.")
 
 
-def _add(sec, description, statements, verify, warning=None, confirm=False, restart=False):
+def _add(sec, description, statements, verify, warning=None, confirm=False, restart=False, params=()):
     TEMPLATES.add(HardeningTemplate(
         check_id=f"DKR-{sec}", description=description, statements=statements, verify_statements=verify,
-        parameters=["CONFIRM"] if confirm else [], warning=warning, requires_restart=restart))
+        parameters=list(params) + (["CONFIRM"] if confirm else []), warning=warning, requires_restart=restart))
 
 
 # 1.1.x audit rules ──────────────────────────────────────────────────────
@@ -101,10 +118,10 @@ def daemon_json_check(expr: str) -> str:
 
 
 def _daemon(sec, description, updates=None, remove=(), flags=(), check="True", warning=None, confirm=False,
-            restart=True):
+            restart=True, params=()):
     _add(sec, description, [daemon_json_edit(updates, remove, flags)], [daemon_json_check(check)],
          warning=" ".join(x for x in (warning, RESTART if restart else None) if x) or None,
-         confirm=confirm, restart=restart)
+         confirm=confirm, restart=restart, params=params)
 
 
 _daemon("2.2", "Disable inter-container communication on the default bridge (icc: false)",
@@ -135,6 +152,33 @@ _daemon("2.17", "Disable the userland proxy", {"userland-proxy": False}, flags=[
         warning="Published ports are forwarded with iptables (hairpin NAT) instead of docker-proxy.")
 _daemon("2.19", "Turn experimental features off", {"experimental": False}, flags=["experimental"],
         check="not d.get('experimental')")
+
+# 2.8 only means something where the daemon has a TCP listener: a host that
+# listens on the local socket alone already passes, and writing TLS settings for
+# a listener that does not exist changes nothing. The fix says so instead of
+# pretending to have fixed the host.
+_add("2.8", "Require a client certificate on the daemon's TCP listener",
+     ["ps -eo args 2>/dev/null | grep '[d]ockerd' | grep -qE -- '(-H|--host)[= ]tcp://' || "
+      "{ echo 'the daemon listens on the local socket only: there is no TCP listener to secure' >&2; exit 0; }; "
+      + daemon_json_edit({"tlsverify": True, "tlscacert": "{DOCKER_TLS_CA}",
+                          "tlscert": "{DOCKER_TLS_CERT}", "tlskey": "{DOCKER_TLS_KEY}"},
+                         flags=["tlsverify", "tlscacert", "tlscert", "tlskey"])],
+     [daemon_json_check("d.get('tlsverify') is True and d.get('tlscacert') and d.get('tlscert') "
+                        "and d.get('tlskey')")],
+     warning="Every client that reaches the daemon over TCP must present a certificate signed by that CA, "
+             "or it is refused: docker CLI, CI runners and orchestration tools all need theirs first.",
+     confirm=True, params=["DOCKER_TLS_CA", "DOCKER_TLS_CERT", "DOCKER_TLS_KEY"])
+
+# 2.14: the daemon sends container logs to the server the operator names. The
+# driver changes on the next start, so a restart is part of the fix.
+_daemon("2.14", "Send container logs to the remote server the operator names",
+        {"log-driver": "syslog", "log-opts": {"syslog-address": "{SYSLOG_ADDRESS}"}},
+        flags=["log-driver", "log-opts"],
+        check="d.get('log-driver') == 'syslog' and (d.get('log-opts') or {}).get('syslog-address')",
+        warning="Containers write their logs to the remote server instead of the local json-file; the lines "
+                "already written locally are not sent. A server that does not answer delays container "
+                "start-up and, with syslog, a full buffer drops lines.",
+        confirm=True, params=["SYSLOG_ADDRESS"])
 
 # live-restore is the one daemon option applied with a reload, so it is
 # verified on what the daemon reports, not only on the file.
