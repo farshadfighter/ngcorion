@@ -39,11 +39,16 @@ SECTIONS: Dict[str, Iterable[str]] = {
     "PANOS_RULES": ("set rulebase security rules ",),
     "PANOS_DECRYPT": ("set rulebase decryption ", "set shared decryption ", "set decryption "),
     "PANOS_PROFILES": ("set shared profiles ", "set profiles "),
-    "PANOS_SERVER_PROFILES": ("set shared server-profiles ", "set server-profiles "),
+    # PAN-OS prints `server-profile` in some releases and `server-profiles` in
+    # others; both spellings are collected so a check never reads an empty slice
+    # because of the wording of the path.
+    "PANOS_SERVER_PROFILES": ("set shared server-profile ", "set shared server-profiles ",
+                              "set server-profile ", "set server-profiles "),
     "PANOS_LOGSET": ("set shared log-settings ", "set log-settings "),
     "PANOS_CONTENT": ("set shared content-id ", "set content-id ",
                       "set deviceconfig system content-id ", "set deviceconfig setting content-id "),
-    "PANOS_AUTH": ("set shared authentication-profile ", "set authentication-profile "),
+    "PANOS_AUTH": ("set shared authentication-profile ", "set shared authentication-profiles ",
+                   "set authentication-profile ", "set authentication-profiles "),
     "PANOS_USERID": ("set shared user-id-agent ", "set deviceconfig system user-id"),
 }
 

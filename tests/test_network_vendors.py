@@ -60,18 +60,29 @@ def _panos_device(**changes):
 
 
 def _panos_profiles(**changes):
+    # A spyware or vulnerability rule keeps `severity` and `action` as two leaves
+    # of the same entry, so `show config running` prints one line for each. The
+    # URL filtering profile logs headers with `http-header-logging`;
+    # `http-header-insertion` is the different feature that adds them to the
+    # request.
     lines = {
         "virus": "set shared profiles virus strict decoders ftp action reset-both",
         "ml": "set shared profiles virus strict inline-ml enabled",
-        "spyware": "set shared profiles spyware strict rules simple-critical severity critical "
-                   "action block\n"
+        "spyware": "set shared profiles spyware strict rules simple-critical severity critical\n"
+                   "set shared profiles spyware strict rules simple-critical action block\n"
+                   "set shared profiles spyware strict rules simple-high severity high\n"
+                   "set shared profiles spyware strict rules simple-high action block\n"
                    "set shared profiles spyware strict rules simple-critical dns-sinkhole yes\n"
                    "set shared profiles spyware strict cloud-inline-analysis yes",
-        "vulnerability": "set shared profiles vulnerability strict rules crit severity critical "
-                         "action reset-both\n"
+        "vulnerability": "set shared profiles vulnerability strict rules crit severity critical\n"
+                         "set shared profiles vulnerability strict rules crit action reset-both\n"
+                         "set shared profiles vulnerability strict rules high severity high\n"
+                         "set shared profiles vulnerability strict rules high action reset-both\n"
                          "set shared profiles vulnerability strict cloud-inline-analysis yes",
         "url": "set shared profiles url-filtering strict adult action block\n"
-               "set shared profiles url-filtering strict http-header-insertion user-agent\n"
+               "set shared profiles url-filtering strict http-header-logging user-agent yes\n"
+               "set shared profiles url-filtering strict http-header-logging referer yes\n"
+               "set shared profiles url-filtering strict http-header-logging x-forwarded-for yes\n"
                "set shared profiles url-filtering strict cloud-inline-analysis yes\n"
                "set shared profiles url-filtering strict credential-enforcement mode block",
         "data": "set shared profiles data-filtering strict alert-threshold 1",
@@ -210,7 +221,9 @@ GOOD = {
                           "set network profiles interface-management-profile mgmt https yes\n"
                           "set network profiles zone-protection-profile zp flood tcp-syn "
                           "action syn-cookies\n"
-                          "set network profiles zone-protection-profile zp flood icmp\n"
+                          "set network profiles zone-protection-profile zp flood icmp enable yes\n"
+                          "set network profiles zone-protection-profile zp flood udp enable yes\n"
+                          "set network profiles zone-protection-profile zp flood other-ip enable yes\n"
                           "set network profiles zone-protection-profile zp scan-20 action block-ip\n"
                           "set network profiles zone-protection-profile zp discard-ip-spoof yes",
         PANOS_RULES="set rulebase security rules allow-web source 10.0.0.0/8\n"
@@ -221,11 +234,11 @@ GOOD = {
                     "set rulebase security rules allow-web profile-setting group strict",
         PANOS_DECRYPT="set rulebase decryption rules ssl type forward-proxy",
         PANOS_PROFILES=_panos_profiles(),
-        PANOS_SERVER_PROFILES="set shared server-profiles syslog server s1 address 10.0.0.5 "
+        PANOS_SERVER_PROFILES="set shared server-profile syslog SYSLOG server s1 address 10.0.0.5 "
                               "port 514\n"
-                              "set shared server-profiles snmp server s1 address 10.0.0.6 "
+                              "set shared server-profile snmp-trap t1 address 10.0.0.6 "
                               "port 162\n"
-                              "set shared server-profiles snmp snmpv3 users monitor",
+                              "set shared server-profile snmp-trap t1 version v3",
         PANOS_LOGSET="set shared log-settings syslog to-syslog servers syslog",
         PANOS_CONTENT="set deviceconfig system content-id allow-forward-decrypted-content yes",
         PANOS_AUTH="set shared authentication-profile corp method ldap\n"

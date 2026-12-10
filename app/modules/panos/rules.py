@@ -87,6 +87,41 @@ def _grouped(dump: str, name: str, prefix: str) -> Dict[str, List[str]]:
     return out
 
 
+_BLOCKING = frozenset({"block", "block-ip", "reset-both", "reset-client", "reset-server"})
+
+
+def _rules_by_severity(attributes: List[str]) -> Dict[str, Dict[str, str]]:
+    """The threat rules of one security profile, with the severity and action of each.
+
+    A spyware or vulnerability rule keeps `severity` and `action` as two leaves of
+    the same entry, so the running configuration prints them on two separate lines
+    (`rules <name> severity critical`, `rules <name> action block`). Reading them
+    only when the two happened to sit next to each other made the control pass on
+    any profile at all, including one that allows everything.
+    """
+    rules: Dict[str, Dict[str, str]] = {}
+    for attribute in attributes:
+        m = re.match(r"rules\s+(\S+)\s+(\S+)\s+(\S+)", attribute)
+        if not m:
+            continue
+        rule, key, value = m.groups()
+        if key in ("severity", "action"):
+            rules.setdefault(rule, {})[key] = value.lower()
+    return rules
+
+
+def _blocks(attributes: List[str]) -> bool:
+    """Critical and high threats are blocked by this profile.
+
+    A rule whose severity is `any` covers every level. A profile with no rule at
+    all blocks nothing, which is what the control asks about.
+    """
+    rules = _rules_by_severity(attributes)
+    covered = {rule.get("severity") for rule in rules.values()
+               if rule.get("action") in _BLOCKING}
+    return "any" in covered or {"critical", "high"} <= covered
+
+
 # ── 1.1 device setup ───────────────────────────────────────────────────────
 
 def _syslog(dump: str) -> bool:
@@ -97,9 +132,20 @@ def _syslog(dump: str) -> bool:
 
 
 def _snmp_traps(dump: str) -> bool:
-    profiles = P.text(dump, "PANOS_SERVER_PROFILES")
-    return bool(re.search(r"snmpv3", profiles, re.I)) and bool(
-        re.search(r"\bserver\s+\S+\s+address\s+\S+", profiles, re.I))
+    """An SNMP trap server profile that sends version 3 traps to an address.
+
+    PAN-OS names the profile type ``snmp-trap`` and records the version as the
+    value ``v3``; the two never appear joined as "snmpv3" in the running
+    configuration, so looking for that word made the control fail on a firewall
+    that had it configured.
+    """
+    for _name, attributes in _grouped(dump, "PANOS_SERVER_PROFILES",
+                                      r"server-profile\s+snmp-trap").items():
+        joined = " ".join(attributes)
+        if (re.search(r"\baddress\s+\S+", joined, re.I)
+                and re.search(r"\b(?:version\s+v3|snmpv3)\b", joined, re.I)):
+            return True
+    return False
 
 
 def _banner(dump: str) -> bool:
@@ -233,8 +279,16 @@ def _forward_decrypted(dump: str) -> bool:
 # ── 6 security profiles ────────────────────────────────────────────────────
 
 def _virus_reset_both(dump: str) -> bool:
-    """Every decoder except imap and pop3 resets both directions."""
-    for _profile, attributes in _grouped(dump, "PANOS_PROFILES", r"profiles virus").items():
+    """Every decoder except imap and pop3 resets both directions.
+
+    A firewall with no antivirus profile protects nothing, so an empty set is a
+    failure rather than a vacuous pass: the control is about the profile that
+    inspects the traffic.
+    """
+    profiles = _grouped(dump, "PANOS_PROFILES", r"profiles virus")
+    if not profiles:
+        return False
+    for _profile, attributes in profiles.items():
         joined = " ".join(attributes)
         for decoder, action in re.findall(r"decoders\s+(\S+)\s+action\s+(\S+)", joined, re.I):
             if decoder.lower() in ("imap", "pop3"):
@@ -245,31 +299,31 @@ def _virus_reset_both(dump: str) -> bool:
 
 
 def _spyware_blocks(dump: str) -> bool:
-    """Critical and high spyware is blocked or reset."""
-    for _profile, attributes in _grouped(dump, "PANOS_PROFILES", r"profiles spyware").items():
-        joined = " ".join(attributes)
-        for severity, action in re.findall(r"severity\s+(\S+)\s+action\s+(\S+)", joined, re.I):
-            if severity.lower() in ("critical", "high") and action.lower() not in (
-                    "block", "block-ip", "reset-both", "reset-client", "reset-server"):
-                return False
+    """Critical and high spyware is blocked or reset by every anti-spyware profile."""
+    profiles = _grouped(dump, "PANOS_PROFILES", r"profiles spyware")
+    if not profiles:
+        return False
+    for _profile, attributes in profiles.items():
+        if not _blocks(attributes):
+            return False
     return True
 
 
 def _spyware_sinkhole(dump: str) -> bool:
     profiles = _grouped(dump, "PANOS_PROFILES", r"profiles spyware")
     if not profiles:
-        return True
+        return False
     return all(re.search(r"dns-sinkhole|action\s+sinkhole", " ".join(a), re.I)
                for a in profiles.values())
 
 
 def _vulnerability_blocks(dump: str) -> bool:
-    for _profile, attributes in _grouped(dump, "PANOS_PROFILES", r"profiles vulnerability").items():
-        joined = " ".join(attributes)
-        for severity, action in re.findall(r"severity\s+(\S+)\s+action\s+(\S+)", joined, re.I):
-            if severity.lower() in ("critical", "high") and action.lower() not in (
-                    "block", "block-ip", "reset-both", "reset-client", "reset-server"):
-                return False
+    profiles = _grouped(dump, "PANOS_PROFILES", r"profiles vulnerability")
+    if not profiles:
+        return False
+    for _profile, attributes in profiles.items():
+        if not _blocks(attributes):
+            return False
     return True
 
 
@@ -293,10 +347,21 @@ def _url_blocks(dump: str) -> bool:
 
 
 def _http_header_logging(dump: str) -> bool:
+    """User-agent, referer and X-Forwarded-For are all written to the traffic log.
+
+    The profile keeps these under `http-header-logging`; `http-header-insertion`
+    is the different feature that adds headers to the request and says nothing
+    about what is logged.
+    """
     profiles = _grouped(dump, "PANOS_PROFILES", r"profiles url-filtering")
     if not profiles:
-        return True
-    return all(re.search(r"http-header-insertion", " ".join(a), re.I) for a in profiles.values())
+        return False
+    for attributes in profiles.values():
+        joined = " ".join(attributes)
+        for header in ("user-agent", "referer", "x-forwarded-for"):
+            if not re.search(rf"http-header-logging\s+{re.escape(header)}\s+yes", joined, re.I):
+                return False
+    return True
 
 
 def _data_alert_threshold(dump: str) -> bool:
@@ -313,14 +378,34 @@ def _zone_protection(dump: str, pattern: str) -> bool:
     return all(re.search(pattern, " ".join(a), re.I) for a in profiles.values())
 
 
+def _flood_tuned(dump: str) -> bool:
+    """ICMP, UDP and other-IP flood protection are enabled in every zone profile.
+
+    Looking for the word "flood" anywhere made the control pass on a profile
+    that only carried the SYN-cookie action: the other flood types were never
+    checked.
+    """
+    profiles = _grouped(dump, "PANOS_NETPROFILES", r"zone-protection-profile")
+    if not profiles:
+        return False
+    for attributes in profiles.values():
+        joined = " ".join(attributes)
+        for kind in ("icmp", "udp", "other-ip"):
+            if not re.search(rf"flood\s+{re.escape(kind)}\s+enable\s+yes", joined, re.I):
+                return False
+    return True
+
+
 def _credential_enforcement(dump: str) -> bool:
+    """Every URL filtering profile submits credentials for inspection: block or
+    continue. A profile with the section absent leaves the feature off."""
     profiles = _grouped(dump, "PANOS_PROFILES", r"profiles url-filtering")
     if not profiles:
-        return True
+        return False
     for attributes in profiles.values():
         joined = " ".join(attributes)
         m = re.search(r"credential-enforcement\s+.*?mode\s+(\S+)", joined, re.I)
-        if m and m.group(1).lower() not in ("block", "continue"):
+        if not m or m.group(1).lower() not in ("block", "continue"):
             return False
     return True
 
@@ -328,15 +413,15 @@ def _credential_enforcement(dump: str) -> bool:
 def _inline_cloud(dump: str, kind: str) -> bool:
     profiles = _grouped(dump, "PANOS_PROFILES", rf"profiles {kind}")
     if not profiles:
-        return True
-    return all(re.search(r"cloud-inline-analysis\s+yes", " ".join(a), re.I)
+        return False
+    return all(re.search(r"cloud-inline-(?:analysis|categorization)\s+yes", " ".join(a), re.I)
                for a in profiles.values())
 
 
 def _inline_ml(dump: str) -> bool:
     profiles = _grouped(dump, "PANOS_PROFILES", r"profiles virus")
     if not profiles:
-        return True
+        return False
     return all(re.search(r"inline-ml|mlav|machine-learning", " ".join(a), re.I)
                for a in profiles.values())
 
@@ -447,37 +532,37 @@ def build_rules() -> List[BenchmarkRule]:
           _complexity_on, _show("PANOS_MGMT"),
           "set mgt-config password-complexity with non-zero minimums", ["PANOS_MGMT"])
     _rule(rules, "1.3.2", "Ensure 'Minimum Length' is greater than or equal to 12", "high",
-          lambda d: _at_least(d, "PANOS_MGMT", r"minimum-length\s+(\d+)", 12), _show("PANOS_MGMT"),
+          lambda d: _at_least(d, "PANOS_MGMT", r"password-complexity\s+minimum-length\s+(\d+)", 12), _show("PANOS_MGMT"),
           "set mgt-config password-complexity minimum-length 12", ["PANOS_MGMT"])
     _rule(rules, "1.3.3", "Ensure 'Minimum Uppercase Letters' is greater than or equal to 1", "medium",
-          lambda d: _at_least(d, "PANOS_MGMT", r"minimum-uppercase-letters\s+(\d+)", 1),
+          lambda d: _at_least(d, "PANOS_MGMT", r"password-complexity\s+minimum-uppercase-letters\s+(\d+)", 1),
           _show("PANOS_MGMT"),
           "set mgt-config password-complexity minimum-uppercase-letters 1", ["PANOS_MGMT"])
     _rule(rules, "1.3.4", "Ensure 'Minimum Lowercase Letters' is greater than or equal to 1", "medium",
-          lambda d: _at_least(d, "PANOS_MGMT", r"minimum-lowercase-letters\s+(\d+)", 1),
+          lambda d: _at_least(d, "PANOS_MGMT", r"password-complexity\s+minimum-lowercase-letters\s+(\d+)", 1),
           _show("PANOS_MGMT"),
           "set mgt-config password-complexity minimum-lowercase-letters 1", ["PANOS_MGMT"])
     _rule(rules, "1.3.5", "Ensure 'Minimum Numeric Letters' is greater than or equal to 1", "medium",
-          lambda d: _at_least(d, "PANOS_MGMT", r"minimum-numeric-letters\s+(\d+)", 1),
+          lambda d: _at_least(d, "PANOS_MGMT", r"password-complexity\s+minimum-numeric-letters\s+(\d+)", 1),
           _show("PANOS_MGMT"),
           "set mgt-config password-complexity minimum-numeric-letters 1", ["PANOS_MGMT"])
     _rule(rules, "1.3.6", "Ensure 'Minimum Special Characters' is greater than or equal to 1", "medium",
-          lambda d: _at_least(d, "PANOS_MGMT", r"minimum-special-characters\s+(\d+)", 1),
+          lambda d: _at_least(d, "PANOS_MGMT", r"password-complexity\s+minimum-special-characters\s+(\d+)", 1),
           _show("PANOS_MGMT"),
           "set mgt-config password-complexity minimum-special-characters 1", ["PANOS_MGMT"])
     _rule(rules, "1.3.7", "Ensure 'Required Password Change Period' is less than or equal to 90 days",
-          "medium", lambda d: _at_most(d, "PANOS_MGMT", r"password-change-period\s+(\d+)", 90),
+          "medium", lambda d: _at_most(d, "PANOS_MGMT", r"password-complexity\s+password-change-period\s+(\d+)", 90),
           _show("PANOS_MGMT"),
           "set mgt-config password-complexity password-change-period 90", ["PANOS_MGMT"],
           manual=True)
     _rule(rules, "1.3.8", "Ensure 'New Password Differs By Characters' is greater than or equal to 3",
           "medium",
-          lambda d: _at_least(d, "PANOS_MGMT", r"new-password-differs(?:-by-characters)?\s+(\d+)", 3),
+          lambda d: _at_least(d, "PANOS_MGMT", r"password-complexity\s+new-password-differs(?:-by-characters)?\s+(\d+)", 3),
           _show("PANOS_MGMT"),
           "set mgt-config password-complexity new-password-differs-by-characters 3", ["PANOS_MGMT"])
     _rule(rules, "1.3.9", "Ensure 'Prevent Password Reuse Limit' is set to 24 or more passwords",
           "medium",
-          lambda d: _at_least(d, "PANOS_MGMT", r"(?:password-reuse|prevent-password-reuse)\S*\s+(\d+)", 24),
+          lambda d: _at_least(d, "PANOS_MGMT", r"password-complexity\s+(?:password-reuse|prevent-password-reuse)\S*\s+(\d+)", 24),
           _show("PANOS_MGMT"),
           "set mgt-config password-complexity password-reuse-limit 24", ["PANOS_MGMT"])
     _rule(rules, "1.3.10", "Ensure 'Password Profiles' do not exist", "high",
@@ -667,9 +752,9 @@ def build_rules() -> List[BenchmarkRule]:
           "set network profiles zone-protection-profile <name> flood tcp-syn action syn-cookies",
           ["PANOS_NETPROFILES"])
     _rule(rules, "6.16", "Ensure that a Zone Protection Profile with tuned Flood Protection settings "
-                         "is enabled for all flood types", "medium",
-          lambda d: _zone_protection(d, r"flood"), _show("PANOS_NETPROFILES"),
-          "Tune ICMP, UDP and other-IP flood protection in every zone protection profile.",
+                         "is enabled for all flood types", "medium", _flood_tuned,
+          _show("PANOS_NETPROFILES"),
+          "Enable ICMP, UDP and other-IP flood protection in every zone protection profile.",
           ["PANOS_NETPROFILES"], level="L2")
     _rule(rules, "6.17", "Ensure that all zones have Zone Protection Profiles with all Reconnaissance "
                          "Protection settings", "high",
