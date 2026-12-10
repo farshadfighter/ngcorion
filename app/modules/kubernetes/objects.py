@@ -163,3 +163,271 @@ def proxy_metrics_check(addr: str) -> str:
     return (NEED_ADMIN +
             f"v=$({_PROXY_CONFIG} 2>/dev/null | sed -n 's/^metricsBindAddress:[[:space:]]*//p' | tail -1); "
             f"[ \"$v\" = {addr} ] && echo PASS || echo FAIL")
+
+
+# ── Workload security contexts ───────────────────────────────────────────
+# A running pod's spec cannot be changed, so the fix changes the workload that
+# owns the pod - the Deployment, StatefulSet or DaemonSet - and waits for the
+# controller to replace the pod from the new template. The selector below only
+# decides which workloads are worth writing to; whether the control now passes
+# is settled by re-running the audit's own rule over a fresh collection, so a
+# selector that misses a workload fails the fix visibly instead of passing it.
+
+POD_HARDEN = r'''
+import json, subprocess, sys
+
+KUBE = ["kubectl", "--kubeconfig", sys.argv[1], "--request-timeout=30s"]
+PATCH = sys.argv[2]
+KINDS = "deployments,statefulsets,daemonsets"
+# The cluster's own workloads are left alone: a Pod Security level on kube-system
+# would stop the control plane's pods from being recreated.
+SYSTEM = {"kube-system", "kube-public", "kube-node-lease", "kube-flannel"}
+
+
+def kubectl(*args):
+    r = subprocess.run(KUBE + list(args), capture_output=True, text=True)
+    if r.returncode != 0:
+        msg = ((r.stderr or r.stdout).strip().splitlines() or ["no output"])[0]
+        sys.exit("kubectl " + args[0] + " failed: " + msg)
+    return r.stdout
+
+
+def containers(spec):
+    return [c for key in ("initContainers", "containers")
+            for c in spec.get(key) or [] if isinstance(c, dict)]
+
+
+def sc(obj):
+    """The object's securityContext, created when the fix needs somewhere to write."""
+    value = obj.get("securityContext")
+    if not isinstance(value, dict):
+        value = obj["securityContext"] = {}
+    return value
+
+
+def read_sc(obj):
+    value = obj.get("securityContext")
+    return value if isinstance(value, dict) else {}
+
+
+def caps(c):
+    value = sc(c).get("capabilities")
+    if not isinstance(value, dict):
+        value = sc(c)["capabilities"] = {}
+    return value
+
+
+def dropped(c):
+    return [str(x).upper() for x in (caps(c).get("drop") or [])]
+
+
+def drops(c, cap):
+    return "ALL" in dropped(c) or cap in dropped(c)
+
+
+def runs_as_root(spec, c):
+    non_root = read_sc(c).get("runAsNonRoot", read_sc(spec).get("runAsNonRoot"))
+    user = read_sc(c).get("runAsUser", read_sc(spec).get("runAsUser"))
+    return not (non_root is True or (isinstance(user, int) and user > 0))
+
+
+def seccomp_ok(spec):
+    good = ("RuntimeDefault", "Localhost")
+    pod = (read_sc(spec).get("seccompProfile") or {}).get("type")
+    return all((((read_sc(c).get("seccompProfile") or {}).get("type")) or pod) in good
+               for c in containers(spec))
+
+
+def host_process(spec):
+    return [o for o in [spec] + containers(spec)
+            if (read_sc(o).get("windowsOptions") or {}).get("hostProcess")]
+
+
+# ── what breaks the control, and what the fix writes ─────────────────────
+
+def breaks_privileged(spec):
+    return any(read_sc(c).get("privileged") for c in containers(spec))
+
+
+def fix_privileged(spec):
+    for c in containers(spec):
+        sc(c)["privileged"] = False
+
+
+def breaks_hostpid(spec):
+    return bool(spec.get("hostPID"))
+
+
+def fix_hostpid(spec):
+    spec["hostPID"] = False
+
+
+def breaks_hostipc(spec):
+    return bool(spec.get("hostIPC"))
+
+
+def fix_hostipc(spec):
+    spec["hostIPC"] = False
+
+
+def breaks_hostnetwork(spec):
+    return bool(spec.get("hostNetwork"))
+
+
+def fix_hostnetwork(spec):
+    spec["hostNetwork"] = False
+
+
+def breaks_escalation(spec):
+    return any(read_sc(c).get("allowPrivilegeEscalation") is not False for c in containers(spec))
+
+
+def fix_escalation(spec):
+    for c in containers(spec):
+        sc(c)["allowPrivilegeEscalation"] = False
+
+
+def breaks_root(spec):
+    return any(runs_as_root(spec, c) for c in containers(spec))
+
+
+def fix_root(spec):
+    sc(spec)["runAsNonRoot"] = True
+
+
+def breaks_netraw(spec):
+    return any(not drops(c, "NET_RAW") for c in containers(spec))
+
+
+def fix_netraw(spec):
+    for c in containers(spec):
+        drop = caps(c).setdefault("drop", [])
+        if "NET_RAW" not in drop:
+            drop.append("NET_RAW")
+
+
+def breaks_added_caps(spec):
+    return any((read_sc(c).get("capabilities") or {}).get("add") for c in containers(spec))
+
+
+def fix_added_caps(spec):
+    for c in containers(spec):
+        caps(c)["add"] = []
+
+
+def breaks_drop_all(spec):
+    return any(not drops(c, "ALL") for c in containers(spec))
+
+
+def fix_drop_all(spec):
+    for c in containers(spec):
+        caps(c)["drop"] = ["ALL"]
+
+
+def breaks_host_process(spec):
+    return bool(host_process(spec))
+
+
+def fix_host_process(spec):
+    for obj in host_process(spec):
+        sc(obj)["windowsOptions"]["hostProcess"] = False
+
+
+def breaks_seccomp(spec):
+    return not seccomp_ok(spec)
+
+
+def fix_seccomp(spec):
+    sc(spec)["seccompProfile"] = {"type": "RuntimeDefault"}
+
+
+def breaks_context(spec):
+    return not (read_sc(spec) or any(read_sc(c) for c in containers(spec)))
+
+
+def fix_context(spec):
+    # A pod and container security context: the runtime default seccomp profile for
+    # the pod, and no privilege escalation for each container.
+    sc(spec)["seccompProfile"] = {"type": "RuntimeDefault"}
+    for c in containers(spec):
+        sc(c)["allowPrivilegeEscalation"] = False
+
+
+SETTINGS = {
+    "privileged": (breaks_privileged, fix_privileged),
+    "hostpid": (breaks_hostpid, fix_hostpid),
+    "hostipc": (breaks_hostipc, fix_hostipc),
+    "hostnetwork": (breaks_hostnetwork, fix_hostnetwork),
+    "escalation": (breaks_escalation, fix_escalation),
+    "nonroot": (breaks_root, fix_root),
+    "netraw": (breaks_netraw, fix_netraw),
+    "added-caps": (breaks_added_caps, fix_added_caps),
+    "drop-all": (breaks_drop_all, fix_drop_all),
+    "host-process": (breaks_host_process, fix_host_process),
+    "seccomp": (breaks_seccomp, fix_seccomp),
+    "security-context": (breaks_context, fix_context),
+}
+
+
+def roll_out(kind, name, namespace, workload):
+    """Wait for the controller to replace the pods from the new template."""
+    strategy = (workload.get("spec") or {}).get("updateStrategy") or {}
+    if kind == "daemonset" and strategy.get("type") == "OnDelete":
+        # This strategy never replaces a running pod on its own.
+        selector = ((workload.get("spec") or {}).get("selector") or {}).get("matchLabels") or {}
+        kubectl("delete", "pods", "-n", namespace, "-l",
+                ",".join(f"{k}={v}" for k, v in selector.items()), "--wait=false")
+    r = subprocess.run(KUBE + ["rollout", "status", f"{kind}/{name}", "-n", namespace, "--timeout=120s"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"{kind}/{name} in {namespace} was changed but did not roll out: "
+                 + ((r.stderr or r.stdout).strip().splitlines() or ["no output"])[0])
+
+
+breaks, fix = SETTINGS[PATCH]
+items = json.loads(kubectl("get", KINDS, "-A", "-o", "json") or "{}").get("items") or []
+targets = []
+for workload in items:
+    meta = workload.get("metadata") or {}
+    if meta.get("namespace") in SYSTEM:
+        continue
+    spec = ((workload.get("spec") or {}).get("template") or {}).get("spec") or {}
+    if breaks(spec):
+        targets.append((workload, spec))
+
+if not targets:
+    print("no workload outside kube-system needs this change")
+    sys.exit(0)
+
+for workload, spec in targets:
+    meta = workload["metadata"]
+    kind = workload["kind"].lower()
+    fix(spec)
+    # A merge patch on the template's spec keeps the template's labels and
+    # annotations; the container list is replaced by the full list just read.
+    kubectl("patch", kind, meta["name"], "-n", meta["namespace"], "--type", "merge",
+            "-p", json.dumps({"spec": {"template": {"spec": spec}}}))
+    print(f"patched {kind}/{meta['name']} in {meta['namespace']}")
+
+for workload, _ in targets:
+    meta = workload["metadata"]
+    roll_out(workload["kind"].lower(), meta["name"], meta["namespace"], workload)
+print("APPLIED")
+'''
+
+
+def pod_harden(setting: str) -> str:
+    """Shell statement that writes one security setting into every workload the
+    control names, and waits for its pods to be replaced."""
+    if setting not in POD_SETTINGS:
+        raise ValueError(f"unknown pod setting {setting!r}")
+    return (NEED_ADMIN +
+            "command -v python3 >/dev/null 2>&1 || "
+            "{ echo 'python3 is needed to edit the workloads' >&2; exit 1; }; "
+            f"python3 - {ADMIN_KUBECONFIG} {setting} <<'PY'\n{POD_HARDEN.strip()}\nPY")
+
+
+POD_SETTINGS = frozenset({
+    "privileged", "hostpid", "hostipc", "hostnetwork", "escalation", "nonroot",
+    "netraw", "added-caps", "drop-all", "host-process", "seccomp", "security-context",
+})

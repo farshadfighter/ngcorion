@@ -29,6 +29,7 @@ from app.modules.benchmark.audit_service import BenchmarkAuditService
 from app.modules.benchmark.hardening_service import BenchmarkHardeningService, run_template
 from app.modules.benchmark.rules import assemble, evaluate, section
 from app.modules.benchmark.templates import PLACEHOLDER_RE
+from app.modules.kubernetes import collect as C
 from app.modules.kubernetes import hardening as H
 from app.modules.kubernetes import kubelet as KB
 from app.modules.kubernetes import objects as O
@@ -165,7 +166,7 @@ class TestPrivacy:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 99
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 114
 
     def test_parameters(self):
         assert TEMPLATES.missing("K8S-1.2.11", {}) == ["CONFIRM"]
@@ -675,3 +676,318 @@ else:
     def test_a_name_that_is_not_a_kubernetes_name_is_refused(self):
         with pytest.raises(ValueError):
             B.remove_grants("acme-reader; rm -rf /", self.SECRETS)
+
+
+class TestWorkloadSecurityContexts:
+    """The pod fixes, run against a kubectl that keeps the workloads in a file.
+
+    The audit reads running pods; the fix writes the workload's pod template. Each
+    test therefore checks the same thing the product promises: the pod the
+    controller would now create passes the rule that reported the finding.
+    """
+
+    FAKE = r'''#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[1:]
+state = os.environ["WSTATE"]
+words, i, ns = [], 0, ""
+while i < len(a):
+    if a[i] == "--kubeconfig":
+        i += 2
+        continue
+    if a[i].startswith("--request-timeout"):
+        i += 1
+        continue
+    if a[i] == "-n":
+        ns = a[i + 1]
+        i += 2
+        continue
+    words.append(a[i])
+    i += 1
+
+def load(name):
+    try:
+        return json.load(open(os.path.join(state, name)))
+    except FileNotFoundError:
+        return {}
+
+def save(name, data):
+    json.dump(data, open(os.path.join(state, name), "w"))
+
+if words[0] == "get" and words[1].startswith("deployments"):
+    print(json.dumps({"items": load("workloads.json").get("items", [])}))
+elif words[0] == "get" and words[1] == "clusterrole":
+    print(json.dumps(load("roles.json").get(words[2], {})))
+elif words[0] == "patch" and words[1] == "clusterrole":
+    patch = json.loads(words[words.index("-p") + 1])
+    roles = load("roles.json")
+    roles[words[2]]["rules"] = patch["rules"]
+    save("roles.json", roles)
+    print("patched")
+elif words[0] == "patch":
+    patch = json.loads(words[words.index("-p") + 1])["spec"]["template"]["spec"]
+    data = load("workloads.json")
+    for w in data["items"]:
+        if w["kind"].lower() == words[1] and w["metadata"]["name"] == words[2]:
+            w["spec"]["template"]["spec"] = patch
+    save("workloads.json", data)
+    print("patched")
+elif words[0] == "rollout":
+    print(words[1] + " successfully rolled out")
+elif words[0] == "delete":
+    print("pod deleted")
+else:
+    sys.stderr.write("unexpected kubectl: " + " ".join(a) + "\n")
+    sys.exit(9)
+'''
+
+    def cluster(self, tmp_path, monkeypatch, workloads, roles=None):
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        kubectl = bin_dir / "kubectl"
+        kubectl.write_text(self.FAKE)
+        kubectl.chmod(0o755)
+        (tmp_path / "admin.conf").write_text("# the node's admin kubeconfig\n")
+        state = tmp_path / "state"
+        state.mkdir()
+        (state / "workloads.json").write_text(json.dumps({"items": workloads}))
+        (state / "roles.json").write_text(json.dumps(roles or {}))
+        monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+        monkeypatch.setenv("WSTATE", str(state))
+        return state
+
+    def run(self, statement, tmp_path):
+        script = statement.replace("/etc/kubernetes/admin.conf", str(tmp_path / "admin.conf"))
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=120)
+
+    @staticmethod
+    def workload(kind, name, namespace, spec):
+        return {"kind": kind, "metadata": {"name": name, "namespace": namespace},
+                "spec": {"template": {"metadata": {"labels": {"app": name}}, "spec": spec}}}
+
+    @staticmethod
+    def pod(workload, name="pod-1"):
+        """The pod the controller would create from a workload's template."""
+        return {"metadata": {"name": name, "namespace": workload["metadata"]["namespace"]},
+                "spec": workload["spec"]["template"]["spec"],
+                "status": {"phase": "Running"}}
+
+    @staticmethod
+    def rule(check_id):
+        return next(r for r in R.build_rules() if r.id == check_id)
+
+    @staticmethod
+    def dump_for(pods):
+        """An audit dump carrying these pods, through the module's own reduction."""
+        raw = json.dumps({"items": [{"metadata": p["metadata"], "spec": p["spec"],
+                                     "status": p["status"]} for p in pods]})
+        return assemble({"K8S_PODS": C.slim_pods(raw), "K8S_NAMESPACES": "[]"})
+
+    SAMPLES = {
+        "K8S-5.2.2": ("privileged", {"containers": [{"name": "app", "securityContext": {"privileged": True}}]}),
+        "K8S-5.2.3": ("hostpid", {"hostPID": True, "containers": [{"name": "app"}]}),
+        "K8S-5.2.4": ("hostipc", {"hostIPC": True, "containers": [{"name": "app"}]}),
+        "K8S-5.2.5": ("hostnetwork", {"hostNetwork": True, "containers": [{"name": "app"}]}),
+        "K8S-5.2.6": ("escalation", {"containers": [{"name": "app", "securityContext": {"allowPrivilegeEscalation": True}}]}),
+        "K8S-5.2.7": ("nonroot", {"containers": [{"name": "app", "securityContext": {"runAsUser": 0}}]}),
+        "K8S-5.2.8": ("netraw", {"containers": [{"name": "app"}]}),
+        "K8S-5.2.9": ("added-caps", {"containers": [{"name": "app", "securityContext": {
+            "capabilities": {"add": ["NET_ADMIN"], "drop": ["ALL"]}}}]}),
+        "K8S-5.2.10": ("drop-all", {"containers": [{"name": "app"}]}),
+        "K8S-5.2.11": ("host-process", {"containers": [{"name": "app", "securityContext": {
+            "windowsOptions": {"hostProcess": True}}}]}),
+        "K8S-5.7.2": ("seccomp", {"containers": [{"name": "app"}]}),
+        "K8S-5.7.3": ("security-context", {"containers": [{"name": "app"}]}),
+    }
+
+    @pytest.mark.parametrize("check_id", sorted(SAMPLES))
+    def test_the_fix_turns_the_pod_the_controller_creates_from_failing_to_passing(self, check_id, tmp_path, monkeypatch):
+        setting, spec = self.SAMPLES[check_id]
+        workload = self.workload("Deployment", "web", "shop", spec)
+        rule = self.rule(check_id)
+        assert rule.check_fn(self.dump_for([self.pod(workload)])) is False, check_id
+
+        self.cluster(tmp_path, monkeypatch, [workload])
+        out = self.run(O.pod_harden(setting), tmp_path)
+        assert out.returncode == 0 and "APPLIED" in out.stdout, out.stderr
+
+        after = json.loads((tmp_path / "state" / "workloads.json").read_text())["items"][0]
+        assert rule.check_fn(self.dump_for([self.pod(after)])) is True, check_id
+
+    def test_the_clusters_own_workloads_are_left_alone(self, tmp_path, monkeypatch):
+        own = self.workload("DaemonSet", "kube-proxy", "kube-system",
+                            {"hostNetwork": True, "containers": [{"name": "proxy"}]})
+        mine = self.workload("Deployment", "web", "shop",
+                             {"hostNetwork": True, "containers": [{"name": "app"}]})
+        self.cluster(tmp_path, monkeypatch, [own, mine])
+        assert self.run(O.pod_harden("hostnetwork"), tmp_path).returncode == 0
+        items = json.loads((tmp_path / "state" / "workloads.json").read_text())["items"]
+        assert items[0]["spec"]["template"]["spec"]["hostNetwork"] is True
+        assert items[1]["spec"]["template"]["spec"]["hostNetwork"] is False
+
+    def test_a_workload_that_needs_nothing_is_not_rewritten(self, tmp_path, monkeypatch):
+        clean = self.workload("Deployment", "web", "shop",
+                              {"hostNetwork": False, "containers": [{"name": "app"}]})
+        self.cluster(tmp_path, monkeypatch, [clean])
+        before = (tmp_path / "state" / "workloads.json").read_text()
+        out = self.run(O.pod_harden("hostnetwork"), tmp_path)
+        assert out.returncode == 0 and "no workload outside kube-system needs this change" in out.stdout
+        assert (tmp_path / "state" / "workloads.json").read_text() == before
+
+    def test_a_rollout_that_does_not_finish_fails_the_fix(self, tmp_path, monkeypatch):
+        state = self.cluster(tmp_path, monkeypatch, [
+            self.workload("Deployment", "web", "shop", {"hostNetwork": True, "containers": [{"name": "app"}]})])
+        kubectl = tmp_path / "bin" / "kubectl"
+        kubectl.write_text(self.FAKE.replace('print(words[1] + " successfully rolled out")',
+                                             'sys.stderr.write("error: deployment \\"web\\" exceeded its progress '
+                                             'deadline\\n"); sys.exit(1)'))
+        out = self.run(O.pod_harden("hostnetwork"), tmp_path)
+        assert out.returncode != 0 and "did not roll out" in out.stderr
+
+    def test_every_statement_fails_closed_without_kubectl(self, tmp_path, monkeypatch):
+        shell = tmp_path / "shell"
+        shell.mkdir()
+        (shell / "bash").symlink_to(subprocess.check_output(["which", "bash"], text=True).strip())
+        monkeypatch.setenv("PATH", str(shell))
+        for setting in sorted(O.POD_SETTINGS):
+            assert self.run(O.pod_harden(setting), tmp_path).returncode != 0
+
+    def test_an_unknown_setting_is_refused(self):
+        with pytest.raises(ValueError):
+            O.pod_harden("everything")
+
+
+class TestWildcardRoles:
+    def test_a_wildcard_rule_is_taken_out_and_the_rest_kept(self, tmp_path, monkeypatch):
+        roles = {"acme": {"metadata": {"name": "acme"}, "rules": [
+            {"apiGroups": [""], "resources": ["*"], "verbs": ["get"]},
+            {"apiGroups": [""], "resources": ["pods"], "verbs": ["*"]},
+            {"apiGroups": [""], "resources": ["pods"], "verbs": ["get", "list"]}]}}
+        fake = TestWorkloadSecurityContexts()
+        state = fake.cluster(tmp_path, monkeypatch, [], roles)
+        assert fake.run(B.check_wildcards("acme"), tmp_path).stdout.strip() == "FAIL"
+        assert "APPLIED" in fake.run(B.remove_wildcards("acme"), tmp_path).stdout
+        kept = json.loads((state / "roles.json").read_text())["acme"]["rules"]
+        assert kept == [{"apiGroups": [""], "resources": ["pods"], "verbs": ["get", "list"]}]
+        assert fake.run(B.check_wildcards("acme"), tmp_path).stdout.strip() == "PASS"
+
+    def test_a_role_without_a_wildcard_is_refused_rather_than_emptied(self, tmp_path, monkeypatch):
+        roles = {"acme": {"metadata": {"name": "acme"},
+                          "rules": [{"apiGroups": [""], "resources": ["pods"], "verbs": ["get"]}]}}
+        fake = TestWorkloadSecurityContexts()
+        fake.cluster(tmp_path, monkeypatch, [], roles)
+        out = fake.run(B.remove_wildcards("acme"), tmp_path)
+        assert out.returncode != 0 and "no rule with a wildcard" in out.stderr
+
+    def test_a_builtin_role_is_refused(self, tmp_path, monkeypatch):
+        fake = TestWorkloadSecurityContexts()
+        fake.cluster(tmp_path, monkeypatch, [])
+        out = fake.run(B.remove_wildcards("cluster-admin"), tmp_path)
+        assert out.returncode != 0 and "the cluster manages" in out.stderr
+
+
+def test_the_scored_controls_left_without_a_fix_are_the_documented_ones():
+    """Every scored control has a fix except the four whose remediation is a change
+    to the workload's own design. The list may only shrink."""
+    gaps = {r.id for r in R.all_rules() if not r.manual and not TEMPLATES.has_fix(r.id)}
+    assert gaps == set(H.NOT_A_SETTING)
+
+
+def test_a_pod_fix_is_verified_by_re_running_the_audit():
+    for check_id in ("K8S-5.2.2", "K8S-5.2.6", "K8S-5.7.3"):
+        template = TEMPLATES.templates[check_id]
+        assert template.verify_by_reaudit and not template.verify_statements
+        assert TEMPLATES.missing(check_id, {}) == ["CONFIRM"]
+
+
+class TestFilesTheApiServerReads:
+    """A flag naming a path the static pod cannot see is a pod that does not start."""
+
+    def _manifest(self, tmp_path):
+        text = section(S.NODE_DUMP, "MANIFESTS").split("### kube-apiserver\n", 1)[1].split("\n### ", 1)[0]
+        path = tmp_path / "kube-apiserver.yaml"
+        path.write_text(text)
+        return path
+
+    def test_the_mount_is_added_beside_the_existing_volumes(self, tmp_path):
+        path = self._manifest(tmp_path)
+        code = H.MANIFEST_MOUNT.replace("/etc/kubernetes/ngcorion-backup", str(tmp_path / "backup"))
+        subprocess.run([sys.executable, "-c", code, str(path), "audit-policy",
+                        "/etc/kubernetes/audit-policy.yaml", "File"], check=True)
+        manifest = R.yaml.safe_load(path.read_text())
+        mounts = manifest["spec"]["containers"][0]["volumeMounts"]
+        volumes = manifest["spec"]["volumes"]
+        assert {"name": "audit-policy", "mountPath": "/etc/kubernetes/audit-policy.yaml",
+                "readOnly": True} in mounts
+        assert {"name": "audit-policy",
+                "hostPath": {"path": "/etc/kubernetes/audit-policy.yaml", "type": "File"}} in volumes
+        # the volumes the cluster already had are untouched
+        assert len(volumes) > 1 and any(v["name"] == "k8s-certs" for v in volumes)
+
+    def test_a_volume_that_is_already_there_is_refused(self, tmp_path):
+        path = self._manifest(tmp_path)
+        code = H.MANIFEST_MOUNT.replace("/etc/kubernetes/ngcorion-backup", str(tmp_path / "backup"))
+        subprocess.run([sys.executable, "-c", code, str(path), "audit-policy", "/x", "File"], check=True)
+        out = subprocess.run([sys.executable, "-c", code, str(path), "audit-policy", "/x", "File"],
+                             capture_output=True, text=True)
+        assert out.returncode != 0 and "already has a volume" in out.stderr
+
+    def test_the_audit_policy_is_written_only_when_there_is_none(self, tmp_path):
+        target = tmp_path / "audit-policy.yaml"
+        statement = H._write_audit_policy(str(target)).replace("$(dirname $f)", str(tmp_path))
+        subprocess.run(["bash", "-c", statement], check=True)
+        first = target.read_text()
+        assert first.startswith("apiVersion: audit.k8s.io/v1") and "pods/exec" in first
+        assert R.yaml.safe_load(first)["rules"]
+        # a policy the site already wrote is never replaced
+        target.write_text("apiVersion: audit.k8s.io/v1\nkind: Policy\nrules: []\n")
+        subprocess.run(["bash", "-c", statement], check=True)
+        assert target.read_text().endswith("rules: []\n")
+
+    def test_an_existing_encryption_configuration_keeps_every_key(self, tmp_path):
+        path = tmp_path / "encryption-config.yaml"
+        path.write_text(
+            "apiVersion: apiserver.config.k8s.io/v1\nkind: EncryptionConfiguration\nresources:\n"
+            "  - resources:\n      - secrets\n    providers:\n"
+            "      - identity: {}\n"
+            "      - aescbc:\n          keys:\n            - name: key1\n              secret: AAAA\n")
+        code = H.ENCRYPTION_ORDER.replace("/etc/kubernetes/ngcorion-backup", str(tmp_path / "backup"))
+        subprocess.run([sys.executable, "-c", code, str(path)], check=True)
+        providers = R.yaml.safe_load(path.read_text())["resources"][0]["providers"]
+        assert [list(p)[0] for p in providers] == ["aescbc", "identity"]
+        assert providers[0]["aescbc"]["keys"][0]["secret"] == "AAAA"
+
+    def test_a_configuration_that_is_already_ordered_is_left_alone(self, tmp_path):
+        path = tmp_path / "encryption-config.yaml"
+        text = ("apiVersion: apiserver.config.k8s.io/v1\nkind: EncryptionConfiguration\nresources:\n"
+                "  - resources:\n      - secrets\n    providers:\n"
+                "      - secretbox:\n          keys:\n            - name: k\n              secret: BB\n"
+                "      - identity: {}\n")
+        path.write_text(text)
+        code = H.ENCRYPTION_ORDER.replace("/etc/kubernetes/ngcorion-backup", str(tmp_path / "backup"))
+        subprocess.run([sys.executable, "-c", code, str(path)], check=True)
+        assert path.read_text() == text
+
+    def test_a_new_configuration_is_created_with_a_key_it_never_prints(self, tmp_path):
+        target = tmp_path / "encryption-config.yaml"
+        statement = H._encryption_file(str(target)).replace("$(dirname $f)", str(tmp_path))
+        out = subprocess.run(["bash", "-c", statement], capture_output=True, text=True, check=True)
+        body = target.read_text()
+        providers = R.yaml.safe_load(body)["resources"][0]["providers"]
+        assert list(providers[0]) == ["aescbc"] and providers[-1] == {"identity": {}}
+        secret = providers[0]["aescbc"]["keys"][0]["secret"]
+        assert len(secret) >= 40
+        # the key is generated inside the command: it is not in the statement or its output
+        assert secret not in statement and secret not in out.stdout
+        assert (target.stat().st_mode & 0o777) == 0o600
+
+    def test_the_audit_policy_and_encryption_fixes_mount_what_they_name(self):
+        for check_id, flag in (("K8S-3.2.1", "audit-policy-file"),
+                               ("K8S-1.2.28", "encryption-provider-config"),
+                               ("K8S-1.2.27", "encryption-provider-config"),
+                               ("K8S-1.2.16", "audit-log-path")):
+            template = TEMPLATES.templates[check_id]
+            joined = "\n".join(template.statements)
+            assert "--" + flag + "=" in joined or flag in joined, check_id
+            assert "hostPath:" in joined and "volumeMounts" in joined or "volumes" in joined, check_id
+            assert template.verify_by_reaudit and not template.verify_statements, check_id

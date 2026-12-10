@@ -18,9 +18,20 @@ Kubernetes remediation (kubeadm layout).
   and every statement fails closed when the API cannot be reached.
 - Default service accounts (5.1.5): automountServiceAccountToken: false,
   with the node's admin kubeconfig.
+- Workload security contexts (5.2.2-5.2.11, 5.7.2, 5.7.3): a pod's spec cannot
+  be changed, so the setting is written into the Deployment, StatefulSet or
+  DaemonSet that owns it and the controller replaces the pods from the new
+  template. The fix is judged by re-running the audit's own rule.
+- Files the API server has to read (1.2.16, 1.2.27, 1.2.28, 3.2.1): the audit
+  policy, the encryption configuration and the audit log directory are written
+  on the node and mounted into the static pod at the same path, because a flag
+  naming a path the pod cannot see is a pod that does not start.
 
-Flags that need an audit policy volume or an encryption configuration, and
-every RBAC and pod finding, come with guidance only.
+Four controls are left to the operator because their remediation is a change to
+the workload's own design - what replaces a hostPath volume, how a port is
+exposed instead of a hostPort, how an application reads a Secret it is now
+handed in its environment, and where an object in `default` belongs. They are
+listed in NOT_A_SETTING with that reason, and the audit still reports each one.
 """
 
 from app.modules.benchmark.templates import HardeningTemplate, ParamMeta, TemplateSet
@@ -70,10 +81,10 @@ TEMPLATES.param(ParamMeta(
     required=True, validation=r"[A-Za-z0-9][-A-Za-z0-9._:@]{0,252}", placeholder="alice"))
 
 
-def _add(sec, description, statements, verify, warning=None, params=(), restart=False):
+def _add(sec, description, statements, verify, warning=None, params=(), restart=False, reaudit=False):
     TEMPLATES.add(HardeningTemplate(
         check_id=f"K8S-{sec}", description=description, statements=statements, verify_statements=verify,
-        parameters=list(params), warning=warning, requires_restart=restart))
+        parameters=list(params), warning=warning, requires_restart=restart, verify_by_reaudit=reaudit))
 
 
 # 1.1.x / 4.1.x files ────────────────────────────────────────────────────
@@ -179,6 +190,224 @@ def _flag(sec, comp, flag, op, value, description, warning=None, params=()):
          warning=" ".join(x for x in (warning, RESTARTS.format(comp=comp)) if x), params=params)
 
 
+# A file the API server has to read - an audit policy, an encryption configuration,
+# an audit log - is not visible inside its static pod unless the pod mounts it. A flag
+# that names an unmounted path is a pod that does not start, so the mount is part of
+# the fix rather than a sentence in its warning.
+
+MANIFEST_MOUNT = r'''
+import os, re, shutil, sys, time
+path, name, target, kind = sys.argv[1:5]
+lines = open(path).read().split("\n")
+
+def find(pattern):
+    return next((i for i, l in enumerate(lines) if re.match(pattern, l)), None)
+
+def indent(line):
+    return len(line) - len(line.lstrip(" "))
+
+mount_at = find(r"^[ \t]+volumeMounts:[ \t]*$")
+volume_at = find(r"^[ \t]+volumes:[ \t]*$")
+if mount_at is None or volume_at is None:
+    sys.exit("this manifest has no volumeMounts or volumes list; add the volume by hand")
+if any(re.match(r"^[ \t]+(- )?name:[ \t]*" + re.escape(name) + r"[ \t]*$", l) for l in lines):
+    sys.exit("this manifest already has a volume named " + name)
+
+
+def item_indent(key):
+    """The indent the list under this key already uses; YAML allows it to sit at the
+    key's own indentation, so the key's indent is not a safe guess."""
+    for line in lines[key + 1:]:
+        if not line.strip():
+            continue
+        return indent(line) if re.match(r"^[ \t]*- ", line) else indent(lines[key]) + 2
+    return indent(lines[key]) + 2
+
+
+m = item_indent(mount_at)
+v = item_indent(volume_at)
+mount = [" " * m + "- mountPath: " + target,
+         " " * m + "  name: " + name,
+         " " * m + "  readOnly: true"]
+volume = [" " * v + "- hostPath:",
+          " " * v + "    path: " + target,
+          " " * v + "    type: " + kind,
+          " " * v + "  name: " + name]
+# The later block is inserted first, so the earlier index is still where it was.
+for index, block in sorted(((volume_at, volume), (mount_at, mount)), reverse=True):
+    lines[index + 1:index + 1] = block
+backup = "/etc/kubernetes/ngcorion-backup"
+os.makedirs(backup, mode=0o700, exist_ok=True)
+base = os.path.basename(path)
+if not os.path.exists(os.path.join(backup, base + ".orig")):
+    shutil.copy2(path, os.path.join(backup, base + ".orig"))
+shutil.copy2(path, os.path.join(backup, base + "." + time.strftime("%Y%m%d%H%M%S")
+                               + "-" + str(time.time_ns() % 10**9)))
+tmp = os.path.join(backup, ".mount.tmp")
+with open(tmp, "w") as fh:
+    fh.write("\n".join(lines))
+os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+shutil.move(tmp, path)
+'''
+
+
+def manifest_mount(comp: str, name: str, target: str, kind: str = "File") -> str:
+    """Shell statement that mounts a host path into a kubeadm static pod at the same
+    path, so a flag naming that path is one the container can actually read.
+    """
+    path = MANIFESTS[comp]
+    return (f"f={path}; [ -f $f ] || {{ echo \"$f not found: {comp} does not run as a kubeadm static pod on "
+            "this node\" >&2; exit 1; }; "
+            "command -v python3 >/dev/null 2>&1 || { echo 'python3 is needed to edit the manifest' >&2; exit 1; }; "
+            f"python3 - $f {name} {target} {kind} <<'PY'\n{MANIFEST_MOUNT.strip()}\nPY")
+
+
+def _waits_for(flag: str) -> str:
+    """Shell statement that waits, bounded, for the restarted API server to carry a flag.
+
+    The audit reads the running process before the manifest, so a fix that changed the
+    manifest and returned at once would be judged against the process it replaced.
+    """
+    return ("for i in $(seq 1 60); do "
+            "ps -eo args= | grep -E '^(\\S*/)?kube-apiserver( |$)' | grep -qE -- "
+            f"'--{flag}(=|[[:space:]])' && break; sleep 5; done; true")
+
+
+# ── The API server's audit policy and encryption configuration ───────────
+
+AUDIT_POLICY_DOC = """apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages:
+  - RequestReceived
+rules:
+  - level: RequestResponse
+    resources:
+      - group: ""
+        resources: ["pods/exec", "pods/portforward", "pods/attach", "secrets", "configmaps"]
+      - group: "authentication.k8s.io"
+        resources: ["tokenreviews"]
+  - level: Metadata
+    resources:
+      - group: "rbac.authorization.k8s.io"
+        resources: ["roles", "rolebindings", "clusterroles", "clusterrolebindings"]
+  - level: Metadata
+    resources:
+      - group: ""
+        resources: ["pods", "services", "namespaces", "serviceaccounts", "persistentvolumes"]
+  - level: Metadata
+"""
+
+
+def _write_audit_policy(path: str) -> str:
+    """Write the policy where the API server reads it, unless a policy is already there."""
+    return (f"f={path}; [ -e \"$f\" ] || {{ mkdir -p \"$(dirname $f)\"; cat > \"$f\" <<'YAML'\n"
+            f"{AUDIT_POLICY_DOC}YAML\nchmod 600 \"$f\"; }}; echo \"audit policy: $f\"")
+
+
+_add("3.2.1", "Give the API server an audit policy it can read",
+     [_write_audit_policy("{AUDIT_POLICY_FILE}"),
+      manifest_mount("kube-apiserver", "audit-policy", "{AUDIT_POLICY_FILE}"),
+      manifest_edit("kube-apiserver", "audit-policy-file", "set", "{AUDIT_POLICY_FILE}"),
+      _waits_for("audit-policy-file")],
+     [], reaudit=True, params=["AUDIT_POLICY_FILE"],
+     warning="The policy is written only when no file is there yet: an existing policy is left as it is and only "
+             "mounted. " + RESTARTS.format(comp="kube-apiserver"))
+
+
+ENCRYPTION_ORDER = r'''
+import os, re, shutil, sys
+path = sys.argv[1]
+lines = open(path).read().split("\n")
+start = next((i for i, l in enumerate(lines) if re.match(r"^\s*providers:\s*$", l)), None)
+if start is None:
+    sys.exit("this encryption configuration has no providers: list")
+base = len(lines[start]) - len(lines[start].lstrip())
+end = start + 1
+while end < len(lines) and (not lines[end].strip() or len(lines[end]) - len(lines[end].lstrip()) > base):
+    end += 1
+body = lines[start + 1:end]
+items = [i for i, l in enumerate(body) if re.match(r"^[ \t]*-[ \t]", l)]
+if not items:
+    sys.exit("no provider entries were found under providers:")
+width = len(body[items[0]]) - len(body[items[0]].lstrip())
+# A provider entry is a list item at the list's own indentation; the keys nested
+# inside one are indented further and are not entries.
+starts = [i for i in items if len(body[i]) - len(body[i].lstrip()) == width]
+entries = [body[i:(starts[n + 1] if n + 1 < len(starts) else len(body))] for n, i in enumerate(starts)]
+
+def name(entry):
+    return re.match(r"^\s*-\s+([a-z0-9]+):", entry[0]).group(1)
+
+if name(entries[0]) != "identity":
+    print("the providers are already ordered")
+    sys.exit(0)
+ordered = [e for e in entries if name(e) != "identity"] + [e for e in entries if name(e) == "identity"]
+if name(ordered[0]) == "identity":
+    sys.exit("identity is the only provider in this file: a key has to be created before it can encrypt")
+backup = "/etc/kubernetes/ngcorion-backup"
+os.makedirs(backup, mode=0o700, exist_ok=True)
+keep = os.path.join(backup, os.path.basename(path) + ".orig")
+if not os.path.exists(keep):
+    shutil.copy2(path, keep)
+    os.chmod(keep, 0o600)
+lines[start + 1:end] = [l for e in ordered for l in e]
+with open(path, "w") as fh:
+    fh.write("\n".join(lines))
+print("identity moved to the end of the provider list")
+'''
+
+
+def _encryption_file(path: str) -> str:
+    """Create the encryption configuration when it is not there yet, and only when it is
+    not: rewriting one would replace its keys and make every existing Secret unreadable.
+    The key is generated inside the command, so it never appears in the run history.
+    """
+    return (f"f={path}; if [ ! -e \"$f\" ]; then mkdir -p \"$(dirname $f)\"; "
+            "k=$(head -c 32 /dev/urandom | base64 | tr -d '\\n'); "
+            "cat > \"$f\" <<YAML\n"
+            "apiVersion: apiserver.config.k8s.io/v1\n"
+            "kind: EncryptionConfiguration\n"
+            "resources:\n"
+            "  - resources:\n"
+            "      - secrets\n"
+            "    providers:\n"
+            "      - aescbc:\n"
+            "          keys:\n"
+            "            - name: key1\n"
+            "              secret: $k\n"
+            "      - identity: {}\n"
+            "YAML\n"
+            "chmod 600 \"$f\"; unset k; fi; echo \"encryption configuration: $f\"")
+
+
+def _reorder_providers(path: str) -> str:
+    return (f"f={path}; [ -f \"$f\" ] || {{ echo \"$f is not there\" >&2; exit 1; }}; "
+            "command -v python3 >/dev/null 2>&1 || { echo 'python3 is needed to edit the configuration' >&2; exit 1; }; "
+            f"python3 - \"$f\" <<'PY'\n{ENCRYPTION_ORDER.strip()}\nPY")
+
+
+def _reencrypt() -> str:
+    """Rewrite every Secret through the API so it is stored with the new provider."""
+    kc = f"kubectl --kubeconfig {ADMIN_KUBECONFIG} --request-timeout=30s"
+    return (f"for i in $(seq 1 60); do {kc} get --raw /readyz >/dev/null 2>&1 && break; sleep 5; done; "
+            f"{kc} get secrets -A -o json | {kc} replace -f - >/dev/null && "
+            "echo 'every Secret has been written again with the new provider'")
+
+
+_add("1.2.28", "Encrypt Secrets at rest with a real provider",
+     [_encryption_file("{ENCRYPTION_CONFIG}"),
+      _reorder_providers("{ENCRYPTION_CONFIG}"),
+      manifest_mount("kube-apiserver", "encryption-config", "{ENCRYPTION_CONFIG}"),
+      manifest_edit("kube-apiserver", "encryption-provider-config", "set", "{ENCRYPTION_CONFIG}"),
+      _waits_for("encryption-provider-config"),
+      _reencrypt()],
+     [], reaudit=True, params=["ENCRYPTION_CONFIG", "CONFIRM"],
+     warning="A configuration that already exists keeps its keys: only the order of its providers is changed, so "
+             "nothing becomes unreadable. Then every Secret in the cluster is read and written back through the API "
+             "server, which is what makes them encrypted - on a large cluster this takes a while, and each Secret's "
+             "resourceVersion changes. " + RESTARTS.format(comp="kube-apiserver"))
+
+
 # ── The values only the operator knows ───────────────────────────────────
 # A certificate path, an audit log path, an admission or encryption configuration:
 # the benchmark says the flag must be set, the site says to what. Each is a required
@@ -204,6 +433,9 @@ _path_param("ADMISSION_CONFIG", "Admission configuration",
 _path_param("AUDIT_LOG", "Audit log path",
             "Where the API server writes its audit log, inside a mounted volume.",
             "/var/log/kubernetes/audit/audit.log")
+_path_param("AUDIT_POLICY_FILE", "Audit policy",
+            "Where the API server reads its audit policy. The file is mounted into the static pod at this path.",
+            "/etc/kubernetes/audit-policy.yaml")
 _path_param("SA_KEY", "Service account key",
             "The service account signing key.", "/etc/kubernetes/pki/sa.key")
 _path_param("CLIENT_CA", "Client CA",
@@ -301,8 +533,13 @@ _flag("1.2.5", A, "kubelet-certificate-authority", "set", "{KUBELET_CA}",
       "Make the API server check the kubelet's serving certificate.", params=["KUBELET_CA"])
 _flag("1.2.9", A, "admission-control-config-file", "set", "{ADMISSION_CONFIG}",
       "Load the admission configuration that carries EventRateLimit.", params=["ADMISSION_CONFIG"])
-_flag("1.2.16", A, "audit-log-path", "set", "{AUDIT_LOG}",
-      "Write the API server's audit log to a mounted volume.", params=["AUDIT_LOG"])
+_add("1.2.16", "Write the API server's audit log to a volume it can reach",
+     ["d=$(dirname {AUDIT_LOG}); mkdir -p \"$d\"; "
+      + manifest_mount("kube-apiserver", "audit-log", '"$d"', "DirectoryOrCreate")
+      + "; " + manifest_edit(A, "audit-log-path", "set", "{AUDIT_LOG}") + "; " + _waits_for("audit-log-path")],
+     [], reaudit=True, params=["AUDIT_LOG", "CONFIRM"],
+     warning="The log directory is created on the node and mounted into the API server pod at the same path; the "
+             "server restarts once for the mount and the flag together. " + RESTARTS.format(comp=A))
 _flag("1.2.22", A, "service-account-key-file", "set", "{SA_KEY}",
       "Verify service account tokens with this key.", params=["SA_KEY"])
 _flags("1.2.23", A, [("etcd-certfile", "set", "{ETCD_CERT}"), ("etcd-keyfile", "set", "{ETCD_KEY}")],
@@ -314,8 +551,14 @@ _flag("1.2.25", A, "client-ca-file", "set", "{CLIENT_CA}",
       "Accept client certificates signed by this CA.", params=["CLIENT_CA"])
 _flag("1.2.26", A, "etcd-cafile", "set", "{ETCD_CA}",
       "Check the etcd server certificate against this CA.", params=["ETCD_CA"])
-_flag("1.2.27", A, "encryption-provider-config", "set", "{ENCRYPTION_CONFIG}",
-      "Encrypt secrets at rest with this configuration.", params=["ENCRYPTION_CONFIG"])
+_add("1.2.27", "Give the API server an encryption configuration it can read",
+     [_encryption_file("{ENCRYPTION_CONFIG}"),
+      manifest_mount("kube-apiserver", "encryption-config", "{ENCRYPTION_CONFIG}"),
+      manifest_edit(A, "encryption-provider-config", "set", "{ENCRYPTION_CONFIG}"),
+      _waits_for("encryption-provider-config")],
+     [], reaudit=True, params=["ENCRYPTION_CONFIG", "CONFIRM"],
+     warning="A configuration that is already there keeps its keys; one is created only when the file is missing. "
+             + RESTARTS.format(comp=A))
 _flag("1.3.4", C, "service-account-private-key-file", "set", "{SA_KEY}",
       "Sign service account tokens with this key.", params=["SA_KEY"])
 _flag("1.3.5", C, "root-ca-file", "set", "{ROOT_CA}",
@@ -465,6 +708,58 @@ _add("5.1.5", "Stop mounting tokens of the default service accounts",
 
 
 
+# Pod security ───────────────────────────────────────────────────────────
+# A running pod's spec cannot be changed, so each fix writes the setting into the
+# workloads outside kube-system that break it, and waits for their pods to be
+# replaced from the new template. What it wrote is confirmed by re-running the
+# audit's own rule over a fresh collection, not by a second predicate that could
+# drift from the one that found the finding.
+
+_POD_WARNING = ("The workload is changed and its pods are replaced from the new template: a pod that still "
+                "violates the control no longer starts. A workload managed by GitOps (Argo CD, Flux) is put back "
+                "by the next sync.")
+
+
+def _pod(sec, setting, description, warning=None):
+    _add(sec, description, [O.pod_harden(setting)], [], reaudit=True,
+         warning=" ".join(x for x in (warning, _POD_WARNING) if x), params=["CONFIRM"])
+
+
+_pod("5.2.2", "privileged", "Remove privileged mode from every container",
+     "A container that needs a host device or a kernel capability stops working.")
+_pod("5.2.3", "hostpid", "Stop every pod from sharing the host's process namespace",
+     "A container that reads the host's process list stops seeing it.")
+_pod("5.2.4", "hostipc", "Stop every pod from sharing the host's IPC namespace",
+     "A container that shared the host's shared memory or semaphores loses it.")
+_pod("5.2.5", "hostnetwork", "Stop every pod from sharing the host's network namespace",
+     "A pod that bound a host port or reached a loopback service on the node is scheduled with its own namespace.")
+_pod("5.2.6", "escalation", "Stop every container from gaining privileges through setuid binaries",
+     "A setuid binary inside a container no longer gains privileges.")
+_pod("5.2.7", "nonroot", "Run every container as a non-root user",
+     "A container that runs as root, or whose image expects to, fails to start until it is given a user it can "
+     "run as; runAsNonRoot makes the kubelet refuse it rather than let it run.")
+_pod("5.2.8", "netraw", "Drop the NET_RAW capability from every container",
+     "A container that builds raw packets (ping, some CNI and monitoring agents) stops being allowed to.")
+_pod("5.2.9", "added-caps", "Take away every capability a container added",
+     "A container that needs a capability it added (NET_ADMIN, SYS_TIME, ...) loses it.")
+_pod("5.2.10", "drop-all", "Drop all capabilities from every container",
+     "A container that relies on a default capability (CHOWN, SETUID, NET_BIND_SERVICE, ...) loses it.")
+_pod("5.2.11", "host-process", "Stop Windows containers from using the host's process namespace",
+     "A Windows container that needs the host's process namespace stops working.")
+_pod("5.7.2", "seccomp", "Give every pod the runtime default seccomp profile",
+     "A container that is not compatible with the runtime's default system calls fails to start.")
+_pod("5.7.3", "security-context", "Give every pod and container a security context",
+     "The same change as the seccomp and privilege-escalation controls: a workload that breaks under either of "
+     "them breaks here.")
+
+_add("5.1.3", "Take every rule that names a wildcard out of the role",
+     [B.remove_wildcards("{RBAC_ROLE}")], [B.check_wildcards("{RBAC_ROLE}")],
+     warning="The role keeps every rule that names its resources and verbs explicitly. A rule that named * is "
+             "removed whole, because what it should be narrowed to is the role's design, not this fix's guess: a "
+             "workload that relied on it loses what it allowed until the rule is written back explicitly.",
+     params=["RBAC_ROLE", "CONFIRM"])
+
+
 # RBAC ───────────────────────────────────────────────────────────────────
 # The audit names the role that grants too much; the fix takes exactly that
 # grant out of it. A wildcard rule or a role the cluster owns is refused: the
@@ -513,14 +808,24 @@ _GUIDANCE = {
     "1.2.3": "Add DenyServiceExternalIPs to --enable-admission-plugins.",
     "1.2.5": "Sign the kubelet serving certificates with a CA and set --kubelet-certificate-authority.",
     "1.2.9": "Write an EventRateLimit admission configuration and pass it with --admission-control-config-file.",
-    "1.2.16": "Mount a hostPath for the audit log directory into the API server pod and set --audit-log-path.",
-    "1.2.27": "Create an EncryptionConfiguration (aescbc or kms), mount it and set --encryption-provider-config.",
-    "1.2.28": "Put aescbc, secretbox or kms first in the EncryptionConfiguration, then re-encrypt secrets.",
     "1.2.29": "Set --tls-cipher-suites to ECDHE suites with AES-GCM or ChaCha20.",
     "2.3": "Give etcd real certificates and remove --auto-tls.",
     "2.6": "Give etcd real peer certificates and remove --peer-auto-tls.",
-    "3.2.1": "Write an audit policy, mount it and set --audit-policy-file.",
 }
 for _r in R.all_rules():
     if _r.id not in TEMPLATES.templates:
         TEMPLATES.manual(_r.id, _GUIDANCE.get(_r.section, _r.remediation))
+
+
+# Controls whose remediation is a change to the workload's own design, which the
+# product cannot make in the operator's place: what replaces a hostPath volume,
+# how a port is exposed instead of a hostPort, how an application reads a Secret
+# it is now handed in its environment, and where an object in `default` belongs.
+# The audit still reports each of them, and the finding names the workload; the
+# change itself is the operator's. Every other scored control has a fix.
+NOT_A_SETTING = frozenset({
+    "K8S-5.2.12",  # a hostPath volume: what replaces it depends on what the workload reads
+    "K8S-5.2.13",  # a hostPort: how the port is exposed instead is the workload's design
+    "K8S-5.4.1",   # a Secret in the environment: the application has to be changed to read a file
+    "K8S-5.7.4",   # an object in `default`: where it belongs is the operator's decision
+})

@@ -206,3 +206,52 @@ def check_subject(binding: str, kind: str, name: str) -> str:
             f"{_binding(binding)} -o json > \"$f\" 2>/dev/null || {{ rm -f \"$f\"; echo FAIL; exit 0; }}; "
             f"python3 - \"$f\" {kind} '{name}' <<'PY' && echo PASS || echo FAIL\n{CHECK_SUBJECTS.strip()}\nPY\n"
             "rm -f \"$f\"")
+
+
+EDIT_WILDCARDS = r'''
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path))
+rules = data.get("rules") or []
+kept = [r for r in rules
+        if "*" not in (r.get("resources") or []) and "*" not in (r.get("verbs") or [])]
+if len(kept) == len(rules):
+    sys.exit("this role has no rule with a wildcard")
+data["rules"] = kept
+json.dump(data, open(path + ".rules", "w"))
+print("removed " + str(len(rules) - len(kept)) + " rule(s) that named a wildcard")
+'''
+
+CHECK_WILDCARDS = r'''
+import json, sys
+data = json.load(open(sys.argv[1]))
+bad = [r for r in data.get("rules") or []
+       if "*" in (r.get("resources") or []) or "*" in (r.get("verbs") or [])]
+sys.exit(1 if bad else 0)
+'''
+
+
+def remove_wildcards(role: str) -> str:
+    """Shell statement that takes every rule naming a wildcard out of one role.
+
+    A wildcard cannot be narrowed to what the role needs - that is the operator's
+    decision - so the rule is removed and the rest of the role is left as it is.
+    """
+    _name(role)
+    return (NEED_ADMIN + _refuse_builtin(role) +
+            f"f=$(mktemp) || exit 1; {_kubectl(role)} -o json > \"$f\" || "
+            "{ rm -f \"$f\"; echo 'the role could not be read' >&2; exit 1; }; "
+            f"python3 - \"$f\" <<'PY' || {{ rm -f \"$f\" \"$f.rules\"; exit 1; }}\n{EDIT_WILDCARDS.strip()}\nPY\n"
+            f"{_kubectl(role, 'patch')} --type merge -p \"$(python3 -c 'import json,sys; "
+            "print(json.dumps({\"rules\": json.load(open(sys.argv[1]))[\"rules\"]}))' \"$f.rules\")\" "
+            "|| { rm -f \"$f\" \"$f.rules\"; exit 1; }; rm -f \"$f\" \"$f.rules\"; echo APPLIED")
+
+
+def check_wildcards(role: str) -> str:
+    """PASS when no rule of the role names a wildcard."""
+    _name(role)
+    return (NEED_ADMIN +
+            f"f=$(mktemp) || {{ echo FAIL; exit 0; }}; "
+            f"{_kubectl(role)} -o json > \"$f\" 2>/dev/null || {{ rm -f \"$f\"; echo FAIL; exit 0; }}; "
+            f"python3 - \"$f\" <<'PY' && echo PASS || echo FAIL\n{CHECK_WILDCARDS.strip()}\nPY\n"
+            "rm -f \"$f\"")
