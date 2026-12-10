@@ -248,9 +248,13 @@ class BenchmarkHardeningService:
                    .filter(AuditResult.session_id == session_id, AuditResult.check_number == r.get("check_id"))
                    .first())
             if row:
-                # A control the audit could not score is left as it is. A fix can turn a
-                # failed finding into a pass; it cannot turn "for review" into "compliant".
-                if row.status == CheckStatus.NOT_APPLICABLE:
+                # A fix with nothing to confirm it changed the control (one that ran on a
+                # control the audit only reports for review) is left as it is: it cannot turn
+                # "for review" into "compliant". A fix the re-audit or its own verification
+                # accepted does mark the finding passed, even where the audit stored it as
+                # not applicable - a benchmark that scores none of its controls still lets
+                # the operator see that a control it just fixed reads as met.
+                if row.status == CheckStatus.NOT_APPLICABLE and not r.get("verification_result"):
                     continue
                 row.status = CheckStatus.PASS
                 row.evidence_snippet = r.get("verification_result") or ""
