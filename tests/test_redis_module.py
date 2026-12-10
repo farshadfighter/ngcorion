@@ -242,6 +242,8 @@ def test_every_automatic_fix_verifies_with_a_pass_or_fail_signal():
         if template.manual_only:
             continue
         joined = "\n".join(template.verify_statements)
-        # Either the statement prints PASS/FAIL itself or REDIS_CHECK: turns the
-        # setting into that signal in the connector.
-        assert "REDIS_CHECK:" in joined or ("PASS" in joined and "FAIL" in joined), template.check_id
+        # Either the statement prints PASS/FAIL itself, or one of the connector's
+        # check prefixes turns the setting (or the ACL) into that signal.
+        assert any(prefix in joined for prefix in
+                   ("REDIS_CHECK:", "REDIS_ACLCHECK:")) or (
+            "PASS" in joined and "FAIL" in joined), template.check_id

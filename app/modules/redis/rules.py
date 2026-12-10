@@ -451,12 +451,18 @@ def _tls_version_ok(dump: str) -> bool:
 
 
 def _umask_ok(dump: str) -> bool:
-    value = _account(dump).get("umask", "")
-    try:
-        mask = int(value, 8)
-    except (TypeError, ValueError):
-        return False
-    return mask & 0o027 == 0o027
+    """The mask the server process runs with: systemd's UMask if it is set, else
+    the account's shell umask. Either one that blocks group and other access is
+    enough - the files Redis writes are the dump files, not the shell's."""
+    account = _account(dump)
+    for key in ("service_umask", "umask"):
+        try:
+            mask = int(account.get(key) or "", 8)
+        except (TypeError, ValueError):
+            continue
+        if mask & 0o027 == 0o027:
+            return True
+    return False
 
 
 def _shell_ok(dump: str) -> bool:

@@ -817,7 +817,12 @@ REDIS_PREFIX = "REDIS:"
 # "REDIS_CHECK:name=value" - a verification that prints PASS or FAIL, so a fix
 # is only counted when the setting really holds the new value.
 REDIS_CHECK_PREFIX = "REDIS_CHECK:"
+# "REDIS_ACLCHECK:name" - PASS when that ACL user is enabled, has a password and
+# does not carry nopass. Used where the fix is an ACL change, which CONFIG GET
+# cannot report on.
+REDIS_ACL_CHECK_PREFIX = "REDIS_ACLCHECK:"
 _REDIS_NAME = re.compile(r"^[a-z0-9\-]+$")
+_REDIS_USER = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
 
 
 def redis_client_script(command: str, user: str, port: int, password: str) -> Tuple[str, str]:
@@ -859,7 +864,28 @@ class RedisConnection:
         values = [ln.strip() for ln in out.splitlines() if ln.strip()]
         return "PASS" if values and values[-1] == expected else "FAIL"
 
+    def _acl_check(self, user: str) -> str:
+        """PASS when the user is on, has a password, and is not nopass."""
+        if not _REDIS_USER.match(user):
+            raise ValueError("invalid ACL user name in a verification")
+        out, status = self._redis("ACL LIST")
+        if status != 0:
+            raise RuntimeError(_first_line(out) or f"redis-cli exited with status {status}")
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) > 2 and parts[0] == "user" and parts[1] == user:
+                tokens = set(parts[2:])
+                has_hash = any(t.startswith("#") for t in tokens)
+                ok = "on" in tokens and "nopass" not in tokens and has_hash
+                return "PASS" if ok else "FAIL"
+        return "FAIL"
+
     def run(self, script: str) -> str:
+        if script.startswith(REDIS_ACL_CHECK_PREFIX):
+            try:
+                return self._acl_check(script[len(REDIS_ACL_CHECK_PREFIX):])
+            except Exception as exc:  # noqa: BLE001 - reported per section
+                return f"SSH_ERROR: {str(exc)[:300]}"
         if script.startswith(REDIS_CHECK_PREFIX):
             try:
                 return self._check(script[len(REDIS_CHECK_PREFIX):])
@@ -877,6 +903,8 @@ class RedisConnection:
 
     def execute(self, script: str) -> str:
         """Run one hardening statement; a non-zero exit raises."""
+        if script.startswith(REDIS_ACL_CHECK_PREFIX):
+            return self._acl_check(script[len(REDIS_ACL_CHECK_PREFIX):])
         if script.startswith(REDIS_CHECK_PREFIX):
             return self._check(script[len(REDIS_CHECK_PREFIX):])
         if not script.startswith(REDIS_PREFIX):

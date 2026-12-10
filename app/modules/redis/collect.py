@@ -81,7 +81,13 @@ _FILES_CMD = (
 _ACCOUNT_CMD = (
     "id redis 2>/dev/null || echo 'no-redis-account'; "
     "echo \"shell=$(getent passwd redis | cut -d: -f7)\"; "
-    "echo \"umask=$(su -s /bin/sh redis -c umask 2>/dev/null)\"; echo END"
+    "echo \"umask=$(su -s /bin/sh redis -c umask 2>/dev/null)\"; "
+    # The mask that matters is the one the server process runs with, and systemd
+    # sets that independently of the account's login shell.
+    "U=$(systemctl list-unit-files --type=service 2>/dev/null | awk '{print $1}' | "
+    "grep -m1 -E '^redis(-server)?\\.service$'); "
+    "echo \"service_umask=$(systemctl show -p UMask --value \"${U:-redis-server.service}\" "
+    "2>/dev/null)\"; echo END"
 )
 
 _PROC_CMD = (
