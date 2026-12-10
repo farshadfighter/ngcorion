@@ -21,6 +21,17 @@ TEMPLATES.param(ParamMeta(
     description="This change has side effects described in the check's warning. Choose 'yes' to apply it.",
     required=True, options=["yes"]))
 
+for _name, _label, _description, _example, _pattern in (
+        ("IIS_SITE", "Site", "The site the finding names.", "Default Web Site",
+         r"[A-Za-z0-9 _.-]{1,64}"),
+        ("HOST_HEADER", "Host name", "The host name the site is served as.", "www.example.com",
+         r"[A-Za-z0-9.-]{1,253}"),
+        ("IIS_LOG_PATH", "Log directory", "A directory for the W3C logs, outside the system drive.",
+         r"C:\logs\iis", r"[A-Za-z]:\\[A-Za-z0-9_.\\/-]{1,200}")):
+    TEMPLATES.param(ParamMeta(
+        name=_name, input_type="text", label=_label, description=_description,
+        required=True, validation=_pattern, placeholder=_example))
+
 _I = "Import-Module WebAdministration; "
 
 
@@ -277,3 +288,60 @@ _add("4.7", "Refuse file extensions that are not listed",
      f"{_get(A, 'system.webServer/security/requestFiltering', 'fileExtensions.allowUnlisted')} -eq $false",
      warning="A request for an extension the application serves but that is not listed now returns 404; "
              "add each application's extensions first.", confirm=True)
+
+# ── the controls that were left to the operator ──────────────────────────
+
+_add("1.2", "Serve a site under a host name instead of a catch-all binding",
+     ["Get-WebBinding -Name '{IIS_SITE}' | Where-Object { $_.bindingInformation -match '^[^:]+:[0-9]+:$' } | "
+      "ForEach-Object { Set-WebBinding -Name '{IIS_SITE}' -BindingInformation $_.bindingInformation "
+      "-PropertyName HostHeader -PropertyValue '{HOST_HEADER}' }"],
+     "-not @(Get-WebBinding -Name '{IIS_SITE}' | Where-Object { $_.bindingInformation -match '^[^:]+:[0-9]+:$' })",
+     warning="The site answers only for this host name: a client that reached it by address, or by another "
+             "name, stops getting it. Run the fix once for each site the finding names.")
+
+_add("1.5", "Give every site its own application pool",
+     ["Get-Website | Group-Object applicationPool | Where-Object { $_.Count -gt 1 } | ForEach-Object { "
+      "$_.Group | ForEach-Object { $pool = $_.Name; "
+      "if (-not (Test-Path \"IIS:\\AppPools\\$pool\")) { New-WebAppPool -Name $pool | Out-Null }; "
+      "Set-ItemProperty \"IIS:\\Sites\\$($_.Name)\" -Name applicationPool -Value $pool } }"],
+     "(Get-Website | Select-Object -ExpandProperty applicationPool -Unique).Count -eq "
+     "(Get-Website).Count",
+     warning="Each new pool starts with the default identity and settings, so an application that relied on "
+             "the shared pool's account or its warm-up stops working until the new pool is configured.")
+
+_value("2.7", "Stop storing forms-authentication passwords in clear text", W,
+       "system.web/authentication/forms/credentials", "passwordFormat", "SHA1",
+       "[string]$v -ne 'Clear'",
+       warning="The stored password hashes cannot be converted: each user has to set the password again "
+               "before a SHA1 hash exists for it.", confirm=True)
+
+_add("2.8", "Take the users out of the web.config credentials list",
+     [f"Clear-WebConfiguration -PSPath '{W}' -Filter system.web/authentication/forms/credentials"],
+     f"-not (Get-WebConfiguration -PSPath '{W}' -Filter system.web/authentication/forms/credentials/credentials/add)",
+     warning="Forms authentication has no user list after this: every user has to come from a membership "
+             "provider or the application stops letting anyone in. Keep a copy of the section first.",
+     confirm=True)
+
+_add("5.1", "Write the W3C logs outside the system drive",
+     [_set(A, "system.applicationHost/sites/siteDefaults/logFile", "directory", "'{IIS_LOG_PATH}'")],
+     f"$d = '{_get(A, 'system.applicationHost/sites/siteDefaults/logFile', 'directory')}'; "
+     "$d -and $d -notmatch '^[A-Za-z]:\\Windows' -and $d.Substring(0, 2) -ne "
+     "$env:SystemDrive",
+     warning="The directory has to exist and the W3SVC account has to be able to write to it; a site that "
+             "sets its own log directory keeps it.")
+
+_add("3.11enc", "Take IIS_IUSRS off the ASP.NET key container",
+     ["$g = (Get-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Cryptography' "
+      "-ErrorAction SilentlyContinue).MachineGuid; "
+      "$p = Join-Path $env:ALLUSERSPROFILE "
+      "\"Microsoft\\Crypto\\RSA\\MachineKeys\\76944fb33636aeddb9590521c2e8815a_$g\"; "
+      "if ($g -and (Test-Path -LiteralPath $p)) { $acl = Get-Acl -LiteralPath $p; "
+      "$acl.Access | Where-Object { [string]$_.IdentityReference.Value -match 'IIS_IUSRS' } | "
+      "ForEach-Object { $acl.RemoveAccessRule($_) | Out-Null }; Set-Acl -LiteralPath $p -AclObject $acl }"],
+     "if (-not $g) { $g = (Get-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Cryptography').MachineGuid }; "
+     "$p = Join-Path $env:ALLUSERSPROFILE "
+     "\"Microsoft\\Crypto\\RSA\\MachineKeys\\76944fb33636aeddb9590521c2e8815a_$g\"; "
+     "-not (Test-Path -LiteralPath $p) -or -not @((Get-Acl -LiteralPath $p).Access | "
+     "Where-Object { [string]$_.IdentityReference.Value -match 'IIS_IUSRS' })",
+     warning="An application that runs under a pool identity and reads that key stops being able to; the "
+             "pool identities that need it have to be granted explicitly.")

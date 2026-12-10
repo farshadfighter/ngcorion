@@ -212,7 +212,7 @@ class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
         automated = [c for c, t in TEMPLATES.templates.items() if t.statements]
-        assert len(automated) == 52
+        assert len(automated) == 58
 
     @pytest.mark.parametrize("rid", ["IIS-1.4", "IIS-1.7", "IIS-3.9", "IIS-4.4", "IIS-7.1", "IIS-7.4", "IIS-7.5", "IIS-7.10"])
     def test_breaking_changes_need_confirmation(self, rid):
