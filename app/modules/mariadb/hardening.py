@@ -349,15 +349,83 @@ TEMPLATES.manual("MDB-4.9", "Create /etc/mysql/encryption/keyfile and keyfile.ke
 
 # ── 5 Privileges (manual: the document marks every one Manual) ───────────
 
-TEMPLATES.manual("MDB-5.1", "Grant per-schema privileges instead of global ones.")
-TEMPLATES.manual("MDB-5.2", "REVOKE FILE ON *.* FROM <account>; grant it only to the administrators.")
-TEMPLATES.manual("MDB-5.3", "REVOKE PROCESS ON *.* FROM <account>; grant it only to the administrators.")
-TEMPLATES.manual("MDB-5.4", "REVOKE SUPER ON *.* FROM <account>; grant it only to the administrators.")
-TEMPLATES.manual("MDB-5.5", "REVOKE SHUTDOWN ON *.* FROM <account>.")
-TEMPLATES.manual("MDB-5.6", "REVOKE CREATE USER ON *.* FROM <account>.")
-TEMPLATES.manual("MDB-5.7", "REVOKE GRANT OPTION ON *.* FROM <account>.")
-TEMPLATES.manual("MDB-5.8", "REVOKE REPLICATION SLAVE ON *.* FROM the accounts that do not replicate.")
-TEMPLATES.manual("MDB-5.9", "Grant DML/DDL per schema to named accounts, not globally.")
+# ── 5 Privileges ─────────────────────────────────────────────────────────
+# The audit counts a privilege held by an account that is not administrative.
+# The fix removes the global grant from the account the operator names, which is
+# the grant the audit reads; a per-schema grant is a separate row in mysql.db and
+# is left alone, so an application that holds one keeps working.
+
+_ACCOUNT_WHERE = "User = '{ACCOUNT_USER}' AND Host = '{ACCOUNT_HOST}'"
+_ACCOUNT = "'{ACCOUNT_USER}'@'{ACCOUNT_HOST}'"
+
+
+def _revoke(sec: str, privilege: str, column: str, description: str, warning: str) -> None:
+    """Take one global privilege away from the named account, then read the
+    column back - the same column the audit reads."""
+    TEMPLATES.add(HardeningTemplate(
+        check_id=f"MDB-{sec}", description=description,
+        # 1141: the account does not hold the privilege, so there is nothing to remove.
+        statements=[f"SQL[ok=1141]:REVOKE {privilege} ON *.* FROM {_ACCOUNT}"],
+        verify_statements=[SQL_PREFIX + f"SELECT IF((SELECT COUNT(*) FROM mysql.user "
+                           f"WHERE {_ACCOUNT_WHERE} AND {column} = 'Y') = 0, 'PASS', 'FAIL')"],
+        warning=warning, parameters=["ACCOUNT_USER", "ACCOUNT_HOST"]))
+
+
+_revoke("5.2", "FILE", "File_priv", "Remove FILE from the account the operator names",
+        "The account can no longer read or write files on the server host, which also stops SELECT ... "
+        "INTO OUTFILE and LOAD DATA INFILE for it. Move any export or import job to an administrative "
+        "account first.")
+_revoke("5.3", "PROCESS", "Process_priv", "Remove PROCESS from the account the operator names",
+        "The account can no longer read the process list or the statements of other sessions; a "
+        "monitoring tool that relies on it stops seeing them.")
+_revoke("5.4", "SUPER", "Super_priv", "Remove SUPER from the account the operator names",
+        "The account can no longer change global variables at runtime or kill other sessions. Grant "
+        "the specific privilege it needs instead.")
+_revoke("5.5", "SHUTDOWN", "Shutdown_priv", "Remove SHUTDOWN from the account the operator names",
+        "The account can no longer stop the server; a shutdown script that uses it has to run as an "
+        "administrative account.")
+_revoke("5.6", "CREATE USER", "Create_user_priv", "Remove CREATE USER from the account the operator names",
+        "The account can no longer create, rename or drop accounts; a deployment that creates its own "
+        "login fails at that step.")
+_revoke("5.7", "GRANT OPTION", "Grant_priv", "Remove GRANT OPTION from the account the operator names",
+        "The account can no longer pass its own privileges to another account. A setup that relies on it "
+        "has to be granted by an administrative account.")
+_revoke("5.8", "REPLICATION SLAVE", "Repl_slave_priv",
+        "Remove REPLICATION SLAVE from the account the operator names",
+        "A replica that connects with this account stops replicating; give the replication account the "
+        "privilege instead of an application account.")
+
+TEMPLATES.add(HardeningTemplate(
+    check_id="MDB-5.1", description="Take global full access away from the account the operator names",
+    statements=[
+        # 1141: the account does not hold one of these, so there is nothing to remove.
+        f"SQL[ok=1141]:REVOKE SELECT, INSERT, UPDATE, DELETE, CREATE, DROP ON *.* FROM {_ACCOUNT}",
+        f"SQL[ok=1141]:REVOKE ALL PRIVILEGES ON mysql.* FROM {_ACCOUNT}"],
+    verify_statements=[SQL_PREFIX + (
+        "SELECT IF((SELECT COUNT(*) FROM mysql.user WHERE " + _ACCOUNT_WHERE + " AND Select_priv = 'Y' "
+        "AND Insert_priv = 'Y' AND Update_priv = 'Y' AND Delete_priv = 'Y' AND Create_priv = 'Y' "
+        "AND Drop_priv = 'Y') = 0 AND (SELECT COUNT(*) FROM mysql.db WHERE " + _ACCOUNT_WHERE +
+        " AND Db = 'mysql' AND CONCAT_WS('', Select_priv, Insert_priv, Update_priv, Delete_priv, "
+        "Create_priv, Drop_priv, Grant_priv, References_priv, Index_priv, Alter_priv, "
+        "Create_tmp_table_priv, Lock_tables_priv, Create_view_priv, Show_view_priv, "
+        "Create_routine_priv, Alter_routine_priv, Execute_priv, Event_priv, Trigger_priv) "
+        "LIKE '%Y%') = 0, 'PASS', 'FAIL')")],
+    parameters=["ACCOUNT_USER", "ACCOUNT_HOST"],
+    warning="The account loses full read and write access to every schema and its grants on the mysql "
+            "schema. Give it the schema-level grants it really needs first: a per-schema grant is a "
+            "separate row and survives this."))
+
+TEMPLATES.add(HardeningTemplate(
+    check_id="MDB-5.9", description="Take global schema changes away from the account the operator names",
+    statements=[f"SQL[ok=1141]:REVOKE CREATE, DROP, ALTER ON *.* FROM {_ACCOUNT}"],
+    verify_statements=[SQL_PREFIX + f"SELECT IF((SELECT COUNT(*) FROM mysql.user WHERE {_ACCOUNT_WHERE} "
+                       "AND (Create_priv = 'Y' OR Drop_priv = 'Y' OR Alter_priv = 'Y')) = 0, "
+                       "'PASS', 'FAIL')"],
+    parameters=["ACCOUNT_USER", "ACCOUNT_HOST"],
+    warning="The account can no longer create, change or drop a schema outside the ones it is granted "
+            "directly. A deployment that migrates the schema with this account has to use a migration "
+            "account."))
+
 TEMPLATES.manual("MDB-5.10", "Define routines with a dedicated, least-privileged DEFINER and SQL SECURITY "
                              "INVOKER where possible.")
 

@@ -333,12 +333,20 @@ def test_every_rule_has_a_hardening_state():
         assert rule.id in TEMPLATES.templates, rule.id
 
 
-def test_a_manual_rule_has_no_automatic_fix():
+def test_a_manual_rule_may_still_carry_a_fix():
+    """``manual`` is the document asking an auditor to decide the control, not a
+    statement that the product cannot change it. Where the remediation names a
+    concrete grant, the fix removes it; where it does not, the entry stays
+    guidance. What a manual rule may never do is claim a fix that cannot be
+    verified - that is the next test."""
     from app.modules.mariadb.hardening import TEMPLATES
 
     for rule in R.build_rules():
-        if rule.manual:
-            assert TEMPLATES.get(rule.id).manual_only, rule.id
+        template = TEMPLATES.get(rule.id)
+        assert template is not None, rule.id
+        if template.manual_only:
+            continue
+        assert template.verify_statements or template.verify_by_reaudit, rule.id
 
 
 def test_every_automatic_fix_verifies_with_a_pass_or_fail_signal():
@@ -349,3 +357,31 @@ def test_every_automatic_fix_verifies_with_a_pass_or_fail_signal():
             continue
         joined = "\n".join(template.verify_statements)
         assert "PASS" in joined and "FAIL" in joined, template.check_id
+
+
+class TestPrivilegeRevokes:
+    """Section 5: the operator names the account; the fix removes the global
+    grant the audit counts and reads the same column back."""
+
+    FIXED = ("MDB-5.1", "MDB-5.2", "MDB-5.3", "MDB-5.4", "MDB-5.5",
+             "MDB-5.6", "MDB-5.7", "MDB-5.8", "MDB-5.9")
+
+    @pytest.mark.parametrize("cid", FIXED)
+    def test_the_operator_names_the_account(self, cid):
+        from app.modules.mariadb.hardening import TEMPLATES
+        assert TEMPLATES.missing(cid, {}) == ["ACCOUNT_USER"]
+
+    @pytest.mark.parametrize("cid", FIXED)
+    def test_the_statement_and_the_check_name_the_same_account(self, cid):
+        from app.modules.mariadb.hardening import TEMPLATES
+        params = {"ACCOUNT_USER": "app", "ACCOUNT_HOST": "%"}
+        stmt = TEMPLATES.statements(cid, params)[0]
+        assert "REVOKE" in stmt and "'app'@'%'" in stmt, cid
+        verify = TEMPLATES.verify_statements(cid, params)[0]
+        assert "User = 'app' AND Host = '%'" in verify, cid
+
+    def test_an_account_name_cannot_leave_its_position(self):
+        from app.core.hardening_param_security import ParameterSecurityError
+        from app.modules.mariadb.hardening import TEMPLATES
+        with pytest.raises(ParameterSecurityError):
+            TEMPLATES.statements("MDB-5.2", {"ACCOUNT_USER": "app' OR '1'='1", "ACCOUNT_HOST": "%"})

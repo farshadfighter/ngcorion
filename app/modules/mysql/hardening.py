@@ -554,12 +554,102 @@ _add("MYSQL-5X-HAVE-SSL", "Serve TLS with the certificate the operator names",
      params=["SSL_CA", "SSL_CERT", "SSL_KEY", "CONFIRM"], restart=True)
 
 
+# ── 5 Permissions: the operator names the account that loses the grant ───
+# The audit counts a privilege held by an account that is not administrative
+# (root on the local host, or one of MySQL's own accounts). The fix removes the
+# global grant from the account the operator names, which is the grant the audit
+# reads. A per-schema grant is a separate row in mysql.db and is left alone, so
+# an application that holds one keeps working after its global grant is taken
+# away.
+
+_ACCOUNT_WHERE = "User = '{ACCOUNT_USER}' AND Host = '{ACCOUNT_HOST}'"
+
+
+def _revoke(check_id: str, privilege: str, description: str, column: str, warning: str) -> None:
+    """Take one global privilege away from the named account, then read the
+    column back - the same column the audit reads."""
+    _add(check_id, description,
+         # 1141: the account does not hold the privilege, so there is nothing to remove.
+         ["SQL[ok=1141]:REVOKE " + privilege + " ON *.* FROM " + _ACCOUNT],
+         [check(f"(SELECT COUNT(*) FROM mysql.user WHERE {_ACCOUNT_WHERE} AND {column} = 'Y') = 0")],
+         warning=warning, params=["ACCOUNT_USER", "ACCOUNT_HOST"])
+
+
+_revoke("MYSQL-5.2", "FILE", "Remove FILE from the account the operator names", "File_priv",
+        "The account can no longer read or write files on the server host, which also stops SELECT ... "
+        "INTO OUTFILE and LOAD DATA INFILE for it. Move any export or import job to an administrative "
+        "account first.")
+_revoke("MYSQL-5.3", "PROCESS", "Remove PROCESS from the account the operator names", "Process_priv",
+        "The account can no longer read the process list or the statements of other sessions; a "
+        "monitoring tool that relies on it stops seeing them.")
+_revoke("MYSQL-5.4", "SUPER", "Remove SUPER from the account the operator names", "Super_priv",
+        "The account can no longer change global variables at runtime, kill other sessions or read "
+        "binary logs. Grant the specific dynamic privilege it needs instead.")
+_revoke("MYSQL-5.5", "SHUTDOWN", "Remove SHUTDOWN from the account the operator names", "Shutdown_priv",
+        "The account can no longer stop the server; a shutdown script that uses it has to run as an "
+        "administrative account.")
+_revoke("MYSQL-5.6", "CREATE USER", "Remove CREATE USER from the account the operator names",
+        "Create_user_priv",
+        "The account can no longer create, rename or drop accounts; a deployment that creates its own "
+        "login fails at that step.")
+_revoke("MYSQL-5.7", "GRANT OPTION", "Remove GRANT OPTION from the account the operator names", "Grant_priv",
+        "The account can no longer pass its own privileges to another account. A setup that relies on it "
+        "has to be granted by an administrative account.")
+_revoke("MYSQL-5.8", "REPLICATION SLAVE", "Remove REPLICATION SLAVE from the account the operator names",
+        "Repl_slave_priv",
+        "A replica that connects with this account stops replicating; give the replication account the "
+        "privilege instead of an application account.")
+
+_add("MYSQL-5.1", "Take global full access away from the account the operator names",
+     # 1141: the account does not hold one of these, so there is nothing to remove.
+     ["SQL[ok=1141]:REVOKE SELECT, INSERT, UPDATE, DELETE, CREATE, DROP ON *.* FROM " + _ACCOUNT,
+      "SQL[ok=1141]:REVOKE ALL PRIVILEGES ON mysql.* FROM " + _ACCOUNT],
+     [check(f"(SELECT COUNT(*) FROM mysql.user WHERE {_ACCOUNT_WHERE} AND Select_priv = 'Y' "
+            "AND Insert_priv = 'Y' AND Update_priv = 'Y' AND Delete_priv = 'Y' AND Create_priv = 'Y' "
+            "AND Drop_priv = 'Y') = 0 "
+            "AND (SELECT COUNT(*) FROM mysql.db WHERE " + _ACCOUNT_WHERE + " AND Db = 'mysql' "
+            "AND CONCAT_WS('', Select_priv, Insert_priv, Update_priv, Delete_priv, Create_priv, "
+            "Drop_priv, Grant_priv, References_priv, Index_priv, Alter_priv, Create_tmp_table_priv, "
+            "Lock_tables_priv, Create_view_priv, Show_view_priv, Create_routine_priv, "
+            "Alter_routine_priv, Execute_priv, Event_priv, Trigger_priv) LIKE '%Y%') = 0")],
+     warning="The account loses full read and write access to every schema and its grants on the mysql "
+             "schema. Give it the schema-level grants it really needs first: a per-schema grant is a "
+             "separate row and survives this.",
+     params=["ACCOUNT_USER", "ACCOUNT_HOST"])
+
+_add("MYSQL-5.9", "Take global schema changes away from the account the operator names",
+     ["SQL[ok=1141]:REVOKE CREATE, DROP, ALTER ON *.* FROM " + _ACCOUNT],
+     [check(f"(SELECT COUNT(*) FROM mysql.user WHERE {_ACCOUNT_WHERE} "
+            "AND (Create_priv = 'Y' OR Drop_priv = 'Y' OR Alter_priv = 'Y')) = 0")],
+     warning="The account can no longer create, change or drop a schema outside the ones it is granted "
+             "directly. A deployment that migrates the schema with this account has to use a migration "
+             "account.",
+     params=["ACCOUNT_USER", "ACCOUNT_HOST"])
+
+# Both variables exist from MySQL 8.0.22. On an older server the statement is
+# tolerated (1193, unknown system variable) and the check reads as compliant:
+# there is nothing to turn off.
+_add("MYSQL-5.11", "Turn set_any_definer off",
+     ["SQL[ok=1193]:SET PERSIST set_any_definer = OFF"],
+     [check("(SELECT COUNT(*) FROM performance_schema.global_variables "
+            "WHERE VARIABLE_NAME = 'set_any_definer' AND VARIABLE_VALUE <> 'OFF') = 0")],
+     warning="A definer other than the current user can no longer be set when a routine is created: a "
+             "migration that restores routines owned by another account fails at that step.")
+_add("MYSQL-5.12", "Turn allow_nonexistent_definer off",
+     ["SQL[ok=1193]:SET PERSIST allow_nonexistent_definer = OFF"],
+     [check("(SELECT COUNT(*) FROM performance_schema.global_variables "
+            "WHERE VARIABLE_NAME = 'allow_nonexistent_definer' AND VARIABLE_VALUE <> 'OFF') = 0")],
+     warning="A dump that names a definer which does not exist can no longer be restored; create the "
+             "definer account first.")
+
 # Four controls the product does not yet change. MYSQL-1.4 is not a setting at
 # all: the variable is in the environment of a process something else started, and
 # which script that is cannot be read from the server. MYSQL-3.10, 4.9 and 4.10 all
 # need a keyring component installed first, and the component a release ships
 # differs between 5.7 and 8.0 - a step that has to succeed before any of the three
-# settings below it can be written.
+# settings below it can be written. MYSQL-5.10 is the shape of every routine's
+# DEFINER, and which definer is the right one is the schema owner's decision, not
+# a value the product can write.
 
 for _r in R.all_rules():
     if _r.id not in TEMPLATES.templates:

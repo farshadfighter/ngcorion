@@ -286,7 +286,9 @@ class TestPasswordChannel:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 66
+        # The eleven section-5 controls that name a grant are fixes too: the
+        # operator names the account and the statement removes it.
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 77
 
     def test_parameters(self):
         for rid in ("MYSQL-2.7", "MYSQL-4.2", "MYSQL-4.4", "MYSQL-4.8", "MYSQL-4.9-SQL-MODE",
@@ -514,3 +516,61 @@ class TestServerSettingsFromTheFile:
         # old_passwords is removed: its default is the value the control wants
         old = TEMPLATES.templates["MYSQL-5X-OLD-PASSWORDS"]
         assert "old[_-]passwords" in old.statements[0] and "printf '" not in old.statements[0]
+
+
+class TestPrivilegeRevokes:
+    """Section 5: the audit counts a privilege on an account that is not
+    administrative. The fix removes the global grant from the account the
+    operator names, and reads the same column back."""
+
+    FIXED = ("MYSQL-5.1", "MYSQL-5.2", "MYSQL-5.3", "MYSQL-5.4", "MYSQL-5.5",
+             "MYSQL-5.6", "MYSQL-5.7", "MYSQL-5.8", "MYSQL-5.9")
+
+    @pytest.mark.parametrize("cid", FIXED)
+    def test_the_operator_names_the_account_and_nothing_else(self, cid):
+        # The host has a default ('%') because most accounts use it; the name
+        # is the decision and has none.
+        assert TEMPLATES.missing(cid, {}) == ["ACCOUNT_USER"]
+        assert TEMPLATES.missing(cid, {"ACCOUNT_USER": "app"}) == []
+
+    @pytest.mark.parametrize("cid", FIXED)
+    def test_the_statement_names_the_account_and_reads_the_same_column(self, cid):
+        stmt = TEMPLATES.statements(cid, {"ACCOUNT_USER": "app", "ACCOUNT_HOST": "%"})[0]
+        assert "REVOKE" in stmt and "'app'@'%'" in stmt, cid
+        verify = TEMPLATES.verify_statements(cid, {"ACCOUNT_USER": "app", "ACCOUNT_HOST": "%"})[0]
+        assert "User = 'app' AND Host = '%'" in verify, cid
+        assert "PASS" in verify and "FAIL" in verify, cid
+
+    @pytest.mark.parametrize("cid", FIXED)
+    def test_the_fix_is_not_run_by_a_harden_all(self, cid):
+        """The account is a decision, so no defaults exist and the control is
+        never applied on its own."""
+        assert not TEMPLATES.auto_fixable(cid), cid
+        assert TEMPLATES.get(cid).warning, cid
+
+    def test_the_privilege_columns_match_what_the_audit_reads(self):
+        """The audit's key (`file`) and the column the fix reads (`File_priv`)
+        are the same privilege; the mapping is asserted here so a rename in one
+        place cannot silently stop the fix from clearing the finding."""
+        from app.modules.mysql.rules import non_admins_with
+        dump = ('===SECTION:MYSQL_USERS===\n'
+                '[{"user": "app", "host": "%", "privs": {"file": true}}]\n')
+        assert non_admins_with(dump, "file") == ["'app'@'%'"]
+        verify = TEMPLATES.verify_statements("MYSQL-5.2", {"ACCOUNT_USER": "app", "ACCOUNT_HOST": "%"})[0]
+        assert "File_priv" in verify
+
+    def test_an_account_name_cannot_leave_its_position(self):
+        from app.core.hardening_param_security import ParameterSecurityError
+        with pytest.raises(ParameterSecurityError):
+            TEMPLATES.statements("MYSQL-5.2", {"ACCOUNT_USER": "app' OR '1'='1", "ACCOUNT_HOST": "%"})
+
+    def test_the_two_definer_variables_are_turned_off(self):
+        for cid, name in (("MYSQL-5.11", "set_any_definer"), ("MYSQL-5.12", "allow_nonexistent_definer")):
+            stmt = TEMPLATES.statements(cid, {})[0]
+            assert f"SET PERSIST {name} = OFF" in stmt, cid
+            assert TEMPLATES.get(cid).warning, cid
+
+    def test_the_definer_shape_of_a_routine_stays_a_decision(self):
+        """Which definer a routine should carry is the schema owner's decision;
+        the product cannot write it."""
+        assert TEMPLATES.get("MYSQL-5.10").manual_only
