@@ -211,6 +211,18 @@ def _sample(meta):
     return ""
 
 
+def _values(spec, check_id):
+    """The parameters of one fix, each set to a value its own rule accepts."""
+    values = {}
+    for meta in spec.templates.params_for(check_id):
+        value = _sample(meta)
+        if spec.templates.validate(check_id, {meta.name: value}) is None:
+            values[meta.name] = value
+        elif meta.default is not None:
+            values[meta.name] = meta.default
+    return values
+
+
 @pytest.mark.parametrize("spec", SPECS, ids=KEYS)
 def test_a_rendered_fix_has_no_placeholder_left(spec):
     """A statement that still carries ``{NAME}`` after the run would send the
@@ -222,19 +234,46 @@ def test_a_rendered_fix_has_no_placeholder_left(spec):
     for check_id, template in spec.templates.templates.items():
         if template.manual_only or not template.statements:
             continue
-        values = {}
-        for meta in spec.templates.params_for(check_id):
-            value = _sample(meta)
-            if spec.templates.validate(check_id, {meta.name: value}) is None:
-                values[meta.name] = value
-            elif meta.default is not None:
-                values[meta.name] = meta.default
+        values = _values(spec, check_id)
         text = "\n".join(spec.templates.statements(check_id, values)
                          + spec.templates.verify_statements(check_id, values))
         left = sorted(set(re.findall(r"\{([A-Z][A-Z0-9_]{2,})\}", text)) - set(values))
         if left:
             problems.append(f"{check_id}: {left}")
     assert not problems, f"{spec.key} renders with placeholders left: {problems}"
+
+
+# The families whose fixes run as a shell script on the host, and the prefixes
+# that hand a statement to the database client instead.
+SHELL_FAMILIES = {"docker", "nginx", "mysql", "mariadb", "kubernetes", "esxi", "pfsense"}
+PREFIXED = ("SQL:", "REDIS:", "REDIS_CHECK:", "REDIS_ACLCHECK:")
+SHELL_SPECS = [s for s in SPECS if s.key in SHELL_FAMILIES]
+
+
+@pytest.mark.parametrize("spec", SHELL_SPECS, ids=[s.key for s in SHELL_SPECS])
+def test_a_shell_fix_is_a_script_the_shell_can_parse(spec):
+    """A rendered script that the shell refuses to parse fails on the host before
+    it changes anything - a quoting mistake that no unit test of the strings sees.
+    ``bash -n`` parses without running, which is the one live check available
+    without a device."""
+    import shutil
+    import subprocess
+    if not shutil.which("bash"):
+        pytest.skip("no bash")
+    problems = []
+    for check_id, template in spec.templates.templates.items():
+        if template.manual_only or not template.statements:
+            continue
+        values = _values(spec, check_id)
+        for statement in spec.templates.statements(check_id, values):
+            if statement.startswith(PREFIXED):
+                continue
+            parsed = subprocess.run(["bash", "-n"], input=statement, text=True,
+                                    capture_output=True)
+            if parsed.returncode != 0:
+                first = (parsed.stderr.strip().splitlines() or ["?"])[0]
+                problems.append(f"{check_id}: {first}")
+    assert not problems, f"{spec.key} builds a script the shell rejects: {problems}"
 
 
 @pytest.mark.parametrize("spec", SPECS, ids=KEYS)
