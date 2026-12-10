@@ -151,11 +151,8 @@ TEMPLATES.manual("PG-4.2", "Restrict sudo to the commands the DBAs need; no NOPA
 TEMPLATES.manual("PG-4.3", "ALTER ROLE <name> NOSUPERUSER for every account that does not administer "
                            "the cluster.")
 TEMPLATES.manual("PG-4.4", "ALTER ROLE <name> NOLOGIN for accounts that are not in use.")
-TEMPLATES.manual("PG-4.5", "REVOKE EXECUTE ON FUNCTION ... FROM PUBLIC and grant it to the roles that "
-                           "need it.")
 TEMPLATES.manual("PG-4.6", "Grant only the DML privileges each role needs on each table.")
 TEMPLATES.manual("PG-4.7", "Enable RLS on the tables that hold per-tenant data and add the policies.")
-TEMPLATES.manual("PG-4.8", "CREATE EXTENSION set_user; and add set_user to shared_preload_libraries.")
 TEMPLATES.manual("PG-4.9", "Use the built-in roles (pg_read_all_data, pg_monitor, ...) instead of "
                            "ad-hoc grants.")
 TEMPLATES.manual("PG-4.10", "Set a password (or certificate authentication) for every role that can "

@@ -89,6 +89,32 @@ def test_no_scored_rule_is_left_without_a_fix():
 
 
 @pytest.mark.parametrize("spec", SPECS, ids=KEYS)
+def test_a_fix_is_never_overridden_by_a_later_manual_registration(spec):
+    """``TemplateSet.templates`` is a plain dict, so a ``TEMPLATES.manual()`` line
+    placed after the fix for the same control silently replaces it: the control
+    goes back to "review" and its statements are gone. Nothing in the code says
+    so, so the check is on the source order of the registrations."""
+    import re
+    package = spec.collect.__module__.rsplit(".", 1)[0].replace(".", "/")
+    source = Path(__file__).resolve().parent.parent / package / "hardening.py"
+    if not source.exists():
+        return
+    fix = re.compile(r'check_id="([^"]+)"')
+    manual = re.compile(r'TEMPLATES\.manual\(\s*"([^"]+)"')
+    last: dict = {}
+    offenders = []
+    for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), start=1):
+        for match in fix.finditer(line):
+            last[match.group(1)] = ("fix", number)
+        for match in manual.finditer(line):
+            check_id = match.group(1)
+            if last.get(check_id, ("", 0))[0] == "fix":
+                offenders.append(f"{source.parent.name}:{number} {check_id}")
+            last[check_id] = ("manual", number)
+    assert not offenders, f"a fix registered earlier is replaced by a manual entry: {offenders}"
+
+
+@pytest.mark.parametrize("spec", SPECS, ids=KEYS)
 def test_every_module_has_a_meaningful_rule_set(spec):
     """A registered family with a handful of checks is not an audit of that
     platform; the threshold is the floor, not the target."""
