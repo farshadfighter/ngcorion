@@ -88,6 +88,18 @@ _cmds("4.3", "Keep audit logs locally and remotely",
       ["set syslog auditlogs add {SYSLOG_HOST} logswitch on"], params=["SYSLOG_HOST"])
 _cmds("4.4", "Set the time zone", ["set timezone {TIMEZONE}"], params=["TIMEZONE"])
 _cmds("5.2", "Use SNMPv3", ["set snmp agent version 3"])
+# 5.1: the community string is a secret of the site, so the operator names it
+# and the fix deletes that one. A device with several keeps failing the control
+# until each is removed; the run says which are left.
+TEMPLATES.param(ParamMeta(
+    name="SNMP_COMMUNITY", input_type="text", label="SNMP community string",
+    description="The v1/v2c community to remove, as the device has it configured. Run the fix once "
+                "for each community the audit reports.",
+    required=True, validation=r"[A-Za-z0-9_.@-]{1,32}", placeholder="public"))
+_cmds("5.1", "Remove the SNMP community string the operator names",
+      ["delete snmp community {SNMP_COMMUNITY}"], params=["SNMP_COMMUNITY"],
+      warning="Every monitor that polls this device with that community string stops receiving data "
+              "until it is moved to an SNMPv3 user.")
 _cmds("5.4", "Send SNMP traps to the collector",
       ["set snmp agent snmp-trap-receiver {SNMP_TRAP_HOST}"], params=["SNMP_TRAP_HOST"])
 _cmds("6.1", "Show a login message", ["set message \"{BANNER}\""], params=["BANNER"])
@@ -103,7 +115,6 @@ TEMPLATES.manual("GAIA-3.1", "Give every account a password.")
 TEMPLATES.manual("GAIA-3.5", "Give each administrator their own account and remove generic ones.")
 TEMPLATES.manual("GAIA-3.6", "Assign the adminRole or a narrower role.")
 TEMPLATES.manual("GAIA-3.7", "Require MFA for every administrator through the AAA server.")
-TEMPLATES.manual("GAIA-5.1", "Remove the SNMP community and use SNMPv3.")
 TEMPLATES.manual("GAIA-5.3", "Configure the SNMPv3 user with authentication and privacy.")
 TEMPLATES.manual("GAIA-7.1", "Disable every interface that is not in use.")
 TEMPLATES.manual("GAIA-7.2", "Keep the management interface on its own VLAN.")

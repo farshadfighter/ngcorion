@@ -485,6 +485,18 @@ def test_every_rule_has_a_hardening_state(key):
         assert rule.id in templates.templates, (key, rule.id)
 
 
+def test_the_gaia_community_string_is_named_by_the_operator():
+    """5.1 cannot be closed without knowing the string, so the fix takes it and
+    deletes exactly that one; the audit still reports any community left."""
+    from app.modules.gaia.hardening import TEMPLATES
+
+    template = TEMPLATES.get("GAIA-5.1")
+    assert not template.manual_only and template.verify_by_reaudit
+    assert TEMPLATES.missing("GAIA-5.1", {}) == ["SNMP_COMMUNITY"]
+    assert TEMPLATES.statements("GAIA-5.1", {"SNMP_COMMUNITY": "public"}) == [
+        "delete snmp community public"]
+
+
 @pytest.mark.parametrize("key", sorted(MODULES))
 def test_a_rejected_command_is_not_scored(key):
     """The version section is the gate; a rejected command there is a failure to
