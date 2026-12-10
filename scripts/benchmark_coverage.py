@@ -92,14 +92,18 @@ def mechanism(rule):
     return "other"
 
 
-def reasons(spec):
-    """The ids the module says are not a setting, from its own NOT_A_SETTING."""
+def reasons_dict(spec):
+    """The module's own NOT_A_SETTING table: id -> why it is not a setting."""
     package = spec.collect.__module__.rsplit(".", 1)[0]
     module = sys.modules.get(package + ".hardening")
     if module is None:
         module = importlib.import_module(package + ".hardening")
-    table = getattr(module, "NOT_A_SETTING", None)
-    return set(table or ())
+    return dict(getattr(module, "NOT_A_SETTING", None) or {})
+
+
+def reasons(spec):
+    """The ids the module says are not a setting, from its own NOT_A_SETTING."""
+    return set(reasons_dict(spec))
 
 
 def classify(specs):
@@ -107,7 +111,7 @@ def classify(specs):
     out = []
     for spec in specs:
         templates = spec.templates
-        explained = reasons(spec)
+        explained = reasons_dict(spec)
         for rule in spec.all_rules():
             template = templates.get(rule.id)
             has_fix = template is not None and not template.manual_only
@@ -124,6 +128,7 @@ def classify(specs):
                 "severity": getattr(rule.severity, "value", rule.severity),
                 "bucket": bucket, "mechanism": mechanism(rule),
                 "has_template": template is not None,
+                "reason": explained.get(rule.id),
             })
     return out
 
@@ -210,6 +215,8 @@ def main():
                 lines += [f"### {LABEL.get(family, family)} - {len(items)}", ""]
                 for row in items:
                     lines.append(f"- `{row['id']}` [{row['mechanism']}] {row['title']}")
+                    if row.get("reason"):
+                        lines.append(f"  - {row['reason']}")
                 lines.append("")
         Path(args.markdown).write_text("\n".join(lines), encoding="utf-8")
         print(f"written {args.markdown}")
