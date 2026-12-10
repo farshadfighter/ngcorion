@@ -645,14 +645,24 @@ def to_pdf(docx: Path, out_dir: Path) -> Path:
     return pdf
 
 
+def _letters(text: str) -> str:
+    """A string reduced to the letters a heading keeps wherever it is read back from.
+
+    The digits and punctuation of a heading come out in a different order once the page is laid
+    out right-to-left (۲٫۵ against ۵٫۲), and a lam-alef comes back as alef-lam ("اصلاح" reads as
+    "اصالح"), so neither is compared. The lam-alef is undone word by word: doing it after the
+    spaces are gone would join the end of one word to the start of the next ("حل" + "اقدام" would
+    read as "حالقدم") and hide the heading behind the body text that follows it."""
+    spaced = re.sub(r"[\W\d_]+", " ", text)
+    return "".join(word.replace("لا", "ال") for word in spaced.split())
+
+
 def page_numbers(pdf: Path, headings: list[str], first_page: int = 3) -> dict[str, int]:
-    """Which page each heading starts on, read back from the laid-out PDF. The PDF orders
-    right-to-left text visually and keeps the lam-alef ligature, so both sides of the comparison
-    are reduced to their letters: the digits of a heading (۲٫۵ against ۵٫۲) and its punctuation
-    come out in a different order than they went in."""
+    """Which page each heading starts on, read back from the laid-out PDF, compared on
+    `_letters` alone."""
     text = subprocess.run(["pdftotext", "-layout", str(pdf), "-"], capture_output=True,
                           text=True, check=True).stdout
-    letters = lambda s: re.sub(r"[\W\d_]+", "", s)
+    letters = _letters
     pages = [letters(page) for page in text.split("\f")]
     found: dict[str, int] = {}
     start = first_page - 1
