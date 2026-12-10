@@ -187,7 +187,7 @@ export const AgentPage = () => {
                                    title={`SHA-256 ${d.sha256}`}>
                                     {d.platform === "windows"
                                         ? t("Download Windows installer")
-                                        : t("Download for {{platform}}", { platform: d.platform })}
+                                        : t("Download Linux installer")}
                                 </a>
                             ))
                         ) : (
@@ -200,6 +200,13 @@ export const AgentPage = () => {
                     {downloads.some(({ platform }) => platform === "windows") && (
                         <p className="vmw-muted">
                             {t("Run the Windows installer on the target machine. Enter the appliance address and a one-time token. Setup checks the connection before installing the service.")}
+                        </p>
+                    )}
+
+                    {downloads.some(({ platform }) => platform === "linux") && (
+                        <p className="vmw-muted">
+                            {t("On Linux with systemd, make the installer executable and run the following command on the target machine:")}{" "}
+                            <code dir="ltr">chmod +x ./ngcorion-agent &amp;&amp; sudo ./ngcorion-agent install</code>
                         </p>
                     )}
 

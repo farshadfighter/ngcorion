@@ -15,13 +15,14 @@ A small program on each machine that reports what the machine is from the inside
 
 ### Linux
 
-Download the Linux binary and run it once with the token:
+On a 64-bit x86 Linux machine with systemd 239 or newer, select **Download Linux installer** and run:
 
 ```sh
-sudo ./ngcorion-agent --server https://<appliance address> --token '<token>'
+chmod +x ./ngcorion-agent
+sudo ./ngcorion-agent install
 ```
 
-The agent enrolls, writes its key to `/root/.config/ngcorion-agent/state.json` and reports to NGCorion. No inbound port needs to be opened towards it.
+Enter the appliance HTTPS address, an optional trusted public CA PEM path, and the token at the hidden prompt. Setup checks the connection and token before installing. The service runs without root, starts automatically after a reboot without login, and reports to NGCorion without opening an inbound port. To remove it locally, run `sudo /opt/ngcorion-agent/ngcorion-agent uninstall` and revoke the registration in NGCorion.
 
 ## What a report changes
 

@@ -63,36 +63,44 @@ report and confirm `NGCorionAgent` is **Running** and **Automatic** in Services.
 Restart the VM without signing in and confirm a newer report arrives. Uninstall
 from **Installed apps** and confirm the service and its local files are removed.
 
-### Linux
+### Linux (x64 with systemd 239 or newer)
 
-1. On the Agent page in NGCorion, create an enrolment token and copy it, then
-   download the binary for the machine's platform from the same page.
-2. Run the agent once with the token:
-
-   ```sh
-   sudo ./ngcorion-agent --server https://ngcorion.local --token '<token>'
-   ```
-
-   It enrols, writes its key to `/root/.config/ngcorion-agent/state.json`
-   (owner-only) and starts reporting. A machine enrols once; from then on the
-   key is the credential.
-
-3. Install it as a service so it survives a reboot:
+1. In **Auto Discovery → Agent**, create a one-time registration token and
+   select **Download Linux installer**. On the target, run:
 
    ```sh
-   sudo install -m 0755 ngcorion-agent /usr/local/bin/ngcorion-agent
-   sudo install -m 0644 ngcorion-agent.service /etc/systemd/system/
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now ngcorion-agent
+   chmod +x ./ngcorion-agent
+   sudo ./ngcorion-agent install
    ```
 
-   Edit `NGCORION_SERVER` in the unit file first. If the appliance uses its
-   self-signed certificate, either copy that certificate to the machine and set
-   `NGCORION_CA=/etc/ngcorion/ngcorion.local.crt`, or set
-   `NGCORION_INSECURE=1` to skip verification (the connection is still
-   encrypted; this only skips proving who the server is).
+2. Enter the appliance's HTTPS address, without a page or API path. If needed,
+   enter the path of a trusted public PEM CA certificate; otherwise press Enter
+   to use system trust. Enter the token at the hidden prompt, not in the command.
+   If the appliance, certificate, or token check fails, nothing is installed
+   and the token is not consumed. This setup has no TLS verification bypass
+   and requires an appliance that supports the enrollment check endpoint.
+3. Setup stores the address and starts `ngcorion-agent.service`. The service
+   runs without root, starts automatically at boot without login, and retries
+   if the appliance is temporarily unavailable. Check the first report on the
+   Agent page. Local status and logs: `systemctl status ngcorion-agent.service`
+   and `journalctl -u ngcorion-agent.service`.
+4. To remove an installer-managed service and its local identity, run
+   `sudo /opt/ngcorion-agent/ngcorion-agent uninstall` and then revoke its
+   registration on the Agent page. If setup failed *after* registration,
+   a fresh token may be needed.
 
-## Flags and environment
+An existing unit or installation is not overwritten. For a legacy installation,
+retire the old service and registration using their original configuration before
+using the new installer with a fresh token. The raw command-line mode below
+remains available separately, including on systems without systemd.
+
+For release validation, confirm that a wrong address, an untrusted certificate,
+and a used token each leave the target unmodified. Install with a valid token,
+confirm that the service is active and enabled and that a report arrives, then
+reboot without signing in and confirm a newer report. Also check offline boot,
+revocation without a restart loop, and uninstall cleanup.
+
+## Flags and environment (standalone CLI only)
 
 | Flag | Environment | Meaning |
 |---|---|---|

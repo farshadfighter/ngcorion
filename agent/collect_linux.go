@@ -16,7 +16,7 @@ import (
 
 // Collect reads the machine's facts. `withUsage` adds the measurements that
 // cost a moment (a CPU sample), which enrolment does not need.
-func Collect(_ context.Context, withUsage bool) Facts {
+func Collect(ctx context.Context, withUsage bool) Facts {
 	f := Facts{
 		OSFamily: "linux",
 		Arch:     runtime.GOARCH,
@@ -31,8 +31,10 @@ func Collect(_ context.Context, withUsage bool) Facts {
 	f.DiskGB, f.DiskPercent = disk()
 	f.UptimeSeconds = uptime()
 	if withUsage {
-		f.CPUPercent = cpuPercent(200 * time.Millisecond)
-		f.Ports = listeningPorts()
+		f.CPUPercent = cpuPercent(ctx, 200*time.Millisecond)
+		if ctx.Err() == nil {
+			f.Ports = listeningPorts()
+		}
 	}
 	return f
 }
@@ -168,21 +170,25 @@ func uptime() int {
 
 // cpuPercent samples /proc/stat twice: the first read is the machine's whole
 // history and says nothing about now.
-func cpuPercent(sample time.Duration) int {
+func cpuPercent(ctx context.Context, sample time.Duration) int {
 	firstIdle, firstTotal, ok := readCPUStat()
 	if !ok {
 		return 0
 	}
-	time.Sleep(sample)
+	select {
+	case <-ctx.Done():
+		return 0
+	case <-time.After(sample):
+	}
 	secondIdle, secondTotal, ok := readCPUStat()
-	if !ok {
+	if !ok || secondTotal <= firstTotal || secondIdle < firstIdle {
 		return 0
 	}
 	total := secondTotal - firstTotal
-	if total <= 0 {
+	idle := secondIdle - firstIdle
+	if idle > total {
 		return 0
 	}
-	idle := secondIdle - firstIdle
 	return clampPercent(int((total - idle) * 100 / total))
 }
 
@@ -211,14 +217,9 @@ func readCPUStat() (idle, total uint64, ok bool) {
 	return 0, 0, false
 }
 
-// listeningPorts reads the kernel's tables directly: what is LISTEN (state 0A)
-// on TCP, and the bound UDP sockets.
+// listeningPorts reads the kernel's TCP tables for sockets in LISTEN (0A).
 func listeningPorts() []Port {
-	var ports []Port
-	for _, path := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
-		ports = append(ports, parseProcNet(path, "tcp")...)
-	}
-	return ports
+	return dedupePorts(append(parseProcNet("/proc/net/tcp", "tcp"), parseProcNet("/proc/net/tcp6", "tcp")...))
 }
 
 func parseProcNet(path, protocol string) []Port {

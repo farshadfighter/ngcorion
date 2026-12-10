@@ -118,8 +118,8 @@ func runLoop(ctx context.Context, client *Client, state *State, interval time.Du
 		default:
 			if backoff == 0 {
 				backoff = time.Minute
-			} else if backoff < 15*time.Minute {
-				backoff *= 2
+			} else {
+				backoff = min(backoff*2, 15*time.Minute)
 			}
 			log.Printf("report failed (%v); retrying in %s", err, backoff)
 		}

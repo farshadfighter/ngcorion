@@ -1,43 +1,28 @@
-# systemd unit for the NGCorion inventory agent.
-#
-# Install:
-#   sudo install -m 0755 ngcorion-agent /usr/local/bin/
-#   sudo install -m 0644 ngcorion-agent.service /etc/systemd/system/
-#   sudo systemctl daemon-reload && sudo systemctl enable --now ngcorion-agent
-#
-# Set the appliance's address first; see README.md for the certificate options.
 [Unit]
-Description=NGCorion inventory agent
+Description=NGCorion Inventory Agent
 Documentation=https://ngcorion.com
-After=network-online.target
-Wants=network-online.target
 
 [Service]
-Type=simple
-Environment=NGCORION_SERVER=https://ngcorion.local
-# A PEM file to trust instead of the system's CAs (the appliance's own
-# certificate, when it is self-signed):
-#Environment=NGCORION_CA=/etc/ngcorion/ngcorion.local.crt
-# Or skip verification (still encrypted, but the server is not proven):
-#Environment=NGCORION_INSECURE=1
-
-# The agent runs as root only to read /proc/net/tcp{,6} and the DMI uuid. It
-# writes nothing but its own key file.
-User=root
-ExecStart=/usr/local/bin/ngcorion-agent
-Restart=always
+Type=notify
+NotifyAccess=main
+ExecStart=/opt/ngcorion-agent/ngcorion-agent --linux-service
+TimeoutStartSec=30s
+Restart=on-failure
+RestartPreventExitStatus=1
 RestartSec=30s
-
-# Nothing but the agent's own state is written; the rest of the filesystem is
-# read-only to it.
-NoNewPrivileges=true
+DynamicUser=yes
+StateDirectory=ngcorion-agent
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
 ProtectSystem=strict
-ProtectHome=read-only
-ReadWritePaths=/root/.config/ngcorion-agent
-PrivateTmp=true
-ProtectKernelTunables=true
-ProtectControlGroups=true
-RestrictSUIDSGID=true
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target

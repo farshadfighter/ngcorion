@@ -13,8 +13,8 @@ firewall rule towards it is needed.
 The operator creates a token on the Agent page (or `POST /api/agent/tokens`).
 It is shown once, expires (24 hours by default) and enrols exactly one machine.
 
-The Windows installer first posts `{"token":"…"}` to
-`POST /api/agent/enroll/check`. It expects a `204 No Content` response with
+The Linux and Windows installers first post `{"token":"…"}` to
+`POST /api/agent/enroll/check`. They expect a `204 No Content` response with
 `X-NGCorion-Agent-Setup: 1`. An invalid, expired or used token returns `401`.
 The check does not create an agent or spend the token; the enrolment request
 still has to validate and spend it.

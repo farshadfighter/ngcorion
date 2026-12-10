@@ -22,9 +22,9 @@ import (
 
 // Client talks to one NGCorion installation.
 type Client struct {
-	base      string
-	http      *http.Client
-	statePath string
+	base     string
+	http     *http.Client
+	biosUUID string
 }
 
 // APIError is a refusal from the server, with the sentence it gave.
@@ -127,6 +127,9 @@ func (c *Client) Enroll(token string) (*State, error) {
 // Report sends the machine's facts and listening ports.
 func (c *Client) Report(ctx context.Context, state *State) error {
 	facts := Collect(ctx, true)
+	if facts.BiosUUID == "" {
+		facts.BiosUUID = c.biosUUID
+	}
 	payload := map[string]any{
 		"version":        version,
 		"hostname":       facts.Hostname,
