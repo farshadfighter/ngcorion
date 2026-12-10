@@ -14,7 +14,6 @@ import shlex
 import time
 from typing import Any, Dict, List, Optional
 
-from app.core.secret_redaction import redact_text
 from app.modules.linux.common.fast_ssh_runner import HardeningSSHRunner
 
 from ..audit.audit_commands import PREAMBLE

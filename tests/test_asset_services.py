@@ -17,7 +17,7 @@ from app.core.asset_services import (
 )
 from app.core.database import engine
 from app.core.target_catalog import TARGETS
-from app.models import Asset, User, UserRole
+from app.models import User, UserRole
 from app.models.asset_types import AssetType
 from app.modules.assets.schemas import AssetCreate, AssetResponse, AssetUpdate
 from app.modules.assets.service import AssetService

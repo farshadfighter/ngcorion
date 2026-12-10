@@ -64,8 +64,8 @@ TEMPLATES.manual("PG-1.7", "Do not start the server or its jobs with PGPASSWORD 
 TEMPLATES.add(HardeningTemplate(
     check_id="PG-4.5",
     description="Take the default PUBLIC execute grant off a function",
-    statements=[f"SQL:REVOKE EXECUTE ON FUNCTION {{PG_FUNCTION}} FROM PUBLIC"],
-    verify_statements=[f"SQL:SELECT IF(COUNT(*) = 0, 'PASS', 'FAIL') FROM pg_proc p "
+    statements=["SQL:REVOKE EXECUTE ON FUNCTION {PG_FUNCTION} FROM PUBLIC"],
+    verify_statements=["SQL:SELECT IF(COUNT(*) = 0, 'PASS', 'FAIL') FROM pg_proc p "
                        "JOIN pg_namespace n ON n.oid = p.pronamespace "
                        "WHERE has_function_privilege('public', p.oid, 'EXECUTE') "
                        "AND n.nspname || '.' || p.proname = "

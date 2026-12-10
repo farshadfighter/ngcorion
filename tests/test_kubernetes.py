@@ -835,7 +835,7 @@ else:
         assert (tmp_path / "state" / "workloads.json").read_text() == before
 
     def test_a_rollout_that_does_not_finish_fails_the_fix(self, tmp_path, monkeypatch):
-        state = self.cluster(tmp_path, monkeypatch, [
+        self.cluster(tmp_path, monkeypatch, [
             self.workload("Deployment", "web", "shop", {"hostNetwork": True, "containers": [{"name": "app"}]})])
         kubectl = tmp_path / "bin" / "kubectl"
         kubectl.write_text(self.FAKE.replace('print(words[1] + " successfully rolled out")',

@@ -20,7 +20,7 @@ from app.modules.linux.common.ssh_client import LinuxSSHClient, redact_sensitive
 from app.modules.software.collect import apache_item
 from app.modules.software.hooks import save_single
 from .audit_commands import get_apache_audit_commands, get_distro_family
-from .cis_benchmark_map import CIS_BENCHMARK_VERSION, benchmark_version
+from .cis_benchmark_map import benchmark_version
 from .rules import (
     DEFAULT_EDITION,
     build_apache_cis_rules,

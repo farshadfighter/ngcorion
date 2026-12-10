@@ -701,7 +701,7 @@ def _tab_entry(which) -> _Entry:
     return _new(
         "high", lambda d: not _table_priv_offenders(d, prefix=prefix),
         lambda d: f"ALL on SYS.{prefix}* granted to: " + _names(_table_priv_offenders(d, prefix=prefix)),
-        f"REVOKE ALL ON SYS.<object> FROM <grantee>; (the data dictionary is not for application accounts).",
+        "REVOKE ALL ON SYS.<object> FROM <grantee>; (the data dictionary is not for application accounts).",
         ("ORA_TAB_PRIVS", "ORA_USERS", "ORA_ROLES_INFO"))
 
 

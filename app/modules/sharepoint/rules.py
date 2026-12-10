@@ -17,7 +17,7 @@ list, the diagnostic categories, the network architecture) are manual and carry
 the evidence a reviewer needs.
 """
 
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List
 
 from app.modules.benchmark.rules import BenchmarkRule, as_list, json_section
 

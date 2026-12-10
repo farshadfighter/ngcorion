@@ -158,7 +158,7 @@ def legacy_dump(hardened: bool = True, **changes) -> str:
     """An ESXi 7.0 host: the 8.0 sample with the 7.0 document's own shape - the
     DCUI and ntpd services, the legacy .vmx settings, and (when hardened) a
     host that meets every automated control."""
-    secure, loose = policy(), policy(promisc="true", mac="true", forged="true")
+    secure = policy()
     if hardened:
         vms = "\n".join(["### db01"] + _HARDENED_VM + ["### web01"] + _HARDENED_VM
                         + ["### app01"] + _HARDENED_VM + ["END"])

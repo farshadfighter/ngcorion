@@ -23,7 +23,7 @@ server; no document, list item or credential is read. Sections
 from typing import Dict
 
 from app.modules.benchmark.rules import assemble
-from app.modules.benchmark.winps import guarded, json_of
+from app.modules.benchmark.winps import guarded
 
 # The SharePoint hive is 16 for 2016 and 2019; discovered rather than assumed
 # so a future release that keeps the same hive still resolves.

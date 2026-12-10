@@ -346,8 +346,8 @@ _ACCOUNT = "'{ACCOUNT_USER}'@'{ACCOUNT_HOST}'"
 
 _add("MYSQL-7.3", "Give the account a password",
      [sql(f"ALTER USER {_ACCOUNT} IDENTIFIED BY '{{ACCOUNT_PASSWORD}}'")],
-     [check(f"(SELECT COUNT(*) FROM mysql.user WHERE User = '{{ACCOUNT_USER}}' AND "
-            f"Host = '{{ACCOUNT_HOST}}' AND (authentication_string <> '' "
+     [check("(SELECT COUNT(*) FROM mysql.user WHERE User = '{ACCOUNT_USER}' AND "
+            "Host = '{ACCOUNT_HOST}' AND (authentication_string <> '' "
             "OR plugin IN ('auth_socket','unix_socket'))) = 1")],
      warning="The application that uses this account fails to connect until it is given the new "
              "password. To keep an unused account instead, lock it with ACCOUNT LOCK.",
@@ -357,8 +357,8 @@ for _super_id in ("MYSQL-9.3", "MYSQL-9.4"):
     _add(_super_id, "Remove SUPER from the replication account",
          # 1141: the account does not hold SUPER, so there is nothing to remove.
          [f"SQL[ok=1141]:REVOKE SUPER ON *.* FROM {_ACCOUNT}"],
-         [check(f"(SELECT COUNT(*) FROM mysql.user WHERE User = '{{ACCOUNT_USER}}' AND "
-                f"Host = '{{ACCOUNT_HOST}}' AND Super_priv = 'N') = 1")],
+         [check("(SELECT COUNT(*) FROM mysql.user WHERE User = '{ACCOUNT_USER}' AND "
+                "Host = '{ACCOUNT_HOST}' AND Super_priv = 'N') = 1")],
          warning="A replication account that relied on SUPER (for example to set global variables "
                  "from the replica) loses that ability.",
          params=["ACCOUNT_USER", "ACCOUNT_HOST"])
@@ -379,7 +379,7 @@ _WILDCARD = "'{ACCOUNT_USER}'@'%'"
 for _wildcard_id in ("MYSQL-7.6", "MYSQL-9.5"):
     _add(_wildcard_id, "Replace the wildcard host with the address the account uses",
          [sql(f"RENAME USER {_WILDCARD} TO '{_ACCOUNT}'")],
-         [check(f"(SELECT COUNT(*) FROM mysql.user WHERE User = '{{ACCOUNT_USER}}' "
+         [check("(SELECT COUNT(*) FROM mysql.user WHERE User = '{ACCOUNT_USER}' "
                 "AND Host = '%') = 0")],
          warning="Only rename it to an address the application really connects from; a client that "
                  "arrives from anywhere else is refused.",

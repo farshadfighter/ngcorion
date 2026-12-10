@@ -23,7 +23,6 @@ that leaves the server dead is reported as a failure rather than a pass.
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
-from ..audit.audit_commands import PREAMBLE
 from ..audit.rules import INVENTORIES
 
 
@@ -241,7 +240,7 @@ def _fix_context_attr(attr: str, value: str, description: str,
         loop = (
             'for f in "$CB/conf/context.xml" "$CB"/webapps/*/META-INF/context.xml; do '
             '[ -f "$f" ] || continue; '
-            + (f'case "$f" in *"/webapps/manager/"*|*"/webapps/host-manager/"*) continue;; esac; '
+            + ('case "$f" in *"/webapps/manager/"*|*"/webapps/host-manager/"*) continue;; esac; '
                if skip_system_apps else "")
             + f'set_tag_attr Context {attr} "{value}" "$f"; '
             f'set_tag_attr Resources {attr} "{value}" "$f"; done'
@@ -249,7 +248,7 @@ def _fix_context_attr(attr: str, value: str, description: str,
         verify = (
             'bad=0; for f in "$CB/conf/context.xml" "$CB"/webapps/*/META-INF/context.xml; do '
             '[ -f "$f" ] || continue; '
-            + (f'case "$f" in *"/webapps/manager/"*|*"/webapps/host-manager/"*) continue;; esac; '
+            + ('case "$f" in *"/webapps/manager/"*|*"/webapps/host-manager/"*) continue;; esac; '
                if skip_system_apps else "")
             + f'sed "/<!--/,/-->/d" "$f" | grep -qiE \'{attr}="true"\' && bad=1; done; '
             '[ $bad -eq 0 ] && echo PASS || echo FAIL'

@@ -598,7 +598,7 @@ class WindowsGuard(BaseGuard):
                     "if (Test-Path (Join-Path $d 'audit.csv')) { "
                     "auditpol /restore /file:(Join-Path $d 'audit.csv') | Out-Null }\n"
                     + self._restore_extra() +
-                    f"New-Item -ItemType File -Force -Path (Join-Path $d 'keep') | Out-Null"
+                    "New-Item -ItemType File -Force -Path (Join-Path $d 'keep') | Out-Null"
                 )
             return True
         except Exception:  # noqa: BLE001 - the revert process is still armed; it will fire
@@ -1146,7 +1146,6 @@ class SophosGuard(BaseGuard):
 
     def arm(self, executor, minutes: int) -> None:
         """Read the objects now. ``minutes`` is unused: nothing here fires on its own."""
-        from app.modules.sophos.api import strip_transaction, to_text
 
         snap: Dict[str, List[str]] = {}
         own = None if executor is not None else self._open()
