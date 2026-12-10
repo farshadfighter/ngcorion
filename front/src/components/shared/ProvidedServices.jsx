@@ -1,62 +1,16 @@
 /**
  * The services an asset provides.
  *
- * The list comes from the server (GET /api/targets/services,
- * app/core/asset_services.py) - the same targets the audit and hardening
- * pickers run against - so a service added there appears here without a
- * frontend change, and a recorded service always names something the engine
- * can actually audit.
- *
  * `ServicePicker` is the form control (record what a machine does);
  * `ServiceBadges` shows what was recorded, with a link into the audit and
- * hardening forms already set to that asset and that service.
+ * hardening forms already set to that asset and that service. The catalog
+ * fetch and the two link builders live in ./providedServices.js, so this file
+ * exports components only.
  */
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import api from "../../config/api.js";
 import { t as tr } from "../../i18n";
+import { useServiceCatalog, auditLink, hardeningLink } from "./providedServices";
 import "../../assets/ProvidedServices.css";
-
-// The catalog is static for a session: fetch it once, share it.
-let cache = null;
-let inFlight = null;
-
-export function loadServiceCatalog() {
-    if (cache) return Promise.resolve(cache);
-    if (!inFlight) {
-        inFlight = api.get("/api/targets/services")
-            .then((res) => {
-                cache = res.data;
-                return cache;
-            })
-            .finally(() => { inFlight = null; });
-    }
-    return inFlight;
-}
-
-export function useServiceCatalog() {
-    const [catalog, setCatalog] = useState(cache);
-    const [failed, setFailed] = useState(false);
-
-    useEffect(() => {
-        if (catalog) return;
-        let cancelled = false;
-        loadServiceCatalog()
-            .then((data) => { if (!cancelled) setCatalog(data); })
-            .catch(() => { if (!cancelled) setFailed(true); });
-        return () => { cancelled = true; };
-    }, [catalog]);
-
-    return { catalog, failed };
-}
-
-// The audit/hardening form for a service on an asset, pre-filled. The forms read
-// these from the URL (AuditingForm / HardeningConnectionForm).
-export const auditLink = (assetId, serviceId) =>
-    `/audit?asset=${assetId}&device_type=${encodeURIComponent(serviceId)}`;
-
-export const hardeningLink = (assetId, serviceId) =>
-    `/hardening?mode=fix-all&asset=${assetId}&device_type=${encodeURIComponent(serviceId)}`;
 
 export function ServicePicker({ value = [], onChange, disabled = false }) {
     const { catalog, failed } = useServiceCatalog();

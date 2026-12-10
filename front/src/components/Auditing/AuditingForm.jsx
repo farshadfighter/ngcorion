@@ -12,7 +12,6 @@ import { discoverFortinetVdoms, clearVdomDiscovery } from "../../store/hardening
 import { FortinetBenchmarkModal } from "./FortinetBenchmarkModal";
 import { DEFAULT_WINRM_PORT } from "../Hardening/winrmDefaults";
 import {
-    isCisco,
     needsSecret,
     isFortinet,
     isMongo,

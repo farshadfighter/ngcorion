@@ -35,21 +35,36 @@ export const CustomBenchmarksPage = () => {
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
 
+    const fetchAll = useCallback(() => Promise.all([
+        api.get("/api/custom-benchmarks"),
+        api.get("/api/custom-benchmarks/meta"),
+    ]), []);
+
+    const apply = useCallback(([list, m]) => {
+        setBenchmarks(list.data);
+        setMeta(m.data);
+        setError("");
+    }, []);
+
     const load = useCallback(async () => {
         try {
-            const [list, m] = await Promise.all([
-                api.get("/api/custom-benchmarks"),
-                api.get("/api/custom-benchmarks/meta"),
-            ]);
-            setBenchmarks(list.data);
-            setMeta(m.data);
-            setError("");
+            apply(await fetchAll());
         } catch (err) {
             setError(apiErrorDetail(err, t("Failed to load custom benchmarks")));
         }
-    }, []);
+    }, [apply, fetchAll]);
 
-    useEffect(() => { load(); }, [load]);
+    // The first load writes its answers from the promise's own callback: a state write in the effect
+    // body would render the page a second time for a list that has not arrived yet.
+    useEffect(() => {
+        let cancelled = false;
+        fetchAll()
+            .then((data) => { if (!cancelled) apply(data); })
+            .catch((err) => {
+                if (!cancelled) setError(apiErrorDetail(err, t("Failed to load custom benchmarks")));
+            });
+        return () => { cancelled = true; };
+    }, [apply, fetchAll]);
 
     const change = (setter) => (e) => {
         const { name, value, type, checked } = e.target;

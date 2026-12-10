@@ -105,13 +105,10 @@ export function TargetPicker({ mode = "audit", deviceType, assetId, onChange, er
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mode]);
 
-    // A device type chosen elsewhere (a form restored with a run's settings): select the target that
-    // offers it. The operating system's own target comes first, so it is the one restored.
-    useEffect(() => {
-        if (!catalog || !deviceType || targetId) return;
-        const match = (catalog.targets || []).find((t) => targetHas(t, deviceType));
-        if (match) setTargetId(match.id);
-    }, [catalog, deviceType, targetId]);
+    // A device type chosen elsewhere (a form restored with a run's settings) selects the target that
+    // offers it through `selected` below - the operating system's own target comes first, so it is the
+    // one restored. It is read, not copied into state: writing it here would be a second source of
+    // truth for the same answer, and a render of its own before the list settles.
 
     // Assets for the chosen family (the backend filters by device type and
     // keeps unknown-type assets, which go under "Other / unknown type"). A
