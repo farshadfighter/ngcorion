@@ -16,7 +16,7 @@ from app.core.target_catalog import CATEGORIES, MODES, targets_for
 from app.models import Asset, User
 from app.modules.assets.hosting import is_virtual_asset
 from app.utils.device_classification import (
-    LINUX_ROLE_FAMILIES, WINDOWS_ROLE_FAMILIES, infer_device_family, infer_device_variant,
+    asset_families, infer_device_variant,
 )
 
 router = APIRouter(prefix="/api/targets", tags=["Targets"])
@@ -73,6 +73,46 @@ class Catalog(BaseModel):
     targets: List[CatalogTarget]
 
 
+class ServiceChoice(BaseModel):
+    """One service an asset can provide, as the asset form lists it."""
+    id: str
+    label: str
+    description: str
+    group: str
+    icon: str
+    monogram: str
+
+
+class ServiceGroup(BaseModel):
+    """A group of provided services in the asset form."""
+    id: str
+    label: str
+
+
+class ServiceCatalog(BaseModel):
+    """What an asset can say it provides (app/core/asset_services.py)."""
+    groups: List[ServiceGroup]
+    services: List[ServiceChoice]
+
+
+@router.get("/services", response_model=ServiceCatalog)
+def get_services(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """The services an asset can provide, for the asset form's picker. Gated by the asset
+    list's own read permission: recording a service is an inventory action, not an
+    audit one, and an operator who may only see the inventory must still be able to say
+    what a machine does.
+    """
+    from app.core.asset_services import service_choices, service_groups
+    require_permission("ASSET_LIST", "read")(current_user=current_user, db=db)
+    return ServiceCatalog(
+        groups=[ServiceGroup(**g) for g in service_groups()],
+        services=[ServiceChoice(**s) for s in service_choices()],
+    )
+
+
 @router.get("/catalog", response_model=Catalog)
 def get_catalog(
     mode: str = Query("audit", description="audit | hardening"),
@@ -90,24 +130,18 @@ def get_catalog(
     families, variants = Counter(), Counter()
     virtual_families, virtual_variants = Counter(), Counter()
     for asset in db.query(Asset).options(joinedload(Asset.asset_type)).all():
-        family = infer_device_family(asset)
         variant = infer_device_variant(asset)
         virtual = is_virtual_asset(asset)
-        families[family] += 1
+        # Every family the asset belongs to: the services the operator recorded on it, its
+        # operating system, and the host those services run on. Counting the set once per
+        # asset is what makes "IIS: 2 assets" mean two machines, not two roles.
+        for family in asset_families(asset):
+            families[family] += 1
+            if virtual:
+                virtual_families[family] += 1
         variants[variant] += 1
         if virtual:
-            virtual_families[family] += 1
             virtual_variants[variant] += 1
-        # A domain controller (or another Windows role) is a Windows Server too.
-        if family in WINDOWS_ROLE_FAMILIES:
-            families["windows"] += 1
-            if virtual:
-                virtual_families["windows"] += 1
-        # A Docker host or Kubernetes node is a Linux server too.
-        if family in LINUX_ROLE_FAMILIES:
-            families["linux"] += 1
-            if virtual:
-                virtual_families["linux"] += 1
 
     targets = targets_for(mode)
     return Catalog(

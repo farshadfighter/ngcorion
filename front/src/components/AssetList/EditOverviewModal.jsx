@@ -6,6 +6,7 @@ import { useDispatch } from "react-redux";
 import { updateAsset, fetchAssets } from "../../store/assetSlice";
 import { useAssetFormOptions } from "./useAssetFormOptions";
 import IconPicker from "../shared/IconPicker.jsx";
+import { ServicePicker } from "../shared/ProvidedServices.jsx";
 import { t as tr } from "../../i18n";
 
 // Validation functions
@@ -29,6 +30,8 @@ export const EditOverviewModal = ({ asset, isOpen, onClose }) => {
         asset_role: asset.asset_role ?? "",
         manufacturer: asset.manufacturer ?? "",
         model: asset.model ?? "",
+        // Recorded services; [] clears them, which is a real edit here (unlike an omitted field).
+        provided_services: asset.provided_services ?? [],
         icon: asset.icon ?? "", // "" = automatic (the asset type's icon)
     });
 
@@ -171,6 +174,17 @@ export const EditOverviewModal = ({ asset, isOpen, onClose }) => {
                                 <div className="form-group">
                                     <label>{tr("Model")}</label>
                                     <input type="text" name="model" value={formData.model} onChange={handleChange} disabled={isSubmitting} />
+                                </div>
+                                <div className="form-group" style={{ gridColumn: "1 / -1" }}>
+                                    <label>{tr("Provided services")}</label>
+                                    <span className="svc-hint" style={{ display: "block", marginBottom: "6px" }}>
+                                        {tr("What this asset runs, so it can be audited and hardened for that service.")}
+                                    </span>
+                                    <ServicePicker
+                                        value={formData.provided_services}
+                                        onChange={(next) => setFormData((prev) => ({ ...prev, provided_services: next }))}
+                                        disabled={isSubmitting}
+                                    />
                                 </div>
                                 <div className="form-group" style={{ gridColumn: "1 / -1" }}>
                                     <IconPicker

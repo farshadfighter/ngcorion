@@ -181,6 +181,18 @@ class Asset(Base):
                 "hosted-on edge. Free text (e.g. '10', '110-VOICE')."
     )
 
+    provided_services = Column(
+        JSON,
+        nullable=False,
+        default=list,
+        server_default="[]",
+        comment="Services this asset provides, as audit/hardening target ids "
+                "(app/core/asset_services.py: iis, active_directory, "
+                "dns_server, mssql, ...). The operator records them, and the "
+                "audit/hardening picker lists the asset under each one instead "
+                "of guessing the service from free text."
+    )
+
     owner_id = Column(
         Integer,
         ForeignKey('asset_owners.id', ondelete='SET NULL'),

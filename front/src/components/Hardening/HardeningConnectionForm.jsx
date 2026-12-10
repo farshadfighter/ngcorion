@@ -3,8 +3,10 @@
  * then hardened.
  */
 import { useState, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import TargetPicker from "../shared/TargetPicker.jsx";
+import api from "../../config/api.js";
 import { executeAuditWithDevice, discoverFortinetVdoms, clearVdomDiscovery } from "../../store/hardeningSlice";
 import { DEFAULT_WINRM_PORT } from "./winrmDefaults";
 import {
@@ -44,9 +46,14 @@ export const HardeningConnectionForm = ({ onSubmit, onCancel }) => {
     // The picker owns the asset list; the form only keeps the chosen asset.
     const [selectedAsset, setSelectedAsset] = useState(null);
 
+    // ?asset=<id>&device_type=<service>: the asset list's service badge opens this wizard
+    // already set to that machine and that service.
+    const [searchParams] = useSearchParams();
+    const linkedAsset = searchParams.get("asset") || "";
+
     const [formData, setFormData] = useState({
-        device_type:      "", // chosen by the target picker
-        asset_id:         "",
+        device_type:      searchParams.get("device_type") || "",
+        asset_id:         linkedAsset,
         job_name:         "",
         ssh_username:     "",
         ssh_password:     "",
@@ -90,6 +97,17 @@ export const HardeningConnectionForm = ({ onSubmit, onCancel }) => {
     useEffect(() => {
         dispatch(clearVdomDiscovery());
     }, [dispatch]);
+
+    // Opened from an asset's service badge: the picker shows the asset from its id alone,
+    // but the run's job name and target address need the record itself.
+    useEffect(() => {
+        if (!linkedAsset) return;
+        let cancelled = false;
+        api.get(`/api/assets/${linkedAsset}`)
+            .then((res) => { if (!cancelled) setSelectedAsset(res.data); })
+            .catch(() => { /* the picker still shows the asset; the form asks for the address */ });
+        return () => { cancelled = true; };
+    }, [linkedAsset]);
 
     const dt = formData.device_type;
 

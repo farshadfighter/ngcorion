@@ -13,6 +13,7 @@ import { hostChoices, isVirtualType, requiresHosting } from "../shared/assetHost
 import { t as tr } from "../../i18n";
 import { IpInUseHint } from "./IpInUseHint.jsx";
 import { DateInput } from "../shared/DateInput.jsx";
+import { ServicePicker } from "../shared/ProvidedServices.jsx";
 
 const STATUS_FALLBACK = ["active", "standby", "decommissioned", "unknown"];
 const CONFIDENTIALITY_FALLBACK = ["public", "internal", "confidential", "critical"];
@@ -94,7 +95,9 @@ export const AddAssetModal = ({ isOpen, onClose }) => {
         asset_name: "", hostname: "", asset_type_id: "", asset_role: "", manufacturer: "", model: "",
         serial_number: "", os_name: "", os_version: "", ip_address: "", mac_address: "", port_count: "", location_id: "",
         owner_id: "", hosted_on_asset_id: "", hosted_vlan: "", status: "active", confidentiality_level: "", risk_level: "", last_audit_date: "",
-        last_patch_date: "", asset_value: "", description: ""
+        last_patch_date: "", asset_value: "", description: "",
+        // What the machine does: the services an audit or hardening run can target on it.
+        provided_services: []
     });
 
     const resetModal = () => {
@@ -106,7 +109,8 @@ export const AddAssetModal = ({ isOpen, onClose }) => {
             asset_name: "", hostname: "", asset_type_id: "", asset_role: "", manufacturer: "", model: "",
             serial_number: "", os_name: "", os_version: "", ip_address: "", mac_address: "", port_count: "", location_id: "",
             owner_id: "", hosted_on_asset_id: "", hosted_vlan: "", status: "active", confidentiality_level: "", risk_level: "", last_audit_date: "",
-            last_patch_date: "", asset_value: "", description: ""
+            last_patch_date: "", asset_value: "", description: "",
+            provided_services: []
         });
     };
 
@@ -372,6 +376,19 @@ export const AddAssetModal = ({ isOpen, onClose }) => {
                     <div className="form-group">
                         <label>{tr("Model")}</label>
                         <input type="text" name="model" value={formData.model} onChange={handleChange} placeholder={tr("e.g. {{example}}", { example: "R740" })} disabled={isLoadingOptions} />
+                    </div>
+                    {/* What the machine does. Recording a service here is what makes the asset
+                        appear under that service in Auditing and Hardening. */}
+                    <div className="form-group" style={{ gridColumn: "1 / -1" }}>
+                        <label>{tr("Provided services")}</label>
+                        <span className="svc-hint" style={{ display: "block", marginBottom: "6px" }}>
+                            {tr("What this asset runs, so it can be audited and hardened for that service.")}
+                        </span>
+                        <ServicePicker
+                            value={formData.provided_services}
+                            onChange={(next) => setFormData((prev) => ({ ...prev, provided_services: next }))}
+                            disabled={isLoadingOptions}
+                        />
                     </div>
                 </div>
             );

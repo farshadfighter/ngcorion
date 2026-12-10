@@ -11,7 +11,9 @@ import { isLinuxRole, isWindowsRole } from "../Hardening/hardeningCredentials";
 // controller is still a Windows Server, and any Windows Server may carry a
 // Windows role the inventory does not show; the same holds for a Docker host
 // and Linux.
-const familyRelation = (assetFamily, targetFamily) => {
+const familyRelation = (assetFamily, targetFamily, provided = []) => {
+    // What the operator recorded on the asset is the answer, whatever the free text says.
+    if ((provided || []).includes(targetFamily)) return "same";
     if (assetFamily === targetFamily) return "same";
     if (targetFamily === "windows" && isWindowsRole(assetFamily)) return "same";
     if (isWindowsRole(targetFamily) && (assetFamily === "windows" || isWindowsRole(assetFamily))) return "host";
@@ -177,7 +179,9 @@ export function TargetPicker({ mode = "audit", deviceType, assetId, onChange, er
     const matched = [];
     const other = [];
     visibleAssets.forEach((a) => {
-        const relation = selected ? familyRelation(a.inferred_device_type, selected.family) : "other";
+        const relation = selected
+            ? familyRelation(a.inferred_device_type, selected.family, a.provided_services)
+            : "other";
         if (relation === "other") {
             other.push({ asset: a, state: "other", text: tr("Type not detected") });
             return;

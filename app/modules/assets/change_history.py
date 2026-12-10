@@ -38,6 +38,7 @@ FIELD_META = {
     "status":            ("Status", "location"),
     "hosted_on_asset_id": ("Hosted On", "location"),
     "hosted_vlan":        ("VLAN", "location"),
+    "provided_services":  ("Provided Services", "overview"),
     "confidentiality_level": ("Confidentiality Level", "security"),
     "risk_level":            ("Risk Level", "security"),
     "last_patch_date":       ("Last Patch Date", "security"),
@@ -68,6 +69,14 @@ def _display_value(db: Session, field: str, value):
     if field == "hosted_on_asset_id":
         row = db.query(Asset).filter(Asset.id == value).first()
         return row.asset_name if row else f"#{value}"
+    if field == "provided_services":
+        # Stored as target ids; the history reads as the service names.
+        from app.core.asset_services import service_target
+        names = []
+        for service in value if isinstance(value, (list, tuple)) else [value]:
+            target = service_target(str(service))
+            names.append(target.label if target else str(service))
+        return ", ".join(names) if names else None
     if isinstance(value, (date, datetime)):
         return value.isoformat()
     if hasattr(value, "value"):  # StatusEnum / ConfidentialityLevelEnum / RiskLevelEnum

@@ -4,6 +4,7 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import AssetIcon from "../shared/AssetIcon.jsx";
+import { ServiceBadges } from "../shared/ProvidedServices.jsx";
 import { isAssetComplete } from "./assetCompleteness";
 import { t, n } from "../../i18n";
 import "../../assets/AssetGroups.css";
@@ -53,6 +54,7 @@ export const OverviewTab = ({ assets, onEdit, onDelete, onViewHistory, isNewAsse
                     <th onClick={() => handleSort("hostname")} style={{ cursor: "pointer" }}>{t("Hostname")}{renderSortIcon("hostname")}</th>
                     <th onClick={() => handleSort("asset_type_name")} style={{ cursor: "pointer" }}>{t("Type")}{renderSortIcon("asset_type_name")}</th>
                     <th onClick={() => handleSort("asset_role")} style={{ cursor: "pointer" }}>{t("Zone")}{renderSortIcon("asset_role")}</th>
+                    <th>{t("Services")}</th>
                     <th onClick={() => handleSort("manufacturer")} style={{ cursor: "pointer" }}>{t("Manufacturer")}{renderSortIcon("manufacturer")}</th>
                     <th onClick={() => handleSort("model")} style={{ cursor: "pointer" }}>{t("Model")}{renderSortIcon("model")}</th>
                     <th>{t("Actions")}</th>
@@ -91,6 +93,9 @@ export const OverviewTab = ({ assets, onEdit, onDelete, onViewHistory, isNewAsse
                             <td>{asset.hostname || "-"}</td>
                             <td>{asset.asset_type_name || "-"}</td>
                             <td>{asset.asset_role || "-"}</td>
+                            <td>
+                                <ServiceBadges assetId={asset.id} services={asset.provided_services || []} />
+                            </td>
                             <td>{asset.manufacturer || "-"}</td>
                             <td>{asset.model || "-"}</td>
                             <td className="actions-cell">

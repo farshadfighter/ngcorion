@@ -47,6 +47,10 @@ _HOST_FAMILIES = {"linux", "windows"}
 # than excluding them.
 _SERVICE_FAMILIES = {"apache", "tomcat", "mongodb", "mssql", "mysql", "mariadb", "oracle", "postgresql", "redis", "nginx"}
 
+# Everything that is a service running on a host rather than a device of its
+# own: a recorded service decides these targets on its own.
+_SERVICE_OR_ROLE_FAMILIES = _SERVICE_FAMILIES | WINDOWS_ROLE_FAMILIES | LINUX_ROLE_FAMILIES
+
 # Keyword signals per family, checked in priority order (most specific first so
 # e.g. "MongoDB on Ubuntu" resolves to mongodb, not linux).
 _FAMILY_KEYWORDS = [
@@ -156,9 +160,47 @@ def infer_device_family(asset) -> Optional[str]:
     return None
 
 
-def family_matches(inferred: Optional[str], requested: Optional[str]) -> bool:
-    """Whether an asset (with `inferred` family) should be listed for `requested`.
+def provided_families(asset) -> set:
+    """The services the operator recorded on the asset (Asset.provided_services).
 
+    Empty for an asset nobody has recorded services for - then the free-text
+    heuristic below is all there is.
+    """
+    from app.core.asset_services import families_of
+    return families_of(getattr(asset, "provided_services", None))
+
+
+def asset_families(asset) -> set:
+    """Every device family this asset should be listed under.
+
+    The recorded services come first: a service id is a family. A host still
+    belongs to its operating system's family (the services run on it), and a
+    service running on a known host OS keeps the host in that OS's family too.
+    The free-text guess is added last, so an asset with no recorded services
+    behaves exactly as before.
+    """
+    families = provided_families(asset)
+    inferred = infer_device_family(asset)
+    if inferred:
+        families.add(inferred)
+    if families & WINDOWS_ROLE_FAMILIES:
+        families.add("windows")
+    if families & LINUX_ROLE_FAMILIES:
+        families.add("linux")
+    if families & _SERVICE_FAMILIES and inferred in _HOST_FAMILIES:
+        families.add(inferred)
+    return families
+
+
+def family_matches(inferred: Optional[str], requested: Optional[str], provided=None) -> bool:
+    """Whether an asset should be listed for `requested`.
+
+    `provided` is the set of services recorded on the asset. When it is not
+    empty it is authoritative for the service and role targets: the asset is
+    listed under the services the operator recorded, not under the ones its
+    name happens to mention. Its operating system's target still lists it.
+
+    With nothing recorded, the old heuristic stands:
     - Unknown assets (inferred None) are always kept -> shown under Other/Unknown.
     - Exact family match is kept.
     - For service families (apache/mongodb/mssql) a host-OS asset (linux/windows)
@@ -168,6 +210,16 @@ def family_matches(inferred: Optional[str], requested: Optional[str]) -> bool:
     """
     if not requested:
         return True
+
+    provided = {p for p in (provided or ()) if p}
+    if provided:
+        if requested in _SERVICE_OR_ROLE_FAMILIES:
+            return requested in provided
+        if requested == "windows":
+            return inferred == "windows" or bool(provided & WINDOWS_ROLE_FAMILIES)
+        if requested == "linux":
+            return inferred == "linux" or bool(provided & LINUX_ROLE_FAMILIES)
+
     if inferred is None:
         return True
     if inferred == requested:

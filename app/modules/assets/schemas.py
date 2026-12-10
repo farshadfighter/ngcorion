@@ -81,6 +81,15 @@ def _blank_to_none(data):
     return data
 
 
+def _clean_services(v, strict=True):
+    """Validate the services an asset provides against the audit/hardening catalog
+    (app/core/asset_services.py). A write is strict: an unknown id is refused here rather
+    than stored as something no target can ever run against. A read drops it instead, so
+    a service removed from the catalog later cannot make an asset unreadable."""
+    from app.core.asset_services import normalize_services
+    return normalize_services(v, strict=strict)
+
+
 # Asset Schemas
 class AssetBase(BaseModel):
     """Fields shared by asset requests and responses."""
@@ -100,6 +109,9 @@ class AssetBase(BaseModel):
     owner_id: Optional[int] = None
     hosted_on_asset_id: Optional[int] = None
     hosted_vlan: Optional[str] = None
+    # The services this asset provides, as audit/hardening target ids. The operator records
+    # them; the audit and hardening pickers list the asset under each one.
+    provided_services: List[str] = Field(default_factory=list)
     # Per-asset icon override; None = the asset type's icon.
     icon: Optional[str] = None
     status: StatusEnum = StatusEnum.ACTIVE
@@ -118,6 +130,12 @@ class AssetBase(BaseModel):
 class AssetCreate(AssetBase):
     """Body of creating an asset; IP and MAC are format-checked, an admin may set the owner."""
     user_id: Optional[int] = None  # Admin specifies which user owns this
+
+    @field_validator('provided_services', mode='before')
+    @classmethod
+    def validate_services(cls, v):
+        """A service the engine cannot audit is refused when it is recorded."""
+        return _clean_services(v, strict=True)
 
     @field_validator('ip_address')
     @classmethod
@@ -195,6 +213,8 @@ class AssetUpdate(BaseModel):
     owner_id: Optional[int] = None
     hosted_on_asset_id: Optional[int] = None
     hosted_vlan: Optional[str] = None
+    # Omitted = unchanged; [] = the asset provides no recorded service any more.
+    provided_services: Optional[List[str]] = None
     icon: Optional[str] = None
     status: Optional[StatusEnum] = None
     confidentiality_level: Optional[ConfidentialityLevelEnum] = None
@@ -209,6 +229,12 @@ class AssetUpdate(BaseModel):
     @classmethod
     def _empty_is_unset(cls, data):
         return _blank_to_none(data)
+
+    @field_validator('provided_services', mode='before')
+    @classmethod
+    def validate_services(cls, v):
+        """None stays "not sent" so the recorded services are kept."""
+        return None if v is None else _clean_services(v, strict=True)
 
     @field_validator('ip_address')
     @classmethod
@@ -294,6 +320,13 @@ class AssetResponse(AssetBase):
     icon_badge: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator('provided_services', mode='before')
+    @classmethod
+    def validate_services(cls, v):
+        """A stored row may predate the column (NULL) or name a service this release no
+        longer offers; neither may make the asset unreadable."""
+        return _clean_services(v, strict=False)
 
 # Owner/Location Schemas
 class AssetOwnerCreate(BaseModel):

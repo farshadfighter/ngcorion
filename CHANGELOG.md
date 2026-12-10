@@ -4,6 +4,29 @@
 
 ### Added
 
+- **An asset now records the services it provides, and Auditing and Hardening list
+  it under each of them.** A Windows server that runs IIS and DNS was only "Windows
+  Server 2022" in the inventory: the pickers decided whether it belonged to the IIS
+  or DNS target by reading its name, model and OS, so a machine named `SRV-DC01`
+  never appeared under IIS, and the operator had no way to say otherwise.
+  - The asset form (add and edit) has a **Provided services** picker: IIS, Active
+    Directory, DNS, DHCP, Exchange, SharePoint, SQL Server, MySQL, MariaDB, Oracle,
+    PostgreSQL, MongoDB, Redis, Apache, NGINX, Tomcat, Docker and Kubernetes — as
+    many per asset as it really runs. The list comes from the audit/hardening
+    catalog (`GET /api/targets/services`), so a service the engine cannot audit is
+    not offered, and an unknown id is refused with a 422 rather than stored.
+  - The recorded services are stored on the asset (`provided_services`, a migration
+    with a GIN index) and are authoritative: the audit and hardening pickers list
+    the asset under the services the operator recorded, plus the operating system's
+    own target (a DNS server is still a Windows Server). An asset with nothing
+    recorded keeps the old free-text heuristic, so nothing that worked before is lost.
+  - The asset list has a **Services** column, and each service badge links straight
+    into the audit form (`/audit?asset=…&device_type=…`) or the hardening wizard
+    (`/hardening?mode=fix-all&asset=…&device_type=…`) with that machine and that
+    service already chosen.
+  - Changing an asset's services is recorded in its change history as the service
+    names, not the stored ids.
+
 - **Virtual machines are a service of their own in the audit and hardening pickers.**
   A virtual machine is audited and hardened with its operating system's benchmark —
   there is no separate CIS document for a guest — but it was only reachable by

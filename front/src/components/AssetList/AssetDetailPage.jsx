@@ -17,6 +17,7 @@ import { BidiText } from "../../i18n/BidiText.jsx";
 import { formatDate, formatDateTime, formatWhen, relativeDays } from "../../utils/dates.js";
 import { TECHS, errorText } from "../AssetGroups/groupFormat.js";
 import { AssetIcon } from "../shared/AssetIcon.jsx";
+import { ServiceBadges } from "../shared/ProvidedServices.jsx";
 import { EOL_STATUS, untilText } from "../Software/eolFormat.js";
 import { LEVEL as TLS_LEVEL, SCAN_STATUS as TLS_SCAN, problemText } from "../CVE/tlsFormat.js";
 import { actionText } from "../CVE/actionText.js";
@@ -370,6 +371,9 @@ export function AssetDetailPage() {
                     <Card title={t("Details")}>
                         <Kv label={t("Host name")}>{a.hostname}</Kv>
                         <Kv label={t("Operating system")}>{[a.os_name, a.os_version].filter(Boolean).join(" ")}</Kv>
+                        <Kv label={t("Provided services")}>
+                            <ServiceBadges assetId={a.id} services={a.provided_services || []} />
+                        </Kv>
                         <Kv label={t("Manufacturer / model")}>{[a.manufacturer, a.model].filter(Boolean).join(" ")}</Kv>
                         <Kv label={t("Serial number")}>{a.serial_number}</Kv>
                         <Kv label={t("MAC address")}>{a.mac_address}</Kv>

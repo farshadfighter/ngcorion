@@ -175,12 +175,13 @@ def get_assets(
     # The virtual filter is one too (it reads the type and the BIOS uuid).
     if device_type or virtual is not None:
         from app.utils.device_classification import (
-            normalize_device_type, infer_device_family, family_matches
+            normalize_device_type, infer_device_family, family_matches, provided_families
         )
         assets = query.all()
         if device_type:
             requested = normalize_device_type(device_type)
-            assets = [a for a in assets if family_matches(infer_device_family(a), requested)]
+            assets = [a for a in assets
+                      if family_matches(infer_device_family(a), requested, provided_families(a))]
         if virtual is not None:
             assets = [a for a in assets if is_virtual_asset(a) == virtual]
         if page is not None and page_size is not None:

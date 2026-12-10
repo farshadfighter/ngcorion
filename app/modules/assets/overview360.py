@@ -64,6 +64,7 @@ def _identity(db: Session, a: Asset) -> Dict:
         "ip_address": a.ip_address, "mac_address": a.mac_address,
         "manufacturer": a.manufacturer, "model": a.model, "serial_number": a.serial_number,
         "os_name": a.os_name, "os_version": a.os_version,
+        "provided_services": list(a.provided_services or []),
         "owner": a.owner.full_name if a.owner else None,
         "location": a.location.site_name if a.location else None,
         "confidentiality": a.confidentiality_level.value if a.confidentiality_level else None,

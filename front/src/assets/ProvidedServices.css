@@ -1,0 +1,56 @@
+/* ============================================
+   PROVIDED SERVICES (asset forms + asset list)
+   ============================================ */
+
+.svc-picker { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+
+.svc-group { display: flex; flex-direction: column; gap: 6px; }
+.svc-group-label {
+    font-size: 11.5px; font-weight: 600; color: #6b7280;
+    text-transform: uppercase; letter-spacing: .03em;
+}
+
+.svc-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+
+.svc-chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 6px 11px 6px 7px;
+    border: 1.5px solid #d7dee8; border-radius: 999px;
+    background: #fff; color: #334155;
+    font: 13px var(--font-sans); cursor: pointer;
+    transition: border-color .12s, background .12s, color .12s;
+}
+.svc-chip:hover:not(:disabled) { border-color: #1e3a5f; color: #1e3a5f; }
+.svc-chip:disabled { opacity: .55; cursor: not-allowed; }
+.svc-chip.on {
+    border-color: #1e3a5f; background: #eef2f7; color: #1e3a5f; font-weight: 600;
+}
+.svc-monogram {
+    width: 22px; height: 22px; border-radius: 50%;
+    background: #e2e8f0; color: #475569;
+    font-size: 10px; font-weight: 700; letter-spacing: .02em;
+    display: inline-flex; align-items: center; justify-content: center;
+}
+.svc-chip.on .svc-monogram { background: #1e3a5f; color: #fff; }
+
+.svc-hint { font-size: 12.5px; color: #6b7280; }
+.svc-none { color: #9ca3af; }
+
+/* Read-only badges in the asset table and detail page */
+.svc-badges { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.svc-badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 2px 8px; border-radius: 999px;
+    background: #eef2f7; border: 1px solid #dbe3ec;
+    font-size: 11.5px; color: #1e3a5f;
+    white-space: nowrap;
+}
+.svc-badge-label { color: inherit; text-decoration: none; font-weight: 600; }
+.svc-badge-label:hover { text-decoration: underline; }
+.svc-badge-action {
+    color: #64748b; font-size: 10.5px; line-height: 1;
+    display: inline-flex; align-items: center;
+}
+.svc-badge-action:hover { color: #1e3a5f; }
+
+[dir="rtl"] .svc-chip { padding: 6px 7px 6px 11px; }
