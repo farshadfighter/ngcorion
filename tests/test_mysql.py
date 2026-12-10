@@ -286,7 +286,7 @@ class TestPasswordChannel:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 58
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 66
 
     def test_parameters(self):
         for rid in ("MYSQL-2.7", "MYSQL-4.2", "MYSQL-4.4", "MYSQL-4.8", "MYSQL-4.9-SQL-MODE",
@@ -313,6 +313,46 @@ class TestTemplates:
             assert not template.manual_only, rid
             assert f"SET PERSIST {variable}" in TEMPLATES.statements(rid, {})[0], rid
             assert variable in TEMPLATES.verify_statements(rid, {})[0], rid
+
+    def test_a_start_up_setting_is_written_where_the_server_reads_it(self):
+        """The server reads these only at start-up, so the fix writes the line and
+        reads it back: a setting written and not yet applied is a fix with a
+        restart pending, not a failed run."""
+        for rid, name, value in (("MYSQL-1.2", "user", "mysql"),
+                                 ("MYSQL-5X-HAVE-SSL", "ssl_cert", "{SSL_CERT}")):
+            template = TEMPLATES.get(rid)
+            assert template.requires_restart and template.warning, rid
+            statements = TEMPLATES.statements(rid, {"SSL_CA": "/a", "SSL_CERT": "/b", "SSL_KEY": "/c"})
+            assert any(name in s for s in statements), rid
+            # the option name is matched with either separator, as the server reads it
+            verify = TEMPLATES.verify_statements(rid, {"SSL_CA": "/a", "SSL_CERT": "/b", "SSL_KEY": "/c"})
+            assert any(name.replace("_", "[_-]") in v for v in verify), rid
+
+    def test_the_binary_log_fix_keeps_the_retention_it_is_given(self):
+        statements = TEMPLATES.statements("MYSQL-2.1.5", {"BINLOG_RETENTION_DAYS": 7})
+        assert "log_bin" in statements[0]
+        assert "binlog_expire_logs_seconds = 7 * 86400" in statements[1]
+        verify = TEMPLATES.verify_statements("MYSQL-2.1.5", {"BINLOG_RETENTION_DAYS": 7})
+        assert any("7 * 86400" in v for v in verify)
+
+    def test_the_sql_mode_fix_adds_to_the_modes_the_server_has(self):
+        statement = TEMPLATES.statements("MYSQL-5X-SQL-MODE", {})[0]
+        assert "CONCAT(@@GLOBAL.sql_mode, ',NO_AUTO_CREATE_USER')" in statement
+        # a server that already carries it is left alone rather than given a duplicate
+        assert "FIND_IN_SET('NO_AUTO_CREATE_USER', @@GLOBAL.sql_mode)" in statement
+
+    def test_the_replica_fix_stops_and_starts_the_channel_it_names(self):
+        statements = TEMPLATES.statements("MYSQL-9.2", {"REPL_CHANNEL": ""})
+        assert statements[0].endswith("STOP REPLICA FOR CHANNEL ''")
+        assert "SOURCE_SSL_VERIFY_SERVER_CERT = 1" in statements[1]
+        assert statements[2].endswith("START REPLICA FOR CHANNEL ''")
+
+    def test_the_profile_fix_removes_the_variable_and_leaves_a_backup(self):
+        statement = TEMPLATES.statements("MYSQL-1.6", {})[0]
+        assert "sed -i -E '/MYSQL_PWD/d'" in statement
+        assert ".ngcorion-backup" in statement
+        verify = TEMPLATES.verify_statements("MYSQL-1.6", {})[0]
+        assert "MYSQL_PWD" in verify and "PASS" in verify
 
     def test_the_audit_filter_fix_binds_the_filter_the_audit_reads(self):
         statements = TEMPLATES.statements("MYSQL-6.6", {})

@@ -42,6 +42,30 @@ TEMPLATES.param(ParamMeta(
     description="Absolute path of the error log, outside the data directory.",
     placeholder="/var/log/mysql/error.log", validation=r"/[A-Za-z0-9_./-]{1,200}"))
 TEMPLATES.param(ParamMeta(
+    name="BINLOG_PATH", input_type="text", label="Binary log path",
+    description="Absolute path the binary log is written to, on a file system of its own.",
+    placeholder="/var/log/mysql/binlog", validation=r"/[A-Za-z0-9_./-]{1,200}"))
+TEMPLATES.param(ParamMeta(
+    name="BINLOG_RETENTION_DAYS", input_type="number", label="Binary log retention (days)",
+    description="How long the binary log is kept for point-in-time recovery.",
+    default="7", min_value=1, max_value=3650))
+TEMPLATES.param(ParamMeta(
+    name="REPL_CHANNEL", input_type="text", label="Replication channel",
+    description="The replication channel the fix changes. Leave it empty for the default channel.",
+    default="", validation=r"[A-Za-z0-9_-]{0,64}"))
+TEMPLATES.param(ParamMeta(
+    name="SSL_CA", input_type="text", label="TLS CA certificate",
+    description="The CA that signed the server certificate.",
+    placeholder="/etc/mysql/tls/ca.pem", validation=r"/[A-Za-z0-9_./-]{1,200}"))
+TEMPLATES.param(ParamMeta(
+    name="SSL_CERT", input_type="text", label="TLS server certificate",
+    description="The certificate the server presents to its clients.",
+    placeholder="/etc/mysql/tls/server-cert.pem", validation=r"/[A-Za-z0-9_./-]{1,200}"))
+TEMPLATES.param(ParamMeta(
+    name="SSL_KEY", input_type="text", label="TLS server key",
+    description="The private key of the server certificate.",
+    placeholder="/etc/mysql/tls/server-key.pem", validation=r"/[A-Za-z0-9_./-]{1,200}"))
+TEMPLATES.param(ParamMeta(
     name="ACCOUNT_USER", input_type="identifier", label="Account name",
     description="The MySQL account the fix changes, as mysql.user holds it. Leave the host empty "
                 "for an account that connects from one address; '%' means every address.",
@@ -185,11 +209,8 @@ _add("MYSQL-1.5", "Disable interactive login for the mysql account",
 
 _GUIDANCE = {
     "1.1": "Move datadir to its own file system (stop MySQL, copy with permissions, update datadir, start).",
-    "1.2": "Set user=mysql in [mysqld] and restart.",
     "1.4": "Do not start MySQL or its jobs with MYSQL_PWD in the environment.",
-    "1.6": "Remove MYSQL_PWD from the listed profiles.",
     "1.7": "Run mysqld in a container, under systemd sandboxing or with an AppArmor profile.",
-    "2.1.5": "Enable the binary log (log_bin) and set binlog_expire_logs_seconds in [mysqld]; restart.",
     "2.2.1": "Set binlog_encryption = ON with a keyring component loaded, then restart.",
     "2.14": "Set bind-address to the address the application uses (or skip-networking) and restart.",
     "2.16": "ALTER USER <account> REQUIRE X509 for each account that connects over the network.",
@@ -206,7 +227,6 @@ _GUIDANCE = {
     "4.10": "Install a keyring, set innodb_redo_log_encrypt and innodb_undo_log_encrypt to ON, and create the "
             "tablespaces with ENCRYPTION='Y'.",
     "6.1": "Set log_error to a file in [mysqld] and restart.",
-    "6.2": "Move log_error and the binary log to a separate file system.",
     "6.4": "Remove log-raw from the options and restart.",
     "6.5": "Add connect and connection-failure classes to the audit filter.",
     "6.6": "Create a filter that logs everything and bind it to '%' in mysql.audit_log_user.",
@@ -218,21 +238,16 @@ _GUIDANCE = {
     "7.6": "Recreate each account for the hosts it connects from (CREATE USER 'app'@'10.0.0.%' ...) and drop the '%' account.",
     "8.2": "ALTER USER <account> REQUIRE X509 for each account that connects over the network.",
     "9.1": "Run replication over TLS (SOURCE_SSL=1) or a private network.",
-    "9.2": "CHANGE REPLICATION SOURCE TO SOURCE_SSL=1, SOURCE_SSL_VERIFY_SERVER_CERT=1;",
     "9.3": "REVOKE SUPER ON *.* FROM <replication account>;",
     "9.3-MASTER-INFO": "SET PERSIST master_info_repository = 'TABLE'; (the default since 8.0.23)",
     "9.4": "REVOKE SUPER ON *.* FROM <replication account>;",
     "10.1": "Set group_replication_ssl_mode = REQUIRED.",
     "10.2": "Set group_replication_ip_allowlist to the cluster's addresses.",
     # Controls only the 5.6 and 5.7 documents carry.
-    "5X-PASSWORD": "Load the validate_password plugin and SET PERSIST its length (14), policy (STRONG) and "
-                   "character-class counts (1 each).",
-    "5X-SQL-MODE": "Add NO_AUTO_CREATE_USER to sql_mode in [mysqld] and restart.",
     "5X-LOG-WARNINGS": "Set log_warnings=2 in [mysqld] and restart.",
     "5X-OLD-PASSWORDS": "Set old_passwords=0 in [mysqld] and restart.",
     "5X-SECURE-AUTH": "Set secure_auth=ON in [mysqld]; accounts still on the old hash cannot log in, so rotate "
                       "their passwords first.",
-    "5X-HAVE-SSL": "Configure ssl_cert and ssl_key in [mysqld] and restart.",
     "9.5": "Give each replication account the slave's own address instead of a '%' host.",
 }
 # ── Settings the server reads from an option file ────────────────────────
@@ -449,6 +464,102 @@ _add("MYSQL-6.6", "Log every event with an audit filter bound to all users",
      warning="The filter logs every event for every account, so the audit log grows with all the "
              "traffic the server sees.")
 
+
+# ── The settings the server reads from its option file ───────────────────
+# Each is a line the server reads at start-up. The fix writes it to a drop-in that
+# is read last, and verifies it by reading that line back: a setting written and
+# not yet applied is a correct fix with a restart pending, and the template says so.
+
+_option("MYSQL-1.2", "user", "mysql",
+        "Run mysqld as the mysql account instead of root",
+        warning="The data directory has to be readable by mysql before the service restarts: mysqld refuses "
+                "to start otherwise, and the database stays down until its ownership is corrected. Run "
+                "'chown -R mysql:mysql <datadir>' first if the audit shows another owner.",
+        params=["CONFIRM"])
+
+_PROFILES = ("/etc/profile /etc/environment /etc/bash.bashrc /etc/bashrc /etc/profile.d/* "
+             "/root/.bashrc /root/.profile /root/.bash_profile /home/*/.bashrc /home/*/.profile "
+             "/home/*/.bash_profile")
+_add("MYSQL-1.6", "Remove MYSQL_PWD from the shell profiles",
+     [f"for F in {_PROFILES}; do [ -f \"$F\" ] || continue; "
+      "grep -q 'MYSQL_PWD' \"$F\" || continue; cp -p \"$F\" \"$F.ngcorion-backup\"; "
+      "sed -i -E '/MYSQL_PWD/d' \"$F\"; done; true"],
+     [f"if grep -qs MYSQL_PWD {_PROFILES}; then echo FAIL; else echo PASS; fi"],
+     warning="A session that still has MYSQL_PWD exported keeps it until it logs in again; the password "
+             "that was in the profile is in the backup file next to it, so move those files off the host "
+             "once the change is confirmed.")
+
+_add("MYSQL-2.1.5", "Keep the binary log and say how long it is kept",
+     [optionfile.set_option(_CONF_FILE, "log_bin", "ON"),
+      sql("SET PERSIST binlog_expire_logs_seconds = {BINLOG_RETENTION_DAYS} * 86400")],
+     [optionfile.check_option(_CONF_FILE, "log_bin", "ON"),
+      check("@@global.binlog_expire_logs_seconds >= {BINLOG_RETENTION_DAYS} * 86400")],
+     warning="The binary log is what point-in-time recovery replays: it grows until the retention window "
+             "passes, so give it the space the window needs. It takes effect when mysqld restarts.",
+     params=["BINLOG_RETENTION_DAYS", "CONFIRM"], restart=True)
+
+_add("MYSQL-6.2", "Write the error log and the binary log to their own file system",
+     [optionfile.set_option(_CONF_FILE, "log_error", "{LOG_ERROR_PATH}"),
+      optionfile.set_option(_CONF_FILE, "log_bin", "{BINLOG_PATH}")],
+     [optionfile.check_option(_CONF_FILE, "log_error", "{LOG_ERROR_PATH}"),
+      optionfile.check_option(_CONF_FILE, "log_bin", "{BINLOG_PATH}")],
+     warning="A full log file system no longer takes the data directory with it. The paths have to exist "
+             "and be writable by mysql before mysqld restarts, and the old logs are not moved.",
+     params=["LOG_ERROR_PATH", "BINLOG_PATH", "CONFIRM"], restart=True)
+
+_add("MYSQL-9.2", "Make the replica check the source's certificate",
+     [sql("STOP REPLICA FOR CHANNEL '{REPL_CHANNEL}'"),
+      sql("CHANGE REPLICATION SOURCE TO SOURCE_SSL_VERIFY_SERVER_CERT = 1 FOR CHANNEL '{REPL_CHANNEL}'"),
+      sql("START REPLICA FOR CHANNEL '{REPL_CHANNEL}'")],
+     [check("(SELECT COUNT(*) FROM performance_schema.replication_connection_configuration "
+            "WHERE UPPER(SSL_VERIFY_SERVER_CERT) IN ('YES','1')) = "
+            "(SELECT COUNT(*) FROM performance_schema.replication_connection_configuration)")],
+     warning="Replication stops for a moment. It stays down if the source certificate is not signed by a CA "
+             "the replica trusts, so set ssl_ca on the replica first.",
+     params=["REPL_CHANNEL", "CONFIRM"])
+
+_add("MYSQL-5X-PASSWORD", "Load validate_password and set the policy the document prints",
+     ["SQL[ok=1125,1968,3529]:INSTALL COMPONENT 'file://component_validate_password'",
+      "SQL[ok=1193,1125,1968]:INSTALL PLUGIN validate_password SONAME 'validate_password.so'",
+      sql("SET PERSIST validate_password.length = 14; SET PERSIST validate_password.policy = 'STRONG'; "
+          "SET PERSIST validate_password.mixed_case_count = 1; SET PERSIST validate_password.number_count = 1; "
+          "SET PERSIST validate_password.special_char_count = 1")],
+     [check("(SELECT COUNT(*) FROM information_schema.PLUGINS WHERE PLUGIN_NAME = 'validate_password' "
+            "AND PLUGIN_STATUS = 'ACTIVE') = 1 OR (SELECT COUNT(*) FROM mysql.component "
+            "WHERE component_urn LIKE '%validate_password%') = 1"),
+      check("@@global.validate_password_length >= 14 AND @@global.validate_password_policy = 'STRONG' "
+            "AND @@global.validate_password_mixed_case_count >= 1 "
+            "AND @@global.validate_password_number_count >= 1 "
+            "AND @@global.validate_password_special_char_count >= 1")],
+     warning="Every account whose password does not meet the policy can no longer be created or changed "
+             "until it does; application passwords are checked the next time they are set.")
+
+_add("MYSQL-5X-SQL-MODE", "Add NO_AUTO_CREATE_USER to sql_mode",
+     [sql("SET PERSIST sql_mode = IF(@@GLOBAL.sql_mode = '', 'NO_AUTO_CREATE_USER', "
+          "IF(FIND_IN_SET('NO_AUTO_CREATE_USER', @@GLOBAL.sql_mode), @@GLOBAL.sql_mode, "
+          "CONCAT(@@GLOBAL.sql_mode, ',NO_AUTO_CREATE_USER')))")],
+     [check("FIND_IN_SET('NO_AUTO_CREATE_USER', @@GLOBAL.sql_mode) > 0")],
+     warning="GRANT no longer creates an account that does not exist: a script that relies on it fails at "
+             "the GRANT until it creates the account first.")
+
+_add("MYSQL-5X-HAVE-SSL", "Serve TLS with the certificate the operator names",
+     [optionfile.set_option(_CONF_FILE, "ssl_ca", "{SSL_CA}"),
+      optionfile.set_option(_CONF_FILE, "ssl_cert", "{SSL_CERT}"),
+      optionfile.set_option(_CONF_FILE, "ssl_key", "{SSL_KEY}")],
+     [optionfile.check_option(_CONF_FILE, "ssl_ca", "{SSL_CA}"),
+      optionfile.check_option(_CONF_FILE, "ssl_cert", "{SSL_CERT}"),
+      optionfile.check_option(_CONF_FILE, "ssl_key", "{SSL_KEY}")],
+     warning="TLS is offered only once mysqld restarts, and only if the key is readable by mysql. A client "
+             "that requires TLS on a server without it could not connect before; nothing else changes.",
+     params=["SSL_CA", "SSL_CERT", "SSL_KEY", "CONFIRM"], restart=True)
+
+
+# Four controls the product does not yet change. MYSQL-1.4 is not a setting at
+# all: the variable is in the environment of a process something else started, and
+# which script that is cannot be read from the server. MYSQL-3.10, 4.9 and 4.10 all
+# need a keyring component installed first, and the component a release ships
+# differs between 5.7 and 8.0 - a step that has to succeed before any of the three
+# settings below it can be written.
 
 for _r in R.all_rules():
     if _r.id not in TEMPLATES.templates:
