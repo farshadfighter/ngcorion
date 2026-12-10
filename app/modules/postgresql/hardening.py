@@ -45,8 +45,45 @@ TEMPLATES.manual("PG-1.4", "Initialize the cluster with initdb (or the distribut
                            "and start it.")
 TEMPLATES.manual("PG-1.5", "Upgrade to the current PostgreSQL minor release; minor releases carry the "
                            "security fixes.")
-TEMPLATES.manual("PG-1.6", "Remove PGPASSWORD from the shell profiles; use a .pgpass file with mode 600.")
+_PROFILES = ("/etc/profile /etc/environment /etc/bash.bashrc /etc/bashrc /etc/profile.d/* "
+             "/root/.bashrc /root/.profile /root/.bash_profile /home/*/.bashrc /home/*/.profile "
+             "/home/*/.bash_profile")
+TEMPLATES.add(HardeningTemplate(
+    check_id="PG-1.6",
+    description="Remove PGPASSWORD from the shell profiles",
+    statements=[f"for F in {_PROFILES}; do [ -f \"$F\" ] || continue; "
+                "grep -q 'PGPASSWORD' \"$F\" || continue; cp -p \"$F\" \"$F.ngcorion-backup\"; "
+                "sed -i -E '/PGPASSWORD/d' \"$F\"; done; true"],
+    verify_statements=[f"if grep -qs PGPASSWORD {_PROFILES}; then echo FAIL; else echo PASS; fi"],
+    warning="A session that still has PGPASSWORD exported keeps it until it logs in again; the password "
+            "that was in the profile is in the backup file next to it, so move those files off the host "
+            "once the change is confirmed. Clients should read a .pgpass file with mode 600 instead.",
+))
 TEMPLATES.manual("PG-1.7", "Do not start the server or its jobs with PGPASSWORD in the environment.")
+
+TEMPLATES.add(HardeningTemplate(
+    check_id="PG-4.5",
+    description="Take the default PUBLIC execute grant off a function",
+    statements=[f"SQL:REVOKE EXECUTE ON FUNCTION {{PG_FUNCTION}} FROM PUBLIC"],
+    verify_statements=[f"SQL:SELECT IF(COUNT(*) = 0, 'PASS', 'FAIL') FROM pg_proc p "
+                       "JOIN pg_namespace n ON n.oid = p.pronamespace "
+                       "WHERE has_function_privilege('public', p.oid, 'EXECUTE') "
+                       "AND n.nspname || '.' || p.proname = "
+                       "split_part('{PG_FUNCTION}', '(', 1)"],
+    parameters=["PG_FUNCTION"],
+    warning="Every role could call this function before; the roles that need it now have to be granted "
+             "it one by one. Run the fix once for each function the finding names.",
+))
+
+TEMPLATES.add(HardeningTemplate(
+    check_id="PG-4.8",
+    description="Install the set_user extension",
+    statements=["SQL:CREATE EXTENSION IF NOT EXISTS set_user"],
+    verify_statements=["SQL:SELECT IF(COUNT(*) = 1, 'PASS', 'FAIL') FROM pg_extension "
+                       "WHERE extname = 'set_user'"],
+    warning="The extension only takes effect when set_user is in shared_preload_libraries, which is a "
+             "server-wide setting and needs a restart: add it there before relying on it.",
+))
 
 # ── 2 Directory and file permissions ─────────────────────────────────────
 
@@ -183,6 +220,10 @@ TEMPLATES.manual("PG-8.3", "Review the remaining settings the benchmark lists fo
 TEMPLATES.param(ParamMeta(
     name="PG_ROLE", input_type="identifier", label="Role",
     description="The role the change is made for.", required=True, placeholder="app_user"))
+TEMPLATES.param(ParamMeta(
+    name="PG_FUNCTION", input_type="text", label="Function",
+    description="The function the finding names, with its argument types.",
+    placeholder="public.audit_log(text)", validation=r"[A-Za-z0-9_. ]{1,120}(\([A-Za-z0-9_, .\[\]]{0,120}\))?"))
 TEMPLATES.param(ParamMeta(
     name="PG_PASSWORD", input_type="password", label="Password",
     description="The password set on the role. It is sent to the server and never stored.",

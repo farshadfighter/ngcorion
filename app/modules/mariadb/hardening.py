@@ -34,6 +34,14 @@ TEMPLATES.param(ParamMeta(
     description="Absolute path of the error log, outside the data directory.",
     placeholder="/var/log/mysql/error.log", validation=r"/[A-Za-z0-9_./-]{1,200}"))
 TEMPLATES.param(ParamMeta(
+    name="BINLOG_PATH", input_type="text", label="Binary log path",
+    description="Absolute path the binary log is written to, on a file system of its own.",
+    placeholder="/var/log/mariadb/binlog", validation=r"/[A-Za-z0-9_./-]{1,200}"))
+TEMPLATES.param(ParamMeta(
+    name="BINLOG_RETENTION_DAYS", input_type="number", label="Binary log retention (days)",
+    description="How many days of the binary log are kept for point-in-time recovery.",
+    default="7", min_value=1, max_value=3650))
+TEMPLATES.param(ParamMeta(
     name="ACCOUNT_USER", input_type="identifier", label="Account name",
     description="The MariaDB account the fix changes, as mysql.user holds it.",
     placeholder="repl"))
@@ -173,8 +181,20 @@ TEMPLATES.add(HardeningTemplate(
 TEMPLATES.manual("MDB-1.1", "Move the data directory to its own volume and point datadir at it.")
 TEMPLATES.manual("MDB-1.4", "Do not start MariaDB or its jobs with MYSQL_PWD in the environment; "
                             "use an option file with mode 600.")
-TEMPLATES.manual("MDB-1.6", "Remove MYSQL_PWD from /etc/profile, /etc/profile.d and the root shell "
-                            "profiles.")
+_PROFILES = ("/etc/profile /etc/environment /etc/bash.bashrc /etc/bashrc /etc/profile.d/* "
+             "/root/.bashrc /root/.profile /root/.bash_profile /home/*/.bashrc /home/*/.profile "
+             "/home/*/.bash_profile")
+TEMPLATES.add(HardeningTemplate(
+    check_id="MDB-1.6",
+    description="Remove MYSQL_PWD from the shell profiles",
+    statements=[f"for F in {_PROFILES}; do [ -f \"$F\" ] || continue; "
+                "grep -q 'MYSQL_PWD' \"$F\" || continue; cp -p \"$F\" \"$F.ngcorion-backup\"; "
+                "sed -i -E '/MYSQL_PWD/d' \"$F\"; done; true"],
+    verify_statements=[f"if grep -qs MYSQL_PWD {_PROFILES}; then echo FAIL; else echo PASS; fi"],
+    warning="A session that still has MYSQL_PWD exported keeps it until it logs in again; the password "
+            "that was in the profile is in the backup file next to it, so move those files off the host "
+            "once the change is confirmed.",
+))
 TEMPLATES.manual("MDB-1.7", "Run the server under a sandbox (container, systemd sandboxing or an "
                             "AppArmor profile).")
 
@@ -184,8 +204,24 @@ TEMPLATES.manual("MDB-2.1.1", "Document and follow a backup policy.")
 TEMPLATES.manual("MDB-2.1.2", "Restore a backup on a schedule and check it.")
 TEMPLATES.manual("MDB-2.1.3", "Create a dedicated backup account and an option file only root can read.")
 TEMPLATES.manual("MDB-2.1.4", "Encrypt the backups and keep them readable only by the backup account.")
-TEMPLATES.manual("MDB-2.1.5", "Set log_bin in the option file and expire_logs_days to the retention "
-                              "window; a restart is needed.")
+TEMPLATES.add(HardeningTemplate(
+    check_id="MDB-2.1.5",
+    description="Keep the binary log and say how long it is kept",
+    statements=[_persist("log-bin", "ON"),
+                _persist("expire-logs-days", "{BINLOG_RETENTION_DAYS}")],
+    verify_statements=[optionfile.check_option(_CONF_FILE, "log-bin", "ON"),
+                       optionfile.check_option(_CONF_FILE, "expire-logs-days", "{BINLOG_RETENTION_DAYS}")],
+    requires_restart=True, parameters=["BINLOG_RETENTION_DAYS"],
+    warning="The binary log is what point-in-time recovery replays: it grows until the retention window "
+            "passes, so give it the space the window needs. It takes effect when the server restarts.",
+))
+
+_option("6.2", "log-bin", "{BINLOG_PATH}",
+        "Write the binary log to its own file system",
+        warning="A full log file system no longer takes the data directory with it. The directory has to "
+                "exist and be writable by the mysql account before the server restarts, and the old logs "
+                "are not moved.",
+        params=("BINLOG_PATH",))
 TEMPLATES.manual("MDB-2.1.6", "Keep a tested disaster recovery plan.")
 TEMPLATES.manual("MDB-2.1.7", "Include the option files and the grants in the backup.")
 TEMPLATES.manual("MDB-2.2", "Run the database on a host dedicated to it.")
