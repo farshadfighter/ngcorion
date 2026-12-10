@@ -8,20 +8,25 @@ Kubernetes remediation (kubeadm layout).
   `- --flag=value` line at a time; a copy of the manifest goes to
   /etc/kubernetes/ngcorion-backup first, outside the manifests directory so
   the kubelet never loads it. The kubelet then restarts the component.
-- Kubelet settings (4.2.x): a top-level key of the kubelet config file is
-  set, the kubelet restarted, and the previous file put back automatically
-  if the kubelet does not come up again. Refused when the same setting is
-  given as a kubelet flag (the flag would win).
+- Kubelet settings (4.2.x): a key of the kubelet config file is set - a
+  top-level scalar or a nested block such as authentication.anonymous.enabled -
+  the kubelet restarted, and the previous file put back automatically if the
+  kubelet does not come up again. Refused when the same setting is given as a
+  kubelet flag (the flag would win).
+- Cluster objects (4.3.1, 5.2.1, 5.3.2): the kube-proxy ConfigMap, the Pod
+  Security labels and a default-deny NetworkPolicy are written with kubectl,
+  and every statement fails closed when the API cannot be reached.
 - Default service accounts (5.1.5): automountServiceAccountToken: false,
   with the node's admin kubeconfig.
 
-Flags that need certificates, an audit policy volume, an encryption
-configuration or an admission configuration file, and every RBAC and pod
-finding, come with guidance only.
+Flags that need an audit policy volume or an encryption configuration, and
+every RBAC and pod finding, come with guidance only.
 """
 
 from app.modules.benchmark.templates import HardeningTemplate, ParamMeta, TemplateSet
 
+from . import kubelet as K
+from . import objects as O
 from . import rules as R
 from .collect import ADMIN_KUBECONFIG, FILE_GROUPS, KUBELET_CONFIG_PATH, MANIFESTS
 
@@ -38,6 +43,14 @@ TEMPLATES.param(ParamMeta(
     name="PIDS_LIMIT", input_type="number", label="Pod PIDs limit",
     description="Maximum number of processes per pod on this node.",
     required=True, min_value=64, max_value=4194304, placeholder="4096"))
+TEMPLATES.param(ParamMeta(
+    name="PSA_LEVEL", input_type="select", label="Pod Security level",
+    description="The Pod Security Standard every namespace the cluster does not own is labelled with.",
+    required=True, options=["baseline", "restricted"]))
+TEMPLATES.param(ParamMeta(
+    name="NETPOL_TRAFFIC", input_type="select", label="Default-deny scope",
+    description="What the default-deny NetworkPolicy blocks. Ingress-only keeps outbound traffic working.",
+    required=True, options=["Ingress", "Ingress and Egress"]))
 
 
 def _add(sec, description, statements, verify, warning=None, params=(), restart=False):
@@ -205,6 +218,13 @@ STRONG_CIPHERS = (
     "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,"
     "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,"
     "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305,TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305")
+# The same list as the kubelet config writes it: a YAML list of quoted names.
+_CIPHER_LIST = "[" + ", ".join(f'"{c}"' for c in STRONG_CIPHERS.split(",")) + "]"
+
+_path_param("KUBELET_TLS_CERT", "Kubelet serving certificate",
+            "The certificate the kubelet serves.", "/etc/kubernetes/pki/kubelet.crt")
+_path_param("KUBELET_TLS_KEY", "Kubelet serving key",
+            "The key of that certificate.", "/etc/kubernetes/pki/kubelet.key")
 
 
 def _flag_absent(sec, comp, flag, description, warning=None):
@@ -329,65 +349,82 @@ _flag("1.4.2", S, "bind-address", "set", "127.0.0.1", "Bind the scheduler to 127
 
 # Kubelet settings ───────────────────────────────────────────────────────
 
-KUBELET_EDIT = r'''
-import os, re, shutil, sys
-path, key, value = sys.argv[1:4]
-lines = open(path).read().split("\n")
-pattern = re.compile(r"^" + re.escape(key) + r":")
-for i, line in enumerate(lines):
-    if pattern.match(line):
-        lines[i] = key + ": " + value
-        break
-else:
-    lines.insert(len(lines) - (1 if lines and lines[-1] == "" else 0), key + ": " + value)
-if not os.path.exists(path + ".ngcorion-orig"):
-    shutil.copy2(path, path + ".ngcorion-orig")
-shutil.copy2(path, path + ".ngcorion-prev")
-with open(path + ".ngcorion-new", "w") as fh:
-    fh.write("\n".join(lines))
-os.chmod(path + ".ngcorion-new", os.stat(path).st_mode & 0o7777)
-os.replace(path + ".ngcorion-new", path)
-'''
-
-KUBELET_RESTART = (
-    "systemctl restart kubelet; sleep 10; "
-    "if ! systemctl is-active --quiet kubelet; then cp -p \"$f.ngcorion-prev\" \"$f\"; systemctl restart kubelet; "
-    "echo 'the kubelet did not come back with the new setting; the previous configuration was restored' >&2; exit 1; fi"
-)
-
-
-def kubelet_edit(key, value, flag) -> str:
-    """Shell statement that sets one key of the kubelet config file and restarts the kubelet; refused
+def kubelet_edit(pairs, flags=()) -> str:
+    """Shell statement that sets keys of the kubelet config file and restarts the kubelet; refused
     when the same setting is given as a command-line flag (the flag would win).
     """
-    return (f"f={KUBELET_CONFIG_PATH}; [ -f \"$f\" ] || {{ echo \"kubelet config file $f not found\" >&2; exit 1; }}; "
-            "ps -eo args= | grep -E '^(\\S*/)?kubelet( |$)' | grep -qE -- "
-            f"'--{flag}([= ]|$)' && {{ echo '--{flag} is set on the kubelet command line and would override the config "
-            "file; change it in the kubelet flags (kubeadm-flags.env) instead' >&2; exit 1; }; "
-            "command -v python3 >/dev/null 2>&1 || { echo 'python3 is needed to edit the kubelet config' >&2; exit 1; }; "
-            f"python3 - \"$f\" {key} {value} <<'PY'\n{KUBELET_EDIT.strip()}\nPY\n" + KUBELET_RESTART)
+    guard = ""
+    for flag in flags:
+        guard += ("ps -eo args= | grep -E '^(\\S*/)?kubelet( |$)' | grep -qE -- "
+                  f"'--{flag}([= ]|$)' && {{ echo '--{flag} is set on the kubelet command line and would override the "
+                  "config file; change it in the kubelet flags (kubeadm-flags.env) instead' >&2; exit 1; }; ")
+    return guard + K.edit(KUBELET_CONFIG_PATH, pairs)
 
 
-def kubelet_check(key, value) -> str:
-    return (f"f={KUBELET_CONFIG_PATH}; if grep -qE '^{key}:[[:space:]]*\"?{value}\"?[[:space:]]*$' \"$f\" "
-            "&& systemctl is-active --quiet kubelet; then echo PASS; else echo FAIL; fi")
+def kubelet_check(pairs) -> str:
+    return K.check(KUBELET_CONFIG_PATH, pairs)
 
 
 KUBELET_WARNING = "The kubelet restarts (running pods are not affected); it is put back if it does not start."
 
 
-def _kubelet(sec, key, value, flag, description, params=()):
-    _add(sec, description, [kubelet_edit(key, value, flag)], [kubelet_check(key, value)], warning=KUBELET_WARNING,
-         params=params)
+def _kubelet(sec, pairs, flags, description, params=(), warning=None):
+    _add(sec, description, [kubelet_edit(pairs, flags)], [kubelet_check(pairs)],
+         warning=" ".join(x for x in (warning, KUBELET_WARNING) if x), params=params)
 
 
-_kubelet("4.2.4", "readOnlyPort", "0", "read-only-port", "Close the kubelet read-only port")
-_kubelet("4.2.5", "streamingConnectionIdleTimeout", "4h0m0s", "streaming-connection-idle-timeout",
+_kubelet("4.2.1", [("authentication.anonymous.enabled", "false")], ["anonymous-auth"],
+         "Refuse anonymous requests to the kubelet")
+_kubelet("4.2.2", [("authorization.mode", "Webhook")], ["authorization-mode"],
+         "Authorise the kubelet's requests through the API server")
+_kubelet("4.2.3", [("authentication.x509.clientCAFile", "{CLIENT_CA}")], ["client-ca-file"],
+         "Accept kubelet clients only with a certificate from this CA", params=["CLIENT_CA"])
+_kubelet("4.2.4", [("readOnlyPort", "0")], ["read-only-port"], "Close the kubelet read-only port")
+_kubelet("4.2.5", [("streamingConnectionIdleTimeout", "4h0m0s")], ["streaming-connection-idle-timeout"],
          "Time out idle streaming connections after 4 hours")
-_kubelet("4.2.6", "makeIPTablesUtilChains", "true", "make-iptables-util-chains", "Let the kubelet manage its iptables chains")
-_kubelet("4.2.10", "rotateCertificates", "true", "rotate-certificates", "Rotate the kubelet client certificate")
-_kubelet("4.2.13", "podPidsLimit", "{PIDS_LIMIT}", "pod-max-pids", "Limit the number of processes per pod",
+_kubelet("4.2.6", [("makeIPTablesUtilChains", "true")], ["make-iptables-util-chains"],
+         "Let the kubelet manage its iptables chains")
+_kubelet("4.2.9", [("tlsCertFile", "{KUBELET_TLS_CERT}"), ("tlsPrivateKeyFile", "{KUBELET_TLS_KEY}")],
+         ["tls-cert-file", "tls-private-key-file"], "Give the kubelet a CA-signed serving certificate",
+         params=["KUBELET_TLS_CERT", "KUBELET_TLS_KEY"])
+_kubelet("4.2.10", [("rotateCertificates", "true")], ["rotate-certificates"], "Rotate the kubelet client certificate")
+_kubelet("4.2.11", [("featureGates.RotateKubeletServerCertificate", "true")], ["feature-gates"],
+         "Rotate the kubelet serving certificate")
+_kubelet("4.2.12", [("tlsCipherSuites", _CIPHER_LIST)], ["tls-cipher-suites"],
+         "Offer only the strong TLS cipher suites")
+_kubelet("4.2.13", [("podPidsLimit", "{PIDS_LIMIT}")], ["pod-max-pids"], "Limit the number of processes per pod",
          params=["PIDS_LIMIT"])
+
+# The kubelet reads its own flags from the file kubeadm writes, and a drop-in
+# of the unit may add more; the flag is taken out of both.
+_add("4.2.7", "Stop overriding the node name on the kubelet command line",
+     [K.remove_flag("{FLAGS} {UNITS}".replace("{FLAGS}", K.FLAGS_FILE)
+                    .replace("{UNITS}", FILE_GROUPS["kubelet_service"]), "hostname-override")],
+     ["if ps -eo args= | grep -E '^(\\S*/)?kubelet( |$)' | grep -qE -- '--hostname-override([= ]|$)'; "
+      "then echo FAIL; elif systemctl is-active --quiet kubelet; then echo PASS; else echo FAIL; fi"],
+     warning="The node re-registers under its own hostname. Where --hostname-override was what matched the node "
+             "object's name, the node object is replaced: drain and remove the old one first, or leave this "
+             "control alone. " + KUBELET_WARNING, params=["CONFIRM"])
+
+
+# Cluster objects ────────────────────────────────────────────────────────
+
+_add("4.3.1", "Bind the kube-proxy metrics endpoint to localhost",
+     [O.proxy_metrics("127.0.0.1:10249")], [O.proxy_metrics_check("127.0.0.1:10249")],
+     warning="kube-proxy is restarted on every node, which interrupts service routing for a few seconds.",
+     params=["CONFIRM"])
+
+_add("5.2.1", "Label every namespace the cluster does not own with a Pod Security level",
+     [O.psa_label("{PSA_LEVEL}")], [O.psa_check("{PSA_LEVEL}")],
+     warning="A pod that violates the level can no longer be created in those namespaces; running pods are left "
+             "alone. Start with baseline, or label one namespace by hand first to see what it refuses.",
+     params=["PSA_LEVEL", "CONFIRM"])
+
+_add("5.3.2", "Add a default-deny NetworkPolicy to every namespace that has none",
+     [O.netpol("{NETPOL_TRAFFIC}")], [O.netpol_check("{NETPOL_TRAFFIC}")],
+     warning="New connections are refused until each workload's own policy allows them. Ingress-only leaves "
+             "outbound traffic working; adding Egress as well also stops DNS until a policy allows it.",
+     params=["NETPOL_TRAFFIC", "CONFIRM"])
 
 
 # 5.1.5 default service accounts ─────────────────────────────────────────
@@ -425,14 +462,6 @@ _GUIDANCE = {
     "2.3": "Give etcd real certificates and remove --auto-tls.",
     "2.6": "Give etcd real peer certificates and remove --peer-auto-tls.",
     "3.2.1": "Write an audit policy, mount it and set --audit-policy-file.",
-    "4.2.1": "Set authentication.anonymous.enabled: false in the kubelet config and restart the kubelet.",
-    "4.2.2": "Set authorization.mode: Webhook in the kubelet config and restart the kubelet.",
-    "4.2.3": "Set authentication.x509.clientCAFile in the kubelet config and restart the kubelet.",
-    "4.2.9": "Set serverTLSBootstrap: true (and approve the CSRs) or give the kubelet tlsCertFile/tlsPrivateKeyFile.",
-    "4.2.12": "Set tlsCipherSuites in the kubelet config to ECDHE suites with AES-GCM or ChaCha20.",
-    "4.3.1": "Set metricsBindAddress: 127.0.0.1:10249 in the kube-proxy ConfigMap and restart the kube-proxy pods.",
-    "5.2.1": "Label namespaces with pod-security.kubernetes.io/enforce=baseline (or restricted), starting with warn/audit.",
-    "5.3.2": "Add a default-deny NetworkPolicy per namespace, then allow the traffic each workload needs.",
 }
 for _r in R.all_rules():
     if _r.id not in TEMPLATES.templates:

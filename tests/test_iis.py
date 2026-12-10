@@ -41,8 +41,10 @@ class TestRules:
     def test_rule_set(self):
         rules = R.all_rules()
         assert len({r.id for r in rules}) == len(rules) == 62
-        # 14 controls of v1.2.1 plus three of v1.8.0 that document marks Not Scored.
-        assert sum(r.manual for r in rules) == 17
+        # 14 controls of v1.2.1 plus three of v1.8.0 that document marks Not Scored,
+        # and four more (5.2, 7.12, 7.14A, 7.15A) the documents mark Not Scored: they
+        # were scored as failures, which no fix could ever clear.
+        assert sum(r.manual for r in rules) == 21
         assert all(r.source == "CIS" for r in rules)
         newest = R.build_rules()
         assert len(newest) == 55
@@ -65,11 +67,11 @@ class TestRules:
         ("IIS-3.1", "skipped"), ("IIS-3.2", "fail"), ("IIS-3.3", "pass"), ("IIS-3.4", "pass"),
         ("IIS-3.8", "pass"), ("IIS-3.9", "pass"), ("IIS-3.10", "fail"), ("IIS-3.11", "skipped"),
         ("IIS-3.12", "skipped"), ("IIS-4.1", "skipped"), ("IIS-4.4", "fail"), ("IIS-4.6", "skipped"),
-        ("IIS-4.8", "skipped"), ("IIS-4.11", "skipped"), ("IIS-5.1", "fail"), ("IIS-5.2", "fail"),
+        ("IIS-4.8", "skipped"), ("IIS-4.11", "skipped"), ("IIS-5.1", "fail"), ("IIS-5.2", "skipped"),
         ("IIS-5.3", "skipped"), ("IIS-6.1", "skipped"), ("IIS-6.2", "skipped"),
         ("IIS-7.1", "skipped"), ("IIS-7.2", "pass"), ("IIS-7.4", "fail"), ("IIS-7.5", "pass"), ("IIS-7.6", "pass"),
         ("IIS-7.8", "fail"), ("IIS-7.9", "pass"), ("IIS-7.10", "fail"), ("IIS-7.11", "pass"),
-        ("IIS-7.12", "fail"),
+        ("IIS-7.12", "skipped"),
     ])
     def test_sample_verdicts(self, rid, expected):
         assert run(S.dump())[1][rid] == expected
@@ -163,9 +165,9 @@ class TestEditions:
             R.rules_for(S.dump(IIS_HOST=host))
 
     @pytest.mark.parametrize("edition, count, scored", [
-        ("CIS Microsoft IIS 7 Benchmark v1.8.0", 54, 44),
-        ("CIS Microsoft IIS 8 Benchmark v1.5.0", 55, 44),
-        ("CIS Microsoft IIS 10 Benchmark v1.2.1", 55, 41),
+        ("CIS Microsoft IIS 7 Benchmark v1.8.0", 54, 41),
+        ("CIS Microsoft IIS 8 Benchmark v1.5.0", 55, 42),
+        ("CIS Microsoft IIS 10 Benchmark v1.2.1", 55, 39),
     ])
     def test_each_document_carries_its_own_controls_and_status(self, edition, count, scored):
         rules = R.build_rules(edition)
@@ -210,7 +212,7 @@ class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
         automated = [c for c, t in TEMPLATES.templates.items() if t.statements]
-        assert len(automated) == 47
+        assert len(automated) == 52
 
     @pytest.mark.parametrize("rid", ["IIS-1.4", "IIS-1.7", "IIS-3.9", "IIS-4.4", "IIS-7.1", "IIS-7.4", "IIS-7.5", "IIS-7.10"])
     def test_breaking_changes_need_confirmation(self, rid):

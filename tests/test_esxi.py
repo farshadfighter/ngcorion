@@ -207,7 +207,9 @@ class TestLegacyEditions:
         d = legacy_dump(hardened=False)
         st = {f["id"]: f["status"] for f in evaluate(d, R.rules_for(d), frozenset())["findings"]}
         assert st["ESXI-VM-GHI-PROTOCOL"] == "fail" and st["ESXI-VM-BIOS-BBS"] == "fail"
-        assert st["ESXI-VM-VGA-ONLY"] == "skipped"  # Manual in the 7.0 document
+        # The 7.0 document stops at 8.4.24 and no longer carries the 6.7 VGA control
+        # (8.4.26), so it is not scored there.
+        assert "ESXI-VM-VGA-ONLY" not in st
         ten = R.rules_for(dump(ESXI_VERSION="VMware ESXi 9.0.0 build-24022510"))
         assert not {"ESXI-VM-AUTOLOGON", "ESXI-NTP", "ESXI-NON-ROOT-ADMIN"} & {r.id for r in ten}
 
@@ -230,8 +232,8 @@ class TestPrivacy:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 58
-        for rid in ("ESXI-3.1", "ESXI-3.20", "ESXI-8.1", "ESXI-7.18", "ESXI-5.10", "ESXI-VM-AUTOLOGON",
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 100
+        for rid in ("ESXI-3.1", "ESXI-3.20", "ESXI-8.1", "ESXI-5.10",
                 "ESXI-2.1", "ESXI-1.4", "ESXI-6.2.2"):
             assert TEMPLATES.templates[rid].manual_only, rid
 

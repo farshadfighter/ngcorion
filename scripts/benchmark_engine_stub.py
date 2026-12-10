@@ -169,6 +169,11 @@ class _Fallback:
         if fullname.split(".")[0] in sys.stdlib_module_names:
             return None
         import importlib.machinery
+        # A dependency that is installed is the real one: faking it would make a
+        # test pass on a stand-in rather than on the code (PyYAML is the one that
+        # matters - the Kubernetes and network rules parse YAML).
+        if importlib.machinery.PathFinder.find_spec(fullname, path) is not None:
+            return None
         FAKED.append(fullname)
         return importlib.machinery.ModuleSpec(fullname, self)
 

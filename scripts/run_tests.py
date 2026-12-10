@@ -18,6 +18,7 @@ import inspect
 import os
 import pathlib
 import re
+import site
 import sys
 import tempfile
 import traceback
@@ -109,7 +110,10 @@ def _cases(fn):
 def _arguments(fn, given):
     """Fill in tmp_path; a fixture this runner cannot provide skips the test."""
     out = dict(given)
-    for name in inspect.signature(fn).parameters:
+    names = list(inspect.signature(fn).parameters)
+    if names and names[0] == "self":      # a method of a Test class, called with its instance
+        names = names[1:]
+    for name in names:
         if name in out:
             continue
         if name == "tmp_path":
@@ -117,6 +121,25 @@ def _arguments(fn, given):
         else:
             raise _Skipped(f"no value for fixture {name!r}")
     return out
+
+
+def _collect(module):
+    """Module-level test functions and the methods of Test* classes, as pytest finds them."""
+    for attr, obj in sorted(vars(module).items()):
+        if attr.startswith("test_") and inspect.isfunction(obj):
+            yield attr, obj, None
+        elif attr.startswith("Test") and inspect.isclass(obj) and obj.__module__ == module.__name__:
+            try:
+                instance = obj()
+            except Exception:  # noqa: BLE001 - a class that will not build is reported once
+                yield attr, obj, None
+                continue
+            class_skip = getattr(obj, "_skipif", None)
+            for name, fn in sorted(vars(obj).items()):
+                if name.startswith("test_") and callable(fn):
+                    if class_skip and not getattr(fn, "_skipif", None):
+                        fn._skipif = class_skip      # pytest skips a marked class whole
+                    yield f"{attr}.{name}", fn, instance
 
 
 def _run_file(path):
@@ -130,24 +153,26 @@ def _run_file(path):
         return 0, 1, 0, [(path, "<import>", traceback.format_exc())]
     passed = failed = skipped = 0
     failures = []
-    for attr, fn in sorted(vars(module).items()):
-        if not attr.startswith("test_") or not callable(fn):
-            continue
+    for label, fn, instance in _collect(module):
         for given in _cases(fn):
-            label = attr
+            name = label
             if given:
-                label += "[" + ",".join(str(v) for v in given.values()) + "]"
+                name += "[" + ",".join(str(v) for v in given.values()) + "]"
             if getattr(fn, "_skipif", None):
                 skipped += 1
                 continue
             try:
-                fn(**_arguments(fn, given))
+                args = _arguments(fn, given)
+                if instance is not None:
+                    fn(instance, **args)
+                else:
+                    fn(**args)
                 passed += 1
             except _Skipped:
                 skipped += 1
             except Exception:  # noqa: BLE001 - a failing test is the result
                 failed += 1
-                failures.append((path, label, traceback.format_exc()))
+                failures.append((path, name, traceback.format_exc()))
     return passed, failed, skipped, failures
 
 
@@ -156,6 +181,11 @@ def main(argv):
         print(__doc__)
         return 2
     _install_pytest()
+    # -I hides the per-user site-packages; a dependency installed there (PyYAML, for
+    # the rules that parse YAML) is still the one the tests should exercise.
+    for extra in (site.getusersitepackages(), *site.getsitepackages()):
+        if os.path.isdir(extra) and extra not in sys.path:
+            sys.path.append(extra)
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import benchmark_engine_stub  # noqa: F401 - fakes the app's dependencies
     sys.path.insert(0, ROOT)

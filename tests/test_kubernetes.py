@@ -30,6 +30,8 @@ from app.modules.benchmark.hardening_service import BenchmarkHardeningService, r
 from app.modules.benchmark.rules import assemble, evaluate, section
 from app.modules.benchmark.templates import PLACEHOLDER_RE
 from app.modules.kubernetes import hardening as H
+from app.modules.kubernetes import kubelet as KB
+from app.modules.kubernetes import objects as O
 from app.modules.kubernetes import rules as R
 from app.modules.kubernetes.collect import NO_KUBERNETES, collect, kubernetes_commands
 from app.modules.kubernetes.hardening import TEMPLATES
@@ -162,7 +164,7 @@ class TestPrivacy:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 49
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 90
 
     def test_parameters(self):
         assert TEMPLATES.missing("K8S-1.2.11", {}) == ["CONFIRM"]
@@ -202,15 +204,31 @@ class TestTemplates:
         assert len(backups) == 5 and "kube-apiserver.yaml.orig" in backups
 
     def test_kubelet_config_edit(self, tmp_path):
+        """A top-level key, a nested key and a nested block the file does not have."""
         cfg = tmp_path / "config.yaml"
         cfg.write_text(section(S.NODE_DUMP, "KUBELET_CONFIG").split("\n", 1)[1])
-        for key, value in (("readOnlyPort", "0"), ("podPidsLimit", "4096"), ("readOnlyPort", "0")):
-            subprocess.run([sys.executable, "-c", H.KUBELET_EDIT, str(cfg), key, value], check=True)
-        data = R.yaml.safe_load(cfg.read_text())
-        assert data["podPidsLimit"] == 4096 and data["readOnlyPort"] == 0
-        assert data["authentication"]["anonymous"]["enabled"] is False
-        assert cfg.read_text().count("readOnlyPort:") == 1
+        edits = ["readOnlyPort=0", "podPidsLimit=4096", "readOnlyPort=0",
+                 "authentication.anonymous.enabled=true",
+                 "featureGates.RotateKubeletServerCertificate=true",
+                 "tlsCertFile=/etc/kubernetes/pki/kubelet.crt",
+                 "tlsPrivateKeyFile=/etc/kubernetes/pki/kubelet.key"]
+        subprocess.run([sys.executable, "-c", KB.EDIT, str(cfg), *edits], check=True)
+        text = cfg.read_text()
+        assert text.count("readOnlyPort:") == 1
+        assert "readOnlyPort: 0" in text and "podPidsLimit: 4096" in text
+        assert "authentication:\n  anonymous:\n    enabled: true" in text
+        assert "featureGates:\n  RotateKubeletServerCertificate: true" in text
+        assert "tlsCertFile: /etc/kubernetes/pki/kubelet.crt" in text
+        # the block's other keys and the rest of the file are left alone
+        assert "cacheTTL: 0s" in text and "clientCAFile: /etc/kubernetes/pki/ca.crt" in text
+        assert text.count("authentication:") == 1
         assert (tmp_path / "config.yaml.ngcorion-orig").exists()
+        # and the reader the verification uses agrees with the editor
+        ok = [sys.executable, "-c", KB.READ, str(cfg)]
+        assert subprocess.run(ok + ["authentication.anonymous.enabled=true"], capture_output=True).returncode == 0
+        assert subprocess.run(ok + ["authorization.mode=Webhook"], capture_output=True).returncode == 0
+        assert subprocess.run(ok + ["authentication.anonymous.enabled=false"], capture_output=True).returncode == 1
+        assert subprocess.run(ok + ["nosuch.key=1"], capture_output=True).returncode == 1
 
     def test_default_service_account_fix_fails_closed(self, tmp_path):
         """With the API unreachable, the verification must print FAIL, never PASS."""
@@ -354,3 +372,148 @@ def test_the_benchmark_edition_is_named_and_a_newer_node_is_called_out():
     label = benchmark_for(newer)
     assert label.startswith(K8S_BENCHMARK)
     assert "newer" in label and "1.31" in label
+
+
+class TestClusterObjects:
+    """The kubectl statements, run against a kubectl that keeps the cluster's state in files."""
+
+    FAKE = r'''#!/bin/bash
+S="$KSTATE"; mkdir -p "$S"
+case "$*" in
+  *"get namespaces -o jsonpath={.items[*].metadata.name}"*) printf 'default web kube-system\n';;
+  *"get namespaces -o jsonpath={range"*)
+     for ns in default web kube-system; do
+       printf '%s %s\n' "$ns" "$(sed -n "s/^$ns=//p" "$S/psa" 2>/dev/null)"
+     done;;
+  *"label namespace"*)
+     rest=${*##*label namespace }; ns=${rest%% *}; pair=${rest#* }
+     echo "$ns=${pair#*=}" >> "$S/psa";;
+  *"get networkpolicies -A"*) cat "$S/netpol" 2>/dev/null;;
+  *"apply -f -"*) ns=${*##*-n }; ns=${ns%% *}; echo "$ns" >> "$S/netpol";;
+  *"get daemonset kube-proxy"*) cat "$S/dsargs" 2>/dev/null;;
+  *"get configmap kube-proxy -o jsonpath"*) cat "$S/conf";;
+  *"patch configmap kube-proxy"*)
+     printf '%s' "${*##* -p }" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["config.conf"], end="")' > "$S/conf.new" \
+       && mv "$S/conf.new" "$S/conf";;
+  *"rollout restart"*) echo restarted;;
+  *) echo "unexpected kubectl: $*" >&2; exit 9;;
+esac
+'''
+
+    def cluster(self, tmp_path, monkeypatch):
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        kubectl = bin_dir / "kubectl"
+        kubectl.write_text(self.FAKE)
+        kubectl.chmod(0o755)
+        admin = tmp_path / "admin.conf"
+        admin.write_text("# the node's admin kubeconfig\n")
+        state = tmp_path / "state"
+        state.mkdir()
+        (state / "netpol").write_text("")
+        (state / "dsargs").write_text("")
+        (state / "conf").write_text(
+            "apiVersion: kubeproxy.config.k8s.io/v1alpha1\nbindAddress: 0.0.0.0\n"
+            "metricsBindAddress: 0.0.0.0:10249\nmode: \"\"\n")
+        monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+        monkeypatch.setenv("KSTATE", str(state))
+        return state
+
+    def run(self, statement, tmp_path):
+        script = statement.replace("/etc/kubernetes/admin.conf", str(tmp_path / "admin.conf"))
+        return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60)
+
+    def test_pod_security_labels(self, tmp_path, monkeypatch):
+        self.cluster(tmp_path, monkeypatch)
+        assert self.run(O.psa_check("restricted"), tmp_path).stdout.strip() == "FAIL"
+        assert self.run(O.psa_label("restricted"), tmp_path).stdout.strip() == "APPLIED"
+        assert self.run(O.psa_check("restricted"), tmp_path).stdout.strip() == "PASS"
+        # a namespace the cluster owns is never labelled, and the level is the operator's
+        assert self.run(O.psa_check("baseline"), tmp_path).stdout.strip() == "FAIL"
+
+    def test_default_deny_network_policy(self, tmp_path, monkeypatch):
+        state = self.cluster(tmp_path, monkeypatch)
+        (state / "netpol").write_text("web\n")
+        assert self.run(O.netpol_check(["Ingress"]), tmp_path).stdout.strip() == "FAIL"
+        assert self.run(O.netpol(["Ingress", "Egress"]), tmp_path).stdout.strip() == "APPLIED"
+        assert sorted((state / "netpol").read_text().split()) == ["default", "web"]
+        assert self.run(O.netpol_check(["Ingress"]), tmp_path).stdout.strip() == "PASS"
+
+    def test_the_policy_it_writes_blocks_by_default(self, tmp_path, monkeypatch):
+        self.cluster(tmp_path, monkeypatch)
+        policy = O._policy(["Ingress", "Egress"])
+        assert "podSelector: {}" in policy and "- Ingress" in policy and "- Egress" in policy
+
+    def test_kube_proxy_metrics(self, tmp_path, monkeypatch):
+        state = self.cluster(tmp_path, monkeypatch)
+        assert self.run(O.proxy_metrics_check("127.0.0.1:10249"), tmp_path).stdout.strip() == "FAIL"
+        self.run(O.proxy_metrics("127.0.0.1:10249"), tmp_path)
+        assert "metricsBindAddress: 127.0.0.1:10249" in (state / "conf").read_text()
+        assert self.run(O.proxy_metrics_check("127.0.0.1:10249"), tmp_path).stdout.strip() == "PASS"
+
+    def test_a_daemonset_flag_is_refused_rather_than_overridden(self, tmp_path, monkeypatch):
+        state = self.cluster(tmp_path, monkeypatch)
+        (state / "dsargs").write_text("--config=/var/lib/kube-proxy/config.conf --metrics-bind-address=0.0.0.0:10249")
+        out = self.run(O.proxy_metrics("127.0.0.1:10249"), tmp_path)
+        assert out.returncode == 1 and "--metrics-bind-address" in out.stderr
+        assert "metricsBindAddress: 0.0.0.0:10249" in (state / "conf").read_text()
+
+    def test_every_statement_fails_closed_without_kubectl(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("PATH", str(tmp_path))          # no kubectl at all
+        for statement in (O.psa_label("baseline"), O.psa_check("baseline"),
+                          O.netpol(["Ingress"]), O.netpol_check(["Ingress"]),
+                          O.proxy_metrics("127.0.0.1:10249"), O.proxy_metrics_check("127.0.0.1:10249")):
+            out = self.run(statement, tmp_path)
+            assert out.returncode != 0 or "PASS" not in out.stdout, statement[:60]
+
+
+class TestKubeletFlags:
+    """4.2.7: the flag is taken out of every file the kubelet starts with."""
+
+    def test_the_flag_goes_and_its_value_with_it(self, tmp_path):
+        flags = tmp_path / "kubeadm-flags.env"
+        flags.write_text('KUBELET_KUBEADM_ARGS="--container-runtime-endpoint=unix:///run/containerd/containerd.sock '
+                         '--hostname-override=node-7 --v=2"\n')
+        drop_in = tmp_path / "10-kubeadm.conf"
+        drop_in.write_text('Environment="KUBELET_EXTRA_ARGS=--hostname-override node-7 --v=2"\n')
+        clean = tmp_path / "clean.env"
+        clean.write_text('KUBELET_KUBEADM_ARGS="--v=2"\n')
+        subprocess.run([sys.executable, "-c", KB.REMOVE_FLAG, "hostname-override",
+                        str(flags), str(drop_in), str(clean)], check=True, capture_output=True)
+        assert flags.read_text() == ('KUBELET_KUBEADM_ARGS="--container-runtime-endpoint='
+                                     'unix:///run/containerd/containerd.sock --v=2"\n')
+        assert drop_in.read_text() == 'Environment="KUBELET_EXTRA_ARGS=--v=2"\n'
+        # a file without the flag is left alone, and not backed up
+        assert clean.read_text() == 'KUBELET_KUBEADM_ARGS="--v=2"\n'
+        assert (tmp_path / "kubeadm-flags.env.ngcorion-orig").exists()
+        assert not (tmp_path / "clean.env.ngcorion-orig").exists()
+
+    def test_the_last_flag_keeps_the_closing_quote(self, tmp_path):
+        f = tmp_path / "tail.env"
+        f.write_text('KUBELET_KUBEADM_ARGS="--v=2 --hostname-override=node-7"\n')
+        subprocess.run([sys.executable, "-c", KB.REMOVE_FLAG, "hostname-override", str(f)],
+                       check=True, capture_output=True)
+        assert f.read_text().rstrip().endswith('"')
+
+    def test_the_fix_and_its_verification_are_wired(self):
+        t = TEMPLATES.templates["K8S-4.2.7"]
+        assert t.parameters == ["CONFIRM"] and t.warning
+        assert "kubeadm-flags.env" in t.statements[0]
+        assert "hostname-override" in t.verify_statements[0]
+
+
+class TestNewParameters:
+    def test_the_operator_decides_the_security_level_and_the_policy_scope(self):
+        assert TEMPLATES.missing("K8S-5.2.1", {}) == ["PSA_LEVEL", "CONFIRM"]
+        assert TEMPLATES.missing("K8S-5.3.2", {}) == ["NETPOL_TRAFFIC", "CONFIRM"]
+        assert [p.name for p in TEMPLATES.params_for("K8S-4.2.9")] == ["KUBELET_TLS_CERT", "KUBELET_TLS_KEY"]
+        assert TEMPLATES.missing("K8S-4.2.9", {}) == ["KUBELET_TLS_CERT", "KUBELET_TLS_KEY"]
+        assert TEMPLATES.missing("K8S-4.2.1", {}) == []
+
+    def test_a_kubelet_fix_is_refused_when_a_flag_would_override_it(self):
+        assert "--anonymous-auth is set on the kubelet command line" in TEMPLATES.statements("K8S-4.2.1", {})[0]
+
+    def test_the_cipher_list_is_a_yaml_list_of_the_strong_suites(self):
+        statement = TEMPLATES.statements("K8S-4.2.12", {})[0]
+        assert 'tlsCipherSuites=["TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"' in statement
+        assert "TLS_RSA_WITH_AES_128_CBC_SHA" not in statement

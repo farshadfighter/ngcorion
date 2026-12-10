@@ -134,9 +134,7 @@ class TestRules:
                                         "ssl_verify_server_cert": "NO"}])
         assert run(d)[1]["MYSQL-9.2"] == "fail"
 
-    def test_not_mysql_8(self):
-        with pytest.raises(ValueError, match="MySQL 8"):
-            R.rules_for(changed(MYSQL_VERSION="5.7.44"))
+    def test_an_unreadable_version_is_refused(self):
         with pytest.raises(ValueError, match="could not be queried"):
             R.rules_for(changed(MYSQL_VERSION="CMD_ERROR: exit 1: ERROR 1045 (28000): Access denied"))
 
@@ -182,15 +180,21 @@ class TestEditions:
             sections = {r.section: r for r in R.rules_for(changed(MYSQL_VERSION=version))}
             # 2.2 in the 5.x documents is the 8.0 document's 2.3 (dedicate the machine).
             assert sections["2.2"].id == "MYSQL-2.3"
-            assert sections["2.8"].id == "MYSQL-2.11"
-            assert sections["7.5"].id == "MYSQL-7.3"
+            # 5.6 has one control fewer before this point than 5.7, so its 2.8 is the
+            # socket peer-credential control and 5.7's 2.8 is the account lock-out one.
+            assert sections["2.8"].id == ("MYSQL-2.13" if version == "5.6.51" else "MYSQL-2.11")
+            # 5.7 carries an extra 7.1 (default_authentication_plugin) and no 7.1
+            # old_passwords, so everything after it shifts by one.
+            assert sections["7.5"].id == ("MYSQL-7.3" if version == "5.6.51" else "MYSQL-7.4")
         assert {r.section for r in R.rules_for(changed(MYSQL_VERSION="5.7.44"))} >= {"2.7", "7.3", "9.5"}
 
     def test_the_5_x_only_controls_are_scored_from_the_server(self):
         for version in ("5.6.51", "5.7.44"):
             st = run(changed(MYSQL_VERSION=version))[1]
-            for rid in ("MYSQL-5X-PASSWORD", "MYSQL-5X-SQL-MODE", "MYSQL-5X-OLD-PASSWORDS",
-                        "MYSQL-5X-SECURE-AUTH"):
+            ids = ["MYSQL-5X-PASSWORD", "MYSQL-5X-SQL-MODE"]
+            # old_passwords and secure_auth are 5.6 controls; 5.7 dropped both.
+            ids += ["MYSQL-5X-OLD-PASSWORDS", "MYSQL-5X-SECURE-AUTH"] if version == "5.6.51" else []
+            for rid in ids:
                 assert st[rid] in ("pass", "fail"), (version, rid)
 
     def test_a_release_without_a_document_is_refused(self):
@@ -282,7 +286,7 @@ class TestPasswordChannel:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 35
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 46
 
     def test_parameters(self):
         for rid in ("MYSQL-2.7", "MYSQL-4.2", "MYSQL-4.4", "MYSQL-4.8", "MYSQL-4.9-SQL-MODE",
