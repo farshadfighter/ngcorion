@@ -1,6 +1,6 @@
 # Benchmark hardening backlog
 
-Total rules **2437** - auto **1288**, params **598**, explained **71**, unfixed **0**, review **480**.
+Total rules **2437** - auto **1286**, params **600**, explained **71**, unfixed **0**, review **480**.
 
 ## Unfixed - the audit scores it, nothing fixes it
 

@@ -172,11 +172,14 @@ TEMPLATES.param(ParamMeta(
 TEMPLATES.param(ParamMeta(
     name="ROOT_HASH", input_type="text", label="Root password hash",
     description="An encrypted root password ($6$...). The plain text is never sent.",
-    validation=r"\$[0-9][A-Za-z0-9./$]{10,200}"))
+    # Every Junos hash starts with '$', which the unquoted denylist refuses, so an
+    # unquoted parameter here can never be satisfied. The pattern is the allowlist:
+    # it cannot produce a quote to end the literal the value is placed in.
+    validation=r"\$[0-9][A-Za-z0-9./$]{10,200}", quoted=True))
 TEMPLATES.param(ParamMeta(
     name="DIAG_HASH", input_type="text", label="Diagnostic port hash",
     description="An encrypted password for the diagnostic port.",
-    validation=r"\$[0-9][A-Za-z0-9./$]{10,200}"))
+    validation=r"\$[0-9][A-Za-z0-9./$]{10,200}", quoted=True))
 TEMPLATES.param(ParamMeta(
     name="SYSLOG_HOST_1", input_type="text", label="First syslog host",
     description="Address of the first syslog collector.", validation=_HOST))

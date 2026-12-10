@@ -41,7 +41,7 @@ TEMPLATES.param(ParamMeta(
     description="The password a replica presents to its master (masterauth). Only a replica needs "
                 "it; give it the same value the master holds.",
     required=True, validation=r"[A-Za-z0-9._~!@#%^+=:*-]{16,128}",
-    placeholder="the password the master requires"))
+    placeholder="a-32-character-passphrase-goes-here"))
 TEMPLATES.param(ParamMeta(
     name="REDIS_MAXCLIENTS", input_type="text", label="Client limit",
     description="The most clients Redis accepts at once. Leave room for the application's pool plus "

@@ -166,6 +166,78 @@ def test_a_fix_is_never_overridden_by_a_later_manual_registration(spec):
 
 
 @pytest.mark.parametrize("spec", SPECS, ids=KEYS)
+def test_every_declared_parameter_is_registered(spec):
+    """``params_for`` silently drops a name the module never registered, so the
+    operator is not asked for it and its placeholder reaches the device as text."""
+    unknown = sorted({name for t in spec.templates.templates.values() for name in t.parameters
+                      if name not in spec.templates.params})
+    assert not unknown, f"{spec.key} declares parameters it never registers: {unknown}"
+
+
+@pytest.mark.parametrize("spec", SPECS, ids=KEYS)
+def test_a_parameter_example_is_accepted_by_the_rule_that_reads_it(spec):
+    """The example the form shows is a value the field must accept. IIS offered
+    ``C:\\logs\\iis`` while its own rule refused every backslash, so the field could
+    not be filled and the control could not run."""
+    problems = []
+    for name, meta in spec.templates.params.items():
+        for example in (meta.default, meta.placeholder):
+            if not example:
+                continue
+            for check_id, template in spec.templates.templates.items():
+                if name not in template.parameters:
+                    continue
+                error = spec.templates.validate(check_id, {name: str(example)})
+                if error:
+                    problems.append(f"{check_id} {name}: {error}")
+    assert not problems, f"{spec.key} shows an example it then refuses: {problems}"
+
+
+def _sample(meta):
+    """A value the parameter accepts, to render the fix the way a run would."""
+    import re
+    if meta.options:
+        return meta.options[0]
+    if meta.input_type == "number":
+        low = meta.min_value if meta.min_value is not None else 10
+        high = meta.max_value if meta.max_value is not None else 10 ** 6
+        return str(int(min(max(low, 100), high)))
+    candidates = [meta.placeholder, "SamplePass123", "sample_name", "sample-value",
+                  "10.0.0.1", "/etc/sample.conf", "03:30", "A" * 64, "$9$samplehash0001",
+                  "CN=sample"]
+    for candidate in candidates:
+        if candidate and (not meta.validation or re.fullmatch(meta.validation, candidate)):
+            return candidate
+    return ""
+
+
+@pytest.mark.parametrize("spec", SPECS, ids=KEYS)
+def test_a_rendered_fix_has_no_placeholder_left(spec):
+    """A statement that still carries ``{NAME}`` after the run would send the
+    placeholder to the device: IIS wrote the literal ``{IIS_LOG_PATH}`` into the
+    log-file setting and then read it back as compliant. Rendering with every
+    declared parameter supplied is what a real run does."""
+    import re
+    problems = []
+    for check_id, template in spec.templates.templates.items():
+        if template.manual_only or not template.statements:
+            continue
+        values = {}
+        for meta in spec.templates.params_for(check_id):
+            value = _sample(meta)
+            if spec.templates.validate(check_id, {meta.name: value}) is None:
+                values[meta.name] = value
+            elif meta.default is not None:
+                values[meta.name] = meta.default
+        text = "\n".join(spec.templates.statements(check_id, values)
+                         + spec.templates.verify_statements(check_id, values))
+        left = sorted(set(re.findall(r"\{([A-Z][A-Z0-9_]{2,})\}", text)) - set(values))
+        if left:
+            problems.append(f"{check_id}: {left}")
+    assert not problems, f"{spec.key} renders with placeholders left: {problems}"
+
+
+@pytest.mark.parametrize("spec", SPECS, ids=KEYS)
 def test_every_module_has_a_meaningful_rule_set(spec):
     """A registered family with a handful of checks is not an audit of that
     platform; the threshold is the floor, not the target."""

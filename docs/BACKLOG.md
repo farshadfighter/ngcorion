@@ -70,8 +70,8 @@ current collectors cannot reach — per-role checks that need a live database se
 that need the edition's PDF (FortiOS 7.4/7.6, Kubernetes 1.30+).
 
 Measured now (`python3 -I scripts/benchmark_coverage.py`, full table in
-[`BENCHMARK_COVERAGE.md`](BENCHMARK_COVERAGE.md)): 2437 controls — **1288** fixed with
-no input, **598** fixed from a value the operator gives, **71** scored with no fix and
+[`BENCHMARK_COVERAGE.md`](BENCHMARK_COVERAGE.md)): 2437 controls — **1286** fixed with
+no input, **600** fixed from a value the operator gives, **71** scored with no fix and
 the module's own reason why it cannot have one, **0** scored with no fix and no reason,
 **480** the document itself reports for review. The backlog file
 (`tests/benchmark_backlog.json`) is empty and both directions are enforced: a new

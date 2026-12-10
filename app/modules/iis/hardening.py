@@ -30,7 +30,12 @@ for _name, _label, _description, _example, _pattern in (
          r"C:\logs\iis", r"[A-Za-z]:\\[A-Za-z0-9_.\\/-]{1,200}")):
     TEMPLATES.param(ParamMeta(
         name=_name, input_type="text", label=_label, description=_description,
-        required=True, validation=_pattern, placeholder=_example))
+        required=True, validation=_pattern, placeholder=_example,
+        # A Windows path always contains a backslash, which the unquoted denylist
+        # refuses: without this flag a log directory can never be entered and the
+        # control never runs. The value is inserted inside a single-quoted
+        # PowerShell literal, and the pattern above already excludes a quote.
+        quoted=(_name == "IIS_LOG_PATH")))
 
 _I = "Import-Module WebAdministration; "
 
@@ -43,11 +48,18 @@ def _set(level, flt, attr, value):
     return f"Set-WebConfigurationProperty -PSPath '{level}' -Filter \"{flt}\" -Name '{attr}' -Value {value}"
 
 
-def _add(sec, description, statements, verify_cond, warning=None, confirm=False, restart=False):
+def _add(sec, description, statements, verify_cond, warning=None, confirm=False, restart=False,
+         params=()):
+    # A statement that names a site, a host name or a log directory carries the
+    # placeholder of the parameter that fills it. Without the parameter listed here
+    # the operator is never asked and the cmdlet receives the literal text
+    # '{IIS_SITE}' - which either fails to match a site or, worse, writes the
+    # placeholder into applicationHost.config and then reads it back as compliant.
     TEMPLATES.add(HardeningTemplate(
         check_id=f"IIS-{sec}", description=description, statements=[_I + s for s in statements],
         verify_statements=[_I + f"if ({verify_cond}) {{ 'PASS' }} else {{ 'FAIL' }}"],
-        parameters=["CONFIRM"] if confirm else [], warning=warning, requires_restart=restart))
+        parameters=list(params) + (["CONFIRM"] if confirm else []),
+        warning=warning, requires_restart=restart))
 
 
 def _value(sec, description, level, flt, attr, value, cond, warning=None, confirm=False):
@@ -310,7 +322,8 @@ _add("1.2", "Serve a site under a host name instead of a catch-all binding",
       "-PropertyName HostHeader -PropertyValue '{HOST_HEADER}' }"],
      "-not @(Get-WebBinding -Name '{IIS_SITE}' | Where-Object { $_.bindingInformation -match '^[^:]+:[0-9]+:$' })",
      warning="The site answers only for this host name: a client that reached it by address, or by another "
-             "name, stops getting it. Run the fix once for each site the finding names.")
+             "name, stops getting it. Run the fix once for each site the finding names.",
+     params=["IIS_SITE", "HOST_HEADER"])
 
 _add("1.5", "Give every site its own application pool",
      ["Get-Website | Group-Object applicationPool | Where-Object { $_.Count -gt 1 } | ForEach-Object { "
@@ -336,12 +349,16 @@ _add("2.8", "Take the users out of the web.config credentials list",
      confirm=True)
 
 _add("5.1", "Write the W3C logs outside the system drive",
-     [_set(A, "system.applicationHost/sites/siteDefaults/logFile", "directory", "'{IIS_LOG_PATH}'")],
+     # The directory is the operator's choice and its creation is the fix's job:
+     # leaving that to the operator is how a log path gets set to a directory that
+     # does not exist.
+     ["if (-not (Test-Path '{IIS_LOG_PATH}')) "
+      "{ New-Item -ItemType Directory -Path '{IIS_LOG_PATH}' -Force | Out-Null }",
+      _set(A, "system.applicationHost/sites/siteDefaults/logFile", "directory", "'{IIS_LOG_PATH}'")],
      f"$d = '{_get(A, 'system.applicationHost/sites/siteDefaults/logFile', 'directory')}'; "
      "$d -and $d -notmatch '^[A-Za-z]:\\Windows' -and $d.Substring(0, 2) -ne "
      "$env:SystemDrive",
-     warning="The directory has to exist and the W3SVC account has to be able to write to it; a site that "
-             "sets its own log directory keeps it.")
+     warning="A site that sets its own log directory keeps it.", params=["IIS_LOG_PATH"])
 
 _add("3.11enc", "Take IIS_IUSRS off the ASP.NET key container",
      ["$g = (Get-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Cryptography' "
