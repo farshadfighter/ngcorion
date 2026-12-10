@@ -27,6 +27,7 @@ from app.modules.windows.hardening.parameter_metadata import (
 )
 
 from .collect import KDC, LSA, NETLOGON, SRV
+from . import gpo
 from .rules import cis_rules
 
 TEMPLATES = TemplateSet()
@@ -36,6 +37,12 @@ TEMPLATES.param(ParamMeta(
     name=_CONFIRM, input_type="select", label="Confirm the change",
     description="This change has side effects described in the check's warning. Choose 'yes' to apply it.",
     required=True, options=["yes"]))
+TEMPLATES.param(ParamMeta(
+    name="GPO_NAME", input_type="text", label="Group Policy object",
+    description="The GPO the domain policy is written to. Account policy must live in the Default "
+                "Domain Policy; user rights can live in any GPO linked at the domain root.",
+    required=True, default="Default Domain Policy",
+    validation=r"[A-Za-z0-9 ._()&-]{1,64}", placeholder="Default Domain Policy"))
 
 for _name, _p in WINDOWS_PARAMETER_REGISTRY.items():
     TEMPLATES.param(ParamMeta(
@@ -70,14 +77,37 @@ def _reg_ok(path: str, name: str, value) -> str:
 
 # ── CIS (DC profile) ───────────────────────────────────────────────────────
 
+_GPO_WARNING = (
+    "The value is written into the GPO's security template and applies at the next Group Policy "
+    "refresh; the domain controller keeps its current setting until then.")
+
+
+def _gpo_fix(check_id: str, section: str, title: str) -> bool:
+    """Write the control's value into a GPO, when the inventory states one.
+
+    On a domain controller the account policy and the user rights belong to a
+    GPO: a change made locally is put back at the next policy refresh, so the
+    fix has to be a change to the GPO itself.
+    """
+    entry = gpo.template_for(section)
+    if entry is None:
+        return False
+    file_section, key, value = entry
+    TEMPLATES.add(HardeningTemplate(
+        check_id=check_id, description=title,
+        statements=[gpo.set_value("{GPO_NAME}", file_section, key, value)],
+        verify_statements=[gpo.check_value("{GPO_NAME}", file_section, key, value)],
+        parameters=["GPO_NAME", _CONFIRM], warning=_GPO_WARNING))
+    return True
+
+
 for _rule in cis_rules():
     _sec = _rule.section
     _cid = f"AD-CIS-{_sec}"
-    if _sec.startswith("1."):
-        TEMPLATES.manual(_cid, _GPO_ACCOUNT_POLICY)
-        continue
     if _sec in _MANUAL_ON_DC:
         TEMPLATES.manual(_cid, "Rename the account in Active Directory Users and Computers (no local account on a DC).")
+        continue
+    if _gpo_fix(_cid, _sec, _rule.title):
         continue
     _w = WINDOWS_HARDENING_TEMPLATES.get(f"WIN-2025-{_sec}")
     if _w is None:
@@ -89,8 +119,88 @@ for _rule in cis_rules():
         warning=("A setting the Default Domain Controllers Policy also defines is put back at the next "
                  "policy refresh; change it in that GPO instead.")))
 
-TEMPLATES.manual("AD-CIS-2.2.5", "Default Domain Controllers Policy > User Rights Assignment > "
-                                 "Add workstations to domain: Administrators.")
+# The security options the Windows templates do not carry. Each is a registry
+# value, so the fix writes exactly the value the audit reads.
+_WINLOGON = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
+_WINREG = r"HKLM\SYSTEM\CurrentControlSet\Control\SecurePipeServers\Winreg"
+_SRV = r"HKLM\SYSTEM\CurrentControlSet\Services\LanManServer\Parameters"
+_GPOLICY = r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
+
+_EXACT_PATHS = ("system\\currentcontrolset\\control\\productoptions",
+                "system\\currentcontrolset\\control\\serverapplications",
+                "software\\microsoft\\windowsnt\\currentversion")
+_SUB_PATHS = ("system\\currentcontrolset\\control\\print\\printers",
+              "system\\currentcontrolset\\services\\eventlog",
+              "software\\microsoft\\olapserver",
+              "software\\microsoft\\windowsnt\\currentversion\\print",
+              "software\\microsoft\\windowsnt\\currentversion\\windows",
+              "system\\currentcontrolset\\control\\contentindex",
+              "system\\currentcontrolset\\control\\terminalserver",
+              "system\\currentcontrolset\\control\\terminalserver\\userconfig",
+              "system\\currentcontrolset\\control\\terminalserver\\defaultuserconfiguration",
+              "software\\microsoft\\windowsnt\\currentversion\\perflib",
+              "system\\currentcontrolset\\services\\sysmonlog",
+              "system\\currentcontrolset\\services\\certsvc",
+              "system\\currentcontrolset\\services\\wins")
+
+
+def _absent(path: str, name: str) -> HardeningTemplate:
+    return HardeningTemplate(
+        check_id="", description="",
+        statements=[f"Remove-ItemProperty -LiteralPath '{path}' -Name '{name}' "
+                    "-ErrorAction SilentlyContinue"],
+        verify_statements=[f"if (Get-ItemProperty -LiteralPath '{path}' -Name '{name}' "
+                           "-ErrorAction SilentlyContinue) { 'FAIL' } else { 'PASS' }"])
+
+
+def _multi(path: str, name: str, values) -> HardeningTemplate:
+    literal = ",".join(f"'{v}'" for v in values)
+    return HardeningTemplate(
+        check_id="", description="",
+        statements=[f"if (-not (Test-Path -LiteralPath '{path}')) {{ New-Item -Path '{path}' -Force | Out-Null }}; "
+                    f"Set-ItemProperty -LiteralPath '{path}' -Name '{name}' -Value @({literal}) "
+                    "-Type MultiString -Force"],
+        verify_statements=[f"$v = @((Get-ItemProperty -LiteralPath '{path}' -Name '{name}' "
+                           "-ErrorAction SilentlyContinue).'%s' | Where-Object { $_ }); "
+                           "if ($v.Count -eq %d -and -not ($v | Where-Object { $_ -notin @(%s) })) "
+                           "{ 'PASS' } else { 'FAIL' }" % (name, len(values), literal)])
+
+
+def _registry_fix(check_id: str, description: str, template: HardeningTemplate,
+                  warning: str = None) -> None:
+    TEMPLATES.add(HardeningTemplate(
+        check_id=check_id, description=description, statements=template.statements,
+        verify_statements=template.verify_statements, warning=warning))
+
+
+_registry_fix("AD-CIS-2.3.5.2",
+              "Refuse Netlogon connections that use a vulnerable secure channel",
+              _absent(r"HKLM\SYSTEM\CurrentControlSet\Services\Netlogon\Parameters",
+                      "VulnerableChannelAllowList"),
+              warning="A domain member that still uses a vulnerable Netlogon channel can no longer "
+                      "authenticate until it is patched.")
+_registry_fix("AD-CIS-2.3.7.9",
+              "Lock the workstation when the smart card is removed",
+              HardeningTemplate(
+                  check_id="", description="",
+                  statements=[f"Set-ItemProperty -LiteralPath '{_WINLOGON}' -Name 'ScRemoveOption' "
+                              "-Value '1' -Type String -Force"],
+                  verify_statements=[f"if ((Get-ItemProperty -LiteralPath '{_WINLOGON}' "
+                                     "-Name 'ScRemoveOption' -ErrorAction SilentlyContinue).'ScRemoveOption' "
+                                     "-in '1','2','3') { 'PASS' } else { 'FAIL' }"]))
+_registry_fix("AD-CIS-2.3.10.8",
+              "Allow anonymous access to only the approved registry paths",
+              _multi(rf"{_WINREG}\AllowedExactPaths", "Machine", _EXACT_PATHS))
+_registry_fix("AD-CIS-2.3.10.9",
+              "Allow anonymous access to only the approved registry paths and sub-paths",
+              _multi(rf"{_WINREG}\AllowedPaths", "Machine", _SUB_PATHS))
+_registry_fix("AD-CIS-2.3.10.12",
+              "Share nothing anonymously",
+              _multi(_SRV, "NullSessionShares", ()),
+              warning="Applications that read a share without credentials lose that access.")
+_registry_fix("AD-CIS-18.9.19.5",
+              "Refresh Group Policy in the background",
+              _absent(_GPOLICY, "DisableBkGndGroupPolicy"))
 TEMPLATES.add(HardeningTemplate(
     check_id="AD-CIS-2.3.5.1", description="Disable 'Allow server operators to schedule tasks'",
     statements=[_reg_set(LSA, "SubmitControl", 0)], verify_statements=[_reg_ok(LSA, "SubmitControl", 0)]))
@@ -116,11 +226,13 @@ _PRIV_USERS = ("Get-ADUser -LDAPFilter '(&(adminCount=1)(!(userAccountControl:1.
                "(!(sAMAccountName=krbtgt)))' -Properties AccountNotDelegated")
 
 
-def _add(n, description, statements, verify, warning=None, confirm=False, irreversible=False):
+def _add(n, description, statements, verify, warning=None, confirm=False, irreversible=False,
+         reaudit=False):
     TEMPLATES.add(HardeningTemplate(
         check_id=f"AD-DOM-{n}", description=description,
         statements=[_guard(s) for s in statements], verify_statements=verify,
-        parameters=[_CONFIRM] if confirm else [], warning=warning, irreversible=irreversible))
+        parameters=[_CONFIRM] if confirm else [], warning=warning, irreversible=irreversible,
+        verify_by_reaudit=reaudit))
 
 
 _add("1.9", "Mark every privileged user account 'sensitive and cannot be delegated'",
@@ -180,6 +292,105 @@ _add("4.5", "Set the tombstone lifetime to 180 days",
           "-Properties tombstoneLifetime).tombstoneLifetime -ge 180")],
      warning="Forest-wide. Needs Enterprise Admin rights.", confirm=True)
 
+
+# ── Group membership and account flags ─────────────────────────────────────
+
+_BUILTIN_ADMIN = "(Get-ADDomain).DomainSID.Value + '-500'"
+
+
+def _empty_group(name: str, keep_builtin_admin: bool) -> str:
+    """Remove every member, or every member except the built-in Administrator."""
+    keep = (f"if ($o.objectSid.Value -ne {_BUILTIN_ADMIN}) {{ " if keep_builtin_admin else "")
+    close = "}" if keep_builtin_admin else ""
+    return (f"$g = Get-ADGroup -Identity '{name}' -Properties member; "
+            f"foreach ($m in @($g.member)) {{ $o = Get-ADObject -Identity $m -Properties objectSid; "
+            f"{keep}Remove-ADGroupMember -Identity '{name}' -Members $m -Confirm:$false{close} }}")
+
+
+def _empty_ok(name: str, keep_builtin_admin: bool) -> str:
+    cond = (f"-not @((Get-ADGroup -Identity '{name}' -Properties member).member | Where-Object {{ "
+            f"(Get-ADObject -Identity $_ -Properties objectSid).objectSid.Value -ne {_BUILTIN_ADMIN} }})"
+            if keep_builtin_admin
+            else f"-not @((Get-ADGroup -Identity '{name}' -Properties member).member)")
+    return _ok(cond)
+
+
+for _n, _group in (("1.1", "Schema Admins"), ("1.2", "Enterprise Admins")):
+    _add(_n, f"Remove every standing member of {_group} except the built-in Administrator",
+         [_empty_group(_group, True)], [_empty_ok(_group, True)],
+         warning=f"The accounts lose the right {_group} carries; grant it for the duration of a change "
+                 "instead of permanently.", confirm=True)
+
+_OPERATOR_GROUPS = ("Account Operators", "Server Operators", "Print Operators", "Backup Operators")
+_add("1.4", "Empty the built-in operator groups",
+     [_empty_group(g, False) for g in _OPERATOR_GROUPS],
+     [_ok("(" + " + ".join(f"@((Get-ADGroup -Identity '{g}' -Properties member).member)"
+                           for g in _OPERATOR_GROUPS) + ").Count -eq 0")],
+     warning="Members of these groups can log on to a domain controller and take it over; whatever they "
+             "were doing must be delegated elsewhere first.", confirm=True)
+_add("1.5", "Remove every member of DnsAdmins",
+     [_empty_group("DnsAdmins", False)], [_empty_ok("DnsAdmins", False)],
+     warning="DnsAdmins can load a DLL into the DNS service on a domain controller; members lose that "
+             "ability.", confirm=True)
+_add("1.6", "Remove disabled and inactive accounts from the privileged groups",
+     [f"$cut = (Get-Date).AddDays(-90); "
+      "foreach ($g in 'Domain Admins','Enterprise Admins','Schema Admins','Administrators','Account Operators',"
+      "'Server Operators','Print Operators','Backup Operators','Key Admins','Enterprise Key Admins') { "
+      "$grp = Get-ADGroup -Identity $g -Properties member -ErrorAction SilentlyContinue; if (-not $grp) { continue }; "
+      "foreach ($m in @($grp.member)) { $o = Get-ADObject -Identity $m -Properties objectSid -ErrorAction SilentlyContinue; "
+      "if (-not $o) { continue }; $u = Get-ADUser -Identity $m -Properties LastLogonDate,Enabled -ErrorAction SilentlyContinue; "
+      "if (-not $u) { continue }; "
+      "if ((-not $u.Enabled) -or (-not $u.LastLogonDate) -or ($u.LastLogonDate -lt $cut)) { "
+      "Remove-ADGroupMember -Identity $g -Members $m -Confirm:$false -ErrorAction SilentlyContinue } } }"],
+     [], warning="A stale or disabled account that still needs its access must be re-enabled and added "
+                 "back deliberately.", confirm=True, reaudit=True)
+_PRIV_PW = ("Get-ADUser -LDAPFilter '(&(adminCount=1)(!(userAccountControl:1.2.840.113556.1.4.803:=2))"
+            "(!(sAMAccountName=krbtgt)))' -Properties PasswordNeverExpires")
+_add("1.7", "Clear 'Password never expires' on the privileged accounts",
+     [f"{_PRIV_PW} | Where-Object {{ $_.PasswordNeverExpires }} | Set-ADUser -PasswordNeverExpires $false"],
+     [_ok(f"-not @({_PRIV_PW} | Where-Object {{ $_.PasswordNeverExpires }})")],
+     warning="The account's password now expires under the domain policy; a service using it stops when "
+             "the password is not changed.", confirm=True)
+_add("2.8", "Clear 'Password never expires' on every enabled account",
+     ["Get-ADUser -Filter 'PasswordNeverExpires -eq $true -and Enabled -eq $true' "
+      "| Set-ADUser -PasswordNeverExpires $false"],
+     [_ok("-not @(Get-ADUser -Filter 'PasswordNeverExpires -eq $true -and Enabled -eq $true')")],
+     warning="A service account that relies on a non-expiring password stops when the password expires.",
+     confirm=True)
+_add("3.1", "Clear unconstrained delegation on the computers that carry it",
+     ["Get-ADComputer -Filter 'TrustedForDelegation -eq $true' -Properties TrustedForDelegation "
+      "| Where-Object { $_.DistinguishedName -notmatch 'OU=Domain Controllers' } "
+      "| Set-ADAccountControl -TrustedForDelegation $false"],
+     [_ok("-not @(Get-ADComputer -Filter 'TrustedForDelegation -eq $true' -Properties TrustedForDelegation "
+          "| Where-Object { $_.DistinguishedName -notmatch 'OU=Domain Controllers' })")],
+     warning="A service that relies on unconstrained delegation stops impersonating users; move it to "
+             "constrained delegation first.", confirm=True)
+_add("3.2", "Clear unconstrained delegation on the user accounts that carry it",
+     ["Get-ADUser -Filter 'TrustedForDelegation -eq $true' -Properties TrustedForDelegation "
+      "| Set-ADAccountControl -TrustedForDelegation $false"],
+     [_ok("-not @(Get-ADUser -Filter 'TrustedForDelegation -eq $true' -Properties TrustedForDelegation)")],
+     warning="A service that relies on unconstrained delegation stops impersonating users.", confirm=True)
+_add("4.6", "Set the seventh character of dSHeuristics to 0",
+     ["$dn = 'CN=Directory Service,CN=Windows NT,CN=Services,' + (Get-ADRootDSE).configurationNamingContext; "
+      "$h = (Get-ADObject $dn -Properties dsHeuristics).dsHeuristics; "
+      "$h = if ([string]::IsNullOrEmpty($h)) { '0000000' } else { $h.PadRight(7, '0') }; "
+      "Set-ADObject $dn -Replace @{dsHeuristics = ($h.Substring(0, 6) + '0' + $h.Substring(7))}"],
+     [_ok("$dn = 'CN=Directory Service,CN=Windows NT,CN=Services,' + (Get-ADRootDSE).configurationNamingContext; "
+          "$h = (Get-ADObject $dn -Properties dsHeuristics).dsHeuristics; "
+          "[string]::IsNullOrEmpty($h) -or $h.Length -lt 7 -or $h.Substring(6, 1) -eq '0'")],
+     warning="Anonymous LDAP binds stop working; an application that binds without credentials must be "
+             "given one.", confirm=True)
+_add("4.1", "Raise the domain functional level",
+     ["Set-ADDomainMode -Identity (Get-ADDomain).DNSRoot -DomainMode Windows2016Domain"],
+     [_ok("(Get-ADDomain).DomainMode -in 'Windows2016Domain','Windows2025Domain'")],
+     warning="Permanent and forest-wide: the level cannot be lowered again, and every domain controller "
+             "must already run Windows Server 2016 or later.", confirm=True, irreversible=True)
+_add("4.2", "Raise the forest functional level",
+     ["Set-ADForestMode -Identity (Get-ADForest).Name -ForestMode Windows2016Forest"],
+     [_ok("(Get-ADForest).ForestMode -in 'Windows2016Forest','Windows2025Forest'")],
+     warning="Permanent: the level cannot be lowered again, and every domain must already be at 2016 or "
+             "later.", confirm=True, irreversible=True)
+
 TEMPLATES.add(HardeningTemplate(
     check_id="AD-DOM-5.1", description="Disable SMBv1 on the domain controller",
     statements=["Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force"],
@@ -201,33 +412,22 @@ TEMPLATES.add(HardeningTemplate(
     verify_statements=[_reg_ok(LSA, "DsrmAdminLogonBehavior", 0)]))
 
 _MANUAL = {
-    "1.1": "Remove standing members from Schema Admins.",
-    "1.2": "Remove standing members from Enterprise Admins.",
     "1.3": "Reduce Domain Admins to the accounts that administer domain controllers.",
-    "1.4": "Empty the Account, Server, Print and Backup Operators groups.",
-    "1.5": "Remove members from DnsAdmins.",
-    "1.6": "Remove disabled and unused accounts from privileged groups.",
-    "1.7": "Clear 'Password never expires' on privileged accounts and rotate their passwords.",
     "1.8": "Change privileged account passwords.",
     "1.10": "Add privileged user accounts to Protected Users after testing their logons.",
     "1.12": "Move SPNs off privileged accounts onto gMSAs.",
     "2.6": "Move services to group Managed Service Accounts.",
-    "2.8": "Review accounts with non-expiring passwords; move services to gMSAs.",
     "2.9": "Disable the inactive user accounts after confirming with their owners.",
     "2.10": "Disable the inactive computer accounts.",
     "2.11": "Upgrade or retire computers on unsupported Windows.",
-    "3.1": "Switch these computers to constrained or resource-based constrained delegation.",
-    "3.2": "Clear unconstrained delegation on these user accounts.",
     "3.3": "Review constrained delegation with protocol transition.",
-    "4.1": "Raise the domain functional level (Active Directory Domains and Trusts).",
-    "4.2": "Raise the forest functional level.",
     "4.3": "Replace domain controllers older than Windows Server 2016.",
-    "4.6": "Set the 7th character of dSHeuristics to 0 (ADSI Edit, CN=Directory Service).",
     "4.7": "Run Update-LapsADSchema and deploy Windows LAPS.",
     "4.8": "Apply the Windows LAPS policy to every computer OU.",
     "4.9": "Delete the Group Policy Preferences items that store passwords, then change those passwords.",
-    "4.10": "Enable SID filtering: netdom trust ... /quarantine:yes",
-    "4.11": "Disable TGT delegation: netdom trust ... /EnableTGTDelegation:No",
+    "4.10": "Enable SID filtering: netdom trust ... /quarantine:yes (needs the trusted domain's credentials).",
+    "4.11": "Disable TGT delegation: netdom trust ... /EnableTGTDelegation:No (needs the trusted domain's "
+            "credentials).",
 }
 for _n, _desc in _MANUAL.items():
     TEMPLATES.manual(f"AD-DOM-{_n}", _desc)
