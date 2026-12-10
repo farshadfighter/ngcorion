@@ -344,15 +344,15 @@ TEMPLATES.manual("PANOS-8.3", "Import and trust the internal CA on every decrypt
 # decision the operator makes with information the firewall's configuration does
 # not hold: an object that has to be designed, a credential, or a path this
 # module cannot read back and therefore cannot verify a write to.
-NOT_A_SETTING = frozenset({
-    "PANOS-0.1",      # the release the firewall runs: an upgrade, not a setting
-    "PANOS-1.1.1.2",  # the SNMPv3 user and its auth/priv passwords the traps use
-    "PANOS-2.2",      # User-ID probing: the write is not readable back, so it could not be verified
-    "PANOS-3.2",      # the link group or path group the pair fails over on
-    "PANOS-6.4",      # DNS sinkhole: the sinkhole address and the DNS policy behind it
-    "PANOS-6.13",     # a data filtering rule with the credit-card and SSN patterns
-    "PANOS-6.17",     # reconnaissance thresholds that depend on the zone's traffic
-    "PANOS-6.18",     # which malformed and spoofed packets this network actually sees
-    "PANOS-6.21",     # Inline ML: the model and the file types it is enabled for
-    "PANOS-8.1",      # a forward-proxy decryption rule: a rule to design, not a switch
-})
+NOT_A_SETTING = {
+    "PANOS-0.1": "the release the firewall runs: an upgrade, not a setting",
+    "PANOS-1.1.1.2": "the SNMPv3 user and its auth/priv passwords the traps use",
+    "PANOS-2.2": "User-ID probing: the write is not readable back, so it could not be verified",
+    "PANOS-3.2": "the link group or path group the pair fails over on",
+    "PANOS-6.4": "DNS sinkhole: the sinkhole address and the DNS policy behind it",
+    "PANOS-6.13": "a data filtering rule with the credit-card and SSN patterns",
+    "PANOS-6.17": "reconnaissance thresholds that depend on the zone's traffic",
+    "PANOS-6.18": "which malformed and spoofed packets this network actually sees",
+    "PANOS-6.21": "Inline ML: the model and the file types it is enabled for",
+    "PANOS-8.1": "a forward-proxy decryption rule: a rule to design, not a switch",
+}

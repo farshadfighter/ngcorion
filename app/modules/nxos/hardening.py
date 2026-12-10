@@ -384,3 +384,15 @@ TEMPLATES.manual("NXOS-4.2", "Schedule a copy of the running configuration to a 
                              "repository.")
 TEMPLATES.manual("NXOS-4.3", "Alert on every configuration change from the backup host that "
                              "holds the repository.")
+
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "NXOS-0.1":
+        "the release the switch runs: an upgrade, not a setting",
+}

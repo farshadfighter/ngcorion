@@ -683,3 +683,21 @@ _add("MYSQL-8.3", "Cap the server's connections and each account's share of them
 for _r in R.all_rules():
     if _r.id not in TEMPLATES.templates:
         TEMPLATES.manual(_r.id, _GUIDANCE.get(_r.id[len("MYSQL-"):], _GUIDANCE.get(_r.section, _r.remediation)))
+
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "MYSQL-1.4":
+        "the variable is in the environment of a process something else started; which script that is cannot be read from the server",
+    "MYSQL-3.10":
+        "the keyring is a component that has to be installed and configured before the server can be told to use it",
+    "MYSQL-4.9":
+        "TDE needs a keyring component and an encrypted tablespace; the component a release ships differs between 5.7 and 8.0",
+    "MYSQL-4.10":
+        "TDE needs a keyring component and an encrypted tablespace; the component a release ships differs between 5.7 and 8.0",
+}

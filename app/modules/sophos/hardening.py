@@ -157,3 +157,17 @@ for _v21, (_v22, _level, _manual) in R.SOPHOS_21_MAP.items():
             statements=list(_source.statements), verify_statements=list(_source.verify_statements),
             parameters=list(_source.parameters), warning=_source.warning,
             manual_only=_source.manual_only or _manual))
+
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "SOPHOS-1.2.1":
+        "the device's API exposes the community string but not an SNMPv3 user and its authentication and privacy secrets",
+    "SOPHOS-5.10":
+        "a rule that allows any source to any destination on any service is replaced by rules the topology defines",
+}

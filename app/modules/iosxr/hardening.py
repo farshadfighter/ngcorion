@@ -360,3 +360,17 @@ TEMPLATES.manual("IOSXR-1.8.1", "Store every secret as type 10 (AES) and remove 
 TEMPLATES.manual("IOSXR-1.8.2", "Set a secret for every local account (username ... secret 10 ...).")
 TEMPLATES.manual("IOSXR-1.9", "Apply management-plane protection: allow only SSH and SNMP, only "
                            "from the management prefixes.")
+
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "IOSXR-0.1":
+        "the release the router runs: an upgrade, not a setting",
+    "IOSXR-1.9":
+        "management-plane protection allows the interfaces and protocols this topology uses; naming them is the network's decision",
+}

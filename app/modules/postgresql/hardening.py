@@ -316,3 +316,19 @@ TEMPLATES.param(ParamMeta(
     name="PG_STATEMENT_TIMEOUT", input_type="number", label="Statement timeout (minutes)",
     description="A query running longer than this is cancelled. 15 minutes suits most application servers.",
     required=True, default="15", min_value=1, max_value=1440))
+
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "PG-1.4":
+        "whether initdb has run: an uninitialised cluster is not serving, so there is nothing to write to it",
+    "PG-1.7":
+        "the variable is in the environment of a process something else started; which script that is cannot be read from the server",
+    "PG-8.2":
+        "installing and configuring pgBackRest needs a repository, a stanza and a destination the operator defines",
+}

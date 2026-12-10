@@ -151,3 +151,15 @@ TEMPLATES.manual("MIKROTIK-7.2", "Disable every interface that is not in use.")
 TEMPLATES.manual("MIKROTIK-8.3", "Run /system backup save and /export and copy the files off "
                                  "the device.")
 TEMPLATES.manual("MIKROTIK-8.4", "Remove the packages the device does not use.")
+
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "MIKROTIK-1.1":
+        "the release the device runs: an upgrade, not a setting",
+}

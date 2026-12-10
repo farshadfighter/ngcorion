@@ -388,3 +388,25 @@ for _rule in R.build_rules():
     if _rule.id not in TEMPLATES.templates:
         _key = _rule.id[len("PFSENSE-"):]
         TEMPLATES.manual(_rule.id, _GUIDANCE.get(_key, _rule.remediation))
+
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "PFSENSE-0.1":
+        "the release the device runs: an upgrade, not a setting",
+    "PFSENSE-4.1.1":
+        "whether an allow rule may name `any` as its destination is a firewall design decision; the product cannot choose the network that should narrow it",
+    "PFSENSE-4.1.2":
+        "whether an allow rule may name `any` as its source is a firewall design decision; the product cannot choose the network that should narrow it",
+    "PFSENSE-4.1.3":
+        "whether an allow rule may name `any` as its service is a firewall design decision; the product cannot choose the ports that should narrow it",
+    "PFSENSE-5.1.3":
+        "installing the NET-SNMP package needs the device's own package manager and a repository the operator controls",
+    "PFSENSE-5.4.1":
+        "the audit reads whether an authentication server exists, the same thing 2.2 now writes; moving the VPN users onto it is a per-user decision",
+}

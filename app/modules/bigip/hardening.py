@@ -97,3 +97,15 @@ TEMPLATES.manual("BIGIP-6.3", "Restrict the audit log to Administrator, Resource
                               "and Auditor.")
 TEMPLATES.manual("BIGIP-6.4", "Enable MCP, tmsh and GUI audit logging.")
 TEMPLATES.manual("BIGIP-6.5", "Configure a remote syslog destination.")
+
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "BIGIP-0.1":
+        "the release the device runs: an upgrade, not a setting",
+}

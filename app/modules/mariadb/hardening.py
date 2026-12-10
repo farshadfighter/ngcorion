@@ -554,3 +554,17 @@ TEMPLATES.manual("MDB-9.4", "Restrict the replication TLS ciphers with MASTER_SS
                             "list.")
 TEMPLATES.manual("MDB-9.5", "Require a client certificate from the replicas: MASTER_SSL_CA plus "
                             "REQUIRE X509 for the replication account.")
+
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "MDB-1.4":
+        "the variable is in the environment of a process something else started; which script that is cannot be read from the server",
+    "MDB-4.9":
+        "data-at-rest encryption needs the file-key-management plugin loaded and an encrypted tablespace before any setting can be written",
+}

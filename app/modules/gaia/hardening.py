@@ -147,3 +147,23 @@ TEMPLATES.manual("GAIA-7.3", "Enable anti-spoofing on every external interface."
 TEMPLATES.manual("GAIA-8.1", "Keep the Gaia and hotfix levels current; review advisories monthly.")
 TEMPLATES.manual("GAIA-8.2", "Schedule a configuration backup and keep a copy off the server.")
 TEMPLATES.manual("GAIA-8.3", "Keep the Gaia and Check Point hotfix level current.")
+
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "GAIA-1.1":
+        "the release the appliance runs: an upgrade, not a setting",
+    "GAIA-3.1":
+        "which accounts exist and what their passwords are is the operator's; the product cannot set a password it does not hold",
+    "GAIA-3.5":
+        "whether an account is shared between people is a fact about the organisation",
+    "GAIA-3.6":
+        "the role an administrator needs follows from their job, which the device's configuration does not record",
+    "GAIA-8.2":
+        "the destination and schedule of a configuration backup are the site's own",
+}

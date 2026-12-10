@@ -823,9 +823,9 @@ for _r in R.all_rules():
 # it is now handed in its environment, and where an object in `default` belongs.
 # The audit still reports each of them, and the finding names the workload; the
 # change itself is the operator's. Every other scored control has a fix.
-NOT_A_SETTING = frozenset({
-    "K8S-5.2.12",  # a hostPath volume: what replaces it depends on what the workload reads
-    "K8S-5.2.13",  # a hostPort: how the port is exposed instead is the workload's design
-    "K8S-5.4.1",   # a Secret in the environment: the application has to be changed to read a file
-    "K8S-5.7.4",   # an object in `default`: where it belongs is the operator's decision
-})
+NOT_A_SETTING = {
+    "K8S-5.2.12": "a hostPath volume: what replaces it depends on what the workload reads",
+    "K8S-5.2.13": "a hostPort: how the port is exposed instead is the workload's design",
+    "K8S-5.4.1": "a Secret in the environment: the application has to be changed to read a file",
+    "K8S-5.7.4": "an object in `default`: where it belongs is the operator's decision",
+}

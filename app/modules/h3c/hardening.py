@@ -170,3 +170,15 @@ _add("3.6", "Remove an account every administrator shares",
 TEMPLATES.manual("H3C-7.2", "Shut down every interface that is not in use.")
 TEMPLATES.manual("H3C-8.2", "Export the configuration to the management server nightly.")
 TEMPLATES.manual("H3C-8.3", "Track H3C's security advisories for the installed release.")
+
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "H3C-1.1":
+        "the release the device runs: an upgrade, not a setting",
+}

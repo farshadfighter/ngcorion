@@ -694,7 +694,9 @@ _add("6.14", "Encrypt the configuration file",
              "unreadable without that key, so record it where the site keeps its recovery secrets.")
 
 # A release is not a setting: it is replaced by upgrading, not by a command.
-NOT_A_SETTING = frozenset({"JUNOS-0.1"})
+NOT_A_SETTING = {
+    "JUNOS-0.1": "the release the device runs: an upgrade, not a setting",
+}
 
 # ── 1 device lifecycle and 2 protect-RE ───────────────────────────────────
 # These are not a setting on the device: a release choice, a physical control, a

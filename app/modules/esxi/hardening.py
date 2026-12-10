@@ -487,3 +487,20 @@ for _r in R.all_rules():
     TEMPLATES.manual(_r.id, _GUIDANCE.get(_key)
                      or (_t.description if _t is not None else _r.remediation))
 
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "ESXI-3.1":
+        "SSH is this module's own transport: turning it off in the same session ends the run and leaves no way back in",
+    "ESXI-3.20":
+        "lockdown mode is entered over the vSphere API, and from the host it ends the SSH session it is entered from",
+    "ESXI-3.21":
+        "strict lockdown also stops the DCUI, so entering it from the host removes the console as well as the SSH session",
+    "ESXI-VDS-PORT-OVERRIDE":
+        "port-level overrides belong to the distributed switch, which is vCenter's object and not the host's",
+}

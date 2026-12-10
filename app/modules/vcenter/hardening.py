@@ -126,3 +126,31 @@ TEMPLATES.manual("VC-8.4", "Keep the appliance's update level current and review
                            "monthly.")
 TEMPLATES.manual("VC-8.5", "Enable lockdown mode so a compromised administrator cannot reach the "
                            "hosts directly.")
+
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "VC-1.1":
+        "the release the appliance runs: an upgrade, not a setting",
+    "VC-4.1":
+        "the presence of vpxd's configuration file; a missing one is a broken service, not a value to write",
+    "VC-4.3":
+        "the SSO session timeout lives in the STS configuration the appliance writes itself and does not expose for a write",
+    "VC-4.5":
+        "who belongs to the SSO administrators group: administrators are named by the organisation",
+    "VC-6.1":
+        "a certificate's expiry date: renewing it needs a CA and a restart of the services that use it",
+    "VC-6.2":
+        "which machine certificate is installed: replacing VMware's default needs a CA-signed one the operator holds",
+    "VC-6.3":
+        "the TLS protocol set is applied by the appliance's own configuration service (VAMI), which this module does not drive",
+    "VC-6.4":
+        "when certificates are renewed is a schedule the operator keeps, not a value on the appliance",
+    "VC-8.5":
+        "lockdown mode is a property of each host, changed through the vSphere API by an account holding Host.AccessManager",
+}

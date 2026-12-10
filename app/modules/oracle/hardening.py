@@ -824,3 +824,23 @@ for _rule in R.all_rules():
     if _rule.id not in TEMPLATES.templates:
         _key = _rule.id[len("ORA-"):]
         TEMPLATES.manual(_rule.id, _GUIDANCE.get(_key, _GUIDANCE.get(_rule.section, _rule.remediation)))
+
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "ORA-4.2":
+        "which ORACLE_MAINTAINED users are legitimate is the application owner's decision, and dropping one cannot be undone",
+    "ORA-4.5":
+        "recreating the password file stops every instance and runs ORAPWD on the host; this module reaches the database over SQL only",
+    "ORA-4.6":
+        "the password files of the RAC instances are host files that have to be identical; comparing and replacing them is a host operation",
+    "ORA-4.8":
+        "re-encrypting a database link's password needs the password itself, which the product does not hold",
+    "ORA-DEFAULT-PORT":
+        "the listener port every client and firewall rule is configured for; moving it is a migration",
+}

@@ -4,6 +4,8 @@ Each rule the audit can score lands in exactly one bucket:
 
   auto       a fix exists and needs nothing from the operator
   params     a fix exists and needs a value only the operator knows
+  explained  the audit scores it, there is no fix, and the module's
+             NOT_A_SETTING says why it cannot have one
   unfixed    the audit scores it, but no fix exists - a defect
   review     the document itself reports it for review, and no fix exists
 
@@ -19,6 +21,7 @@ Usage:
     python3 -I scripts/benchmark_coverage.py --json
 """
 import argparse
+import importlib
 import json
 import re
 import sys
@@ -89,11 +92,22 @@ def mechanism(rule):
     return "other"
 
 
+def reasons(spec):
+    """The ids the module says are not a setting, from its own NOT_A_SETTING."""
+    package = spec.collect.__module__.rsplit(".", 1)[0]
+    module = sys.modules.get(package + ".hardening")
+    if module is None:
+        module = importlib.import_module(package + ".hardening")
+    table = getattr(module, "NOT_A_SETTING", None)
+    return set(table or ())
+
+
 def classify(specs):
     """Every rule of every family, in its bucket."""
     out = []
     for spec in specs:
         templates = spec.templates
+        explained = reasons(spec)
         for rule in spec.all_rules():
             template = templates.get(rule.id)
             has_fix = template is not None and not template.manual_only
@@ -101,6 +115,8 @@ def classify(specs):
                 bucket = "auto" if templates.auto_fixable(rule.id) else "params"
             elif rule.manual:
                 bucket = "review"
+            elif rule.id in explained:
+                bucket = "explained"
             else:
                 bucket = "unfixed"
             out.append({
@@ -158,16 +174,16 @@ def main():
                 print(f"{row['id']:30} {row['mechanism']:18} {row['title'][:70]}")
         return 0
 
-    print(f"{'family':20} {'total':>6} {'auto':>6} {'param':>6} {'unfix':>6} {'review':>7}")
-    print("-" * 58)
+    print(f"{'family':20} {'total':>6} {'auto':>6} {'param':>6} {'expl':>6} {'unfix':>6} {'review':>7}")
+    print("-" * 66)
     for family, counts in sorted(per_family.items(), key=lambda kv: -kv[1]["unfixed"]):
         print(f"{family:20} {counts['total']:6} {counts['auto']:6} {counts['params']:6} "
-              f"{counts['unfixed']:6} {counts['review']:7}")
-    print("-" * 58)
+              f"{counts['explained']:6} {counts['unfixed']:6} {counts['review']:7}")
+    print("-" * 66)
     print(f"{'TOTAL':20} {totals['total']:6} {totals['auto']:6} {totals['params']:6} "
-          f"{totals['unfixed']:6} {totals['review']:7}")
+          f"{totals['explained']:6} {totals['unfixed']:6} {totals['review']:7}")
     print()
-    for bucket in ("unfixed", "review"):
+    for bucket in ("unfixed", "explained", "review"):
         subset = [r for r in rows if r["bucket"] == bucket]
         by_mech = Counter(r["mechanism"] for r in subset)
         print(f"{bucket.upper()} by mechanism ({len(subset)}):")
@@ -180,9 +196,10 @@ def main():
     if args.markdown:
         lines = ["# Benchmark hardening backlog", "",
                  f"Total rules **{totals['total']}** - auto **{totals['auto']}**, "
-                 f"params **{totals['params']}**, unfixed **{totals['unfixed']}**, "
-                 f"review **{totals['review']}**.", ""]
+                 f"params **{totals['params']}**, explained **{totals['explained']}**, "
+                 f"unfixed **{totals['unfixed']}**, review **{totals['review']}**.", ""]
         for bucket, heading in (("unfixed", "Unfixed - the audit scores it, nothing fixes it"),
+                                ("explained", "Not a setting - scored, no fix, and why"),
                                 ("review", "Review - the document reports it for review")):
             lines += [f"## {heading}", ""]
             groups = OrderedDict()

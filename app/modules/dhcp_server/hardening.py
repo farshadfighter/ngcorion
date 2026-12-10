@@ -165,3 +165,17 @@ _add("AV-4", f"Shorten every scope lease to {MAX_LEASE_DAYS} days or less",
      "-not @(Get-DhcpServerv4Scope | Where-Object { $_.LeaseDuration -gt $limit })",
      warning="A device that is away longer than the new lease loses its address and may get a "
              "different one when it returns.")
+
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "DHCP-AC-3":
+        "whether the DHCP role runs on a domain controller is how the server was deployed",
+    "DHCP-AC-4":
+        "the Windows release of the server: an upgrade, not a setting",
+}

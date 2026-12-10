@@ -70,10 +70,44 @@ def test_a_rule_the_audit_reports_for_review_still_verifies_its_fix(spec):
 BACKLOG = Path(__file__).with_name("benchmark_backlog.json")
 
 
+def _module(spec):
+    """The family's hardening module, which carries its NOT_A_SETTING table."""
+    import importlib
+    package = spec.collect.__module__.rsplit(".", 1)[0]
+    return sys.modules.get(package + ".hardening") or importlib.import_module(package + ".hardening")
+
+
+def _explained(spec):
+    return set(getattr(_module(spec), "NOT_A_SETTING", {}) or ())
+
+
 def _unfixed():
-    """Rules the audit scores (not manual) whose template offers no fix."""
+    """Rules the audit scores (not manual) whose template offers no fix and whose
+    module does not say why it cannot have one."""
     return {rule.id for spec in SPECS for rule in spec.all_rules()
-            if not rule.manual and not spec.templates.has_fix(rule.id)}
+            if not rule.manual and not spec.templates.has_fix(rule.id)
+            and rule.id not in _explained(spec)}
+
+
+@pytest.mark.parametrize("spec", SPECS, ids=KEYS)
+def test_a_control_that_is_not_a_setting_says_so(spec):
+    """A scored control with no fix is a defect until the module explains why it
+    cannot be fixed - and the explanation must be a reason, not a placeholder."""
+    table = getattr(_module(spec), "NOT_A_SETTING", None)
+    if table is None:
+        return
+    for check_id, reason in table.items():
+        assert isinstance(reason, str) and len(reason) >= 20, (spec.key, check_id, "say why")
+
+
+@pytest.mark.parametrize("spec", SPECS, ids=KEYS)
+def test_an_explanation_is_removed_once_the_control_has_a_fix(spec):
+    """The table is a ratchet too: a control that gained a fix, or that the
+    document now reports for review, is no longer "not a setting"."""
+    stale = sorted(cid for cid in _explained(spec)
+                   if spec.templates.has_fix(cid)
+                   or next((r.manual for r in spec.all_rules() if r.id == cid), False))
+    assert not stale, f"{spec.key} still lists these as not-a-setting: {stale}"
 
 
 def test_no_scored_rule_is_left_without_a_fix():

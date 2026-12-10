@@ -578,3 +578,19 @@ AD_SPECIFIC_FIXES = frozenset({
 # These replace the member-server template from the Windows module on purpose, so
 # the registry check that looks for a fix replaced by a later registration knows.
 TEMPLATES.declared_replacements = set(AD_SPECIFIC_FIXES)
+
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "AD-DOM-2.11":
+        "which computers run which Windows version is inventory the domain reports, not a value to write",
+    "AD-DOM-4.3":
+        "the Windows release of each domain controller: replacing or upgrading one is a migration",
+    "AD-DOM-4.8":
+        "LAPS coverage is what the machines report back after the policy reaches them; the product cannot make a machine report",
+}

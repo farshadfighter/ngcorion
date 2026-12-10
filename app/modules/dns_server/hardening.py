@@ -187,3 +187,19 @@ for _rid, _desc in {
     TEMPLATES.manual(f"DNS-{_rid}", _desc)
 for _n in range(1, 9):
     TEMPLATES.manual(f"DNS-PR-{_n}", "Procedural requirement: verify and document it; nothing to change on the server.")
+
+
+# ── What is not a setting ────────────────────────────────────────────────
+# A scored control with no fix is a gap, unless it is something the product
+# cannot write: the release the device runs, a fact about the organisation, a
+# step that has to happen on the host before the database will take a setting.
+# Each entry says which, so the coverage test can tell an accounted-for gap
+# from a defect.
+NOT_A_SETTING = {
+    "DNS-CM-11":
+        "the Windows release of the server: an upgrade, not a setting",
+    "DNS-CM-12":
+        "which roles a server holds is how it was deployed; removing one is a migration",
+    "DNS-SC-4":
+        "the rollover schedule and key lifetime of a DNSSEC zone are the zone owner's policy",
+}
