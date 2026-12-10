@@ -79,7 +79,7 @@ class Asset(Base):
     asset_role = Column(
         String(200),
         nullable=True,
-        comment="Role or purpose of the asset (e.g., Core Network, DMZ Gateway)"
+        comment="Network zone the asset sits in, chosen from the zone register (e.g., DMZ, Core Network); risk scoring reads it as the zone"
     )
     
     manufacturer = Column(
