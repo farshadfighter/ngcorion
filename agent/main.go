@@ -21,14 +21,24 @@ import (
 	"time"
 )
 
-const version = "1.0.0"
+const (
+	version        = "1.1.0"
+	reportInterval = 5 * time.Minute
+)
 
 func main() {
+	if handled, err := platformCommand(); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	var (
 		server     = flag.String("server", "", "NGCorion base URL, e.g. https://ngcorion.local")
 		token      = flag.String("token", "", "enrolment token from the Agent page (first run only)")
 		statePath  = flag.String("state", defaultStatePath(), "where the agent id and key are kept")
-		interval   = flag.Duration("interval", 5*time.Minute, "how often to report")
+		interval   = flag.Duration("interval", reportInterval, "how often to report")
 		once       = flag.Bool("once", false, "report once and exit (for testing)")
 		insecure   = flag.Bool("insecure", false, "do not verify the server's certificate (self-signed appliances)")
 		caFile     = flag.String("ca", "", "PEM file with the CA to trust instead of the system's")
@@ -75,7 +85,7 @@ func main() {
 	}
 
 	if *once {
-		if err := client.Report(state); err != nil {
+		if err := client.Report(context.Background(), state); err != nil {
 			log.Fatalf("report failed: %v", err)
 		}
 		log.Println("report sent")
@@ -92,8 +102,10 @@ func main() {
 func runLoop(ctx context.Context, client *Client, state *State, interval time.Duration) {
 	backoff := time.Duration(0)
 	for {
-		err := client.Report(state)
+		err := client.Report(ctx, state)
 		switch {
+		case ctx.Err() != nil:
+			return
 		case err == nil:
 			backoff = 0
 			log.Println("report sent")

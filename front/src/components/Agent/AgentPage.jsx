@@ -185,7 +185,9 @@ export const AgentPage = () => {
                                    href={`/api/agent/download/${d.platform}`}
                                    download={d.filename}
                                    title={`SHA-256 ${d.sha256}`}>
-                                    {t("Download for {{platform}}", { platform: d.platform })}
+                                    {d.platform === "windows"
+                                        ? t("Download Windows installer")
+                                        : t("Download for {{platform}}", { platform: d.platform })}
                                 </a>
                             ))
                         ) : (
@@ -194,6 +196,12 @@ export const AgentPage = () => {
                             </span>
                         )}
                     </div>
+
+                    {downloads.some(({ platform }) => platform === "windows") && (
+                        <p className="vmw-muted">
+                            {t("Run the Windows installer on the target machine. Enter the appliance address and a one-time token. Setup checks the connection before installing the service.")}
+                        </p>
+                    )}
 
                     {tokens.length > 0 && (
                         <div className="vmw-table-wrap">

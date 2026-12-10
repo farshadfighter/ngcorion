@@ -1,8 +1,8 @@
 # ngcorion-agent
 
 The agent that reports one machine's facts to NGCorion: its addresses, the ports
-it listens on, and its CPU, memory and disk. One static binary, no dependencies,
-no runtime to install.
+it listens on, and its CPU, memory and disk. The agent runs without an
+additional runtime or package on the machine.
 
 It only calls out to the appliance. Nothing listens on the machine, and no
 firewall rule towards it is needed.
@@ -25,14 +25,45 @@ A build for Windows (for a Linux host or CI):
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o ngcorion-agent.exe .
 ```
 
-`make` does all of these: see the `Makefile`.
+`make` builds the raw binaries. From the repository root, `scripts/build_agent.sh`
+builds the appliance artifacts, including `agent-dist/ngcorion-agent-setup.exe`.
+Install NSIS 3+ (`makensis`) in the build environment for this command.
 
 ## Install
 
-You do not need Go to install the agent. Every NGCorion appliance carries a
-built copy and hands it out from its Agent page (`GET /api/agent/download/linux`
-or `/windows`), and each release attaches both binaries. **Build** below is for
-working on the agent itself.
+### Windows (x64)
+
+1. In **Auto Discovery → Agent**, create a one-time registration token and select
+   **Download Windows installer**. Run `ngcorion-agent-setup.exe` on the target
+   machine and approve the Windows administrator prompt.
+2. Enter the appliance HTTPS address reachable from the target (no `/agent` or
+   `/api` path) and the token. If the certificate is not trusted by the machine,
+   select the trusted public CA certificate in PEM format. The address must match
+   the certificate. Setup does not offer a TLS verification bypass.
+3. Select **Check & Install**. A failed check installs nothing and does not use
+   the token. After a successful check, setup enrolls the machine, stores the
+   address, and starts the **NGCorion Inventory Agent** service (`NGCorionAgent`).
+   It verifies signed authentication under the service account on the initial
+   start. Windows starts the service automatically on future boots, without a
+   user signing in; if the appliance is offline at boot, the agent retries.
+4. Check for a report in **Auto Discovery → Agent**. Remove the local service and
+   identity through **Installed apps**. Revoke the old registration in NGCorion
+   as well. If setup failed *after* registration, a fresh token may be needed.
+
+The installer requires a matching or newer NGCorion appliance with the enrollment
+check endpoint. It takes no service account password, does not save the token,
+and keeps the machine identity in a Windows ACL-protected installation directory.
+The raw Windows binary is for command-line use, not the setup download.
+
+
+For release validation on a Windows VM: confirm that a wrong address, an
+untrusted certificate, and a used token each leave setup on the connection page
+with no service installed. Install with a valid token, then look for the first
+report and confirm `NGCorionAgent` is **Running** and **Automatic** in Services.
+Restart the VM without signing in and confirm a newer report arrives. Uninstall
+from **Installed apps** and confirm the service and its local files are removed.
+
+### Linux
 
 1. On the Agent page in NGCorion, create an enrolment token and copy it, then
    download the binary for the machine's platform from the same page.
@@ -61,17 +92,6 @@ working on the agent itself.
    `NGCORION_INSECURE=1` to skip verification (the connection is still
    encrypted; this only skips proving who the server is).
 
-On Windows, run the same binary with the same arguments from an elevated
-prompt, then register it with the service manager:
-
-```powershell
-New-Service -Name ngcorion-agent -BinaryPathName '"C:\Program Files\ngcorion\ngcorion-agent.exe" --server https://ngcorion.local' -StartupType Automatic
-Start-Service ngcorion-agent
-```
-
-Run it once by hand with `--token` first: the service account must be the one
-that owns the key file.
-
 ## Flags and environment
 
 | Flag | Environment | Meaning |
@@ -95,7 +115,8 @@ Windows: the CIM cmdlets (`Win32_OperatingSystem`, `Win32_ComputerSystem`,
 `Win32_ComputerSystemProduct`, `Win32_LogicalDisk`,
 `Win32_PerfFormattedData_PerfOS_Processor`) and `Get-NetTCPConnection`.
 
-Nothing is written to the machine and nothing is changed on it.
+Inventory collection does not modify the inspected settings. Installation
+and registration write only the program, its service registration and its own files.
 
 ## Behaviour when something goes wrong
 

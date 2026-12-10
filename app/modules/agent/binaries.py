@@ -13,7 +13,7 @@ from typing import Optional
 # Platform name a client asks for -> the file the release and the image carry.
 PLATFORMS = {
     "linux": "ngcorion-agent",
-    "windows": "ngcorion-agent.exe",
+    "windows": "ngcorion-agent-setup.exe",
 }
 
 # The image puts them beside the application (Dockerfile.ngcorion). A source

@@ -7,6 +7,7 @@ test in a transaction that is rolled back, as test_noc.py does).
 """
 
 import asyncio
+import json
 import sys
 import time
 from pathlib import Path
@@ -438,6 +439,30 @@ def test_the_signed_endpoint_needs_the_three_headers(monkeypatch):
     assert seen["body"] == body
 
 
+def test_enrollment_check_does_not_enroll(monkeypatch):
+    token = "fake-enrollment-token-for-test"
+    checked = []
+
+    def validate(db, candidate):
+        checked.append(candidate)
+        if candidate != token:
+            raise EnrollmentError("This enrolment token is not valid")
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("checking an enrollment token must not spend it")
+
+    monkeypatch.setattr(AgentService, "enrollment_token", staticmethod(validate))
+    monkeypatch.setattr(AgentService, "enroll", staticmethod(unexpected))
+    app = _agent_app(None, None)
+    path = "/api/agent/enroll/check"
+    body = json.dumps({"token": token}).encode()
+    assert asgi_request(app, "POST", path, body) == (204, b"")
+    assert asgi_request(app, "POST", path, body) == (204, b"")
+    assert checked == [token, token]
+    assert asgi_request(app, "POST", path, b'{"token":"incorrect-demo-token"}')[0] == 401
+    assert asgi_request(app, "POST", path, b'{}')[0] == 400
+
+
 def test_a_report_bigger_than_any_report_is_refused():
     app = _agent_app(None, None)
     status, _body = asgi_request(app, "POST", "/api/agent/report", b"x" * (300 * 1024), headers=[
@@ -455,7 +480,7 @@ def _fake_binaries(tmp_path, monkeypatch):
     from app.modules.agent import binaries
 
     (tmp_path / "ngcorion-agent").write_bytes(b"\x7fELF fake linux agent")
-    (tmp_path / "ngcorion-agent.exe").write_bytes(b"MZ fake windows agent")
+    (tmp_path / "ngcorion-agent-setup.exe").write_bytes(b"MZ fake windows setup")
     monkeypatch.setattr(binaries, "_CANDIDATES", (tmp_path,))
     monkeypatch.delenv("NGCORION_AGENT_DIR", raising=False)
     return binaries
@@ -466,6 +491,14 @@ def test_both_platforms_are_offered_when_they_were_built(tmp_path, monkeypatch):
     assert sorted(binaries.available_platforms()) == ["linux", "windows"]
     linux = binaries.binary_path("linux")
     assert linux is not None and len(binaries.sha256_of(linux)) == 64
+    assert binaries.binary_path("windows").name == "ngcorion-agent-setup.exe"
+
+
+def test_a_raw_windows_binary_is_not_offered_as_an_installer(tmp_path, monkeypatch):
+    binaries = _fake_binaries(tmp_path, monkeypatch)
+    binaries.binary_path("windows").unlink()
+    (tmp_path / "ngcorion-agent.exe").write_bytes(b"MZ fake windows agent")
+    assert binaries.available_platforms() == ["linux"]
 
 
 def test_an_install_without_a_build_says_so_instead_of_failing(tmp_path, monkeypatch):

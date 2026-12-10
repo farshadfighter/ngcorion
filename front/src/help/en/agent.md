@@ -4,13 +4,24 @@ A small program on each machine that reports what the machine is from the inside
 
 ## How a machine enrols
 
-1. **Create a token** on this page. It is shown once — copy it and give it to whoever installs the agent.
-2. **Download the agent program** from this page (Linux or Windows) and run it once with that token:
-   `sudo ./ngcorion-agent --server https://<appliance address> --token '<token>'`
-   It enrols, writes its key to `/root/.config/ngcorion-agent/state.json` and starts reporting.
-3. **It appears here.** From then on it reports on its own schedule; nothing has to be opened on the machine or on the firewall towards it.
+**Create a token in Auto Discovery → Agent.** It is shown once and enrolls one machine (expires after 24 hours by default).
 
-A token can enrol one machine, and it expires (24 hours by default).
+### Windows
+
+1. Select **Download Windows installer** and run it on the target machine. Approve the Windows administrator prompt to install a service.
+2. Enter the NGCorion HTTPS address reachable from that machine (without `/agent` or `/api`) and your one-time token. If Windows does not trust the appliance certificate, select the trusted public CA certificate as a PEM file. The address must match the certificate.
+3. Select **Check & Install**. A failed check installs nothing and leaves the token unused. After validation, setup starts the **NGCorion Inventory Agent** service. It starts automatically when Windows boots, without anyone signing in.
+4. Look for its first report on this page. To remove the local agent, use **Installed apps** in Windows; also revoke its registration in NGCorion.
+
+### Linux
+
+Download the Linux binary and run it once with the token:
+
+```sh
+sudo ./ngcorion-agent --server https://<appliance address> --token '<token>'
+```
+
+The agent enrolls, writes its key to `/root/.config/ngcorion-agent/state.json` and reports to NGCorion. No inbound port needs to be opened towards it.
 
 ## What a report changes
 

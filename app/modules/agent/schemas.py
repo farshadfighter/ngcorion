@@ -10,8 +10,11 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 
-class EnrollIn(BaseModel):
+class EnrollmentTokenIn(BaseModel):
     token: str = Field(min_length=10, max_length=200)
+
+
+class EnrollIn(EnrollmentTokenIn):
     name: Optional[str] = Field(default=None, max_length=200)
     hostname: Optional[str] = Field(default=None, max_length=255)
     os_name: Optional[str] = Field(default=None, max_length=200)

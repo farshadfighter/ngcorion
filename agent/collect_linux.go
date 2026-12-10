@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"net"
 	"os"
 	"runtime"
@@ -15,7 +16,7 @@ import (
 
 // Collect reads the machine's facts. `withUsage` adds the measurements that
 // cost a moment (a CPU sample), which enrolment does not need.
-func Collect(withUsage bool) Facts {
+func Collect(_ context.Context, withUsage bool) Facts {
 	f := Facts{
 		OSFamily: "linux",
 		Arch:     runtime.GOARCH,
@@ -255,4 +256,3 @@ func parseProcNet(path, protocol string) []Port {
 	}
 	return dedupePorts(ports)
 }
-

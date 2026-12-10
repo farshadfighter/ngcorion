@@ -3,13 +3,18 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 // Collect reads the machine's facts. `withUsage` adds the measurements that cost
@@ -18,47 +23,47 @@ import (
 // Everything comes from PowerShell's CIM cmdlets and Get-NetTCPConnection:
 // the standard library alone cannot read WMI, and the agent deliberately has no
 // external modules, so there is nothing to fetch or ship besides the binary.
-func Collect(withUsage bool) Facts {
+func Collect(ctx context.Context, withUsage bool) Facts {
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
 	f := Facts{
 		OSFamily: "windows",
 		Arch:     runtime.GOARCH,
 		CPUCount: runtime.NumCPU(),
 	}
-	if out, err := ps(`(Get-CimInstance Win32_OperatingSystem).CSName`); err == nil {
-		f.Hostname = strings.TrimSpace(out)
-	}
-	if out, err := ps(`(Get-CimInstance Win32_OperatingSystem).Caption`); err == nil {
+	f.Hostname, _ = os.Hostname()
+	if out, err := ps(ctx, `(Get-CimInstance Win32_OperatingSystem).Caption`); err == nil {
 		f.OSName = strings.TrimSpace(out)
 	}
-	if out, err := ps(`(Get-CimInstance Win32_OperatingSystem).Version`); err == nil {
+	if out, err := ps(ctx, `(Get-CimInstance Win32_OperatingSystem).Version`); err == nil {
 		f.Kernel = strings.TrimSpace(out)
 	}
-	if out, err := ps(`(Get-CimInstance Win32_ComputerSystemProduct).UUID`); err == nil {
+	if out, err := ps(ctx, `(Get-CimInstance Win32_ComputerSystemProduct).UUID`); err == nil {
 		f.BiosUUID = strings.TrimSpace(out)
 	}
-	if out, err := ps(`(Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors`); err == nil {
+	if out, err := ps(ctx, `(Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors`); err == nil {
 		f.CPUCount = atoi(strings.TrimSpace(out), f.CPUCount)
 	}
-	if out, err := ps(`(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory`); err == nil {
+	if out, err := ps(ctx, `(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory`); err == nil {
 		if bytes := atoi(strings.TrimSpace(out), 0); bytes > 0 {
 			f.MemoryMB = bytes / (1 << 20)
 		}
 	}
-	if out, err := ps(`Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'" | Select-Object -ExpandProperty Size`); err == nil {
+	if out, err := ps(ctx, `Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'" | Select-Object -ExpandProperty Size`); err == nil {
 		if bytes := atoi(strings.TrimSpace(out), 0); bytes > 0 {
 			f.DiskGB = bytes / (1 << 30)
 		}
 	}
-	if out, err := ps(`(Get-CimInstance Win32_OperatingSystem).LastBootUpTime`); err == nil {
+	if out, err := ps(ctx, `(Get-CimInstance Win32_OperatingSystem).LastBootUpTime`); err == nil {
 		f.UptimeSeconds = uptimeFrom(strings.TrimSpace(out))
 	}
-	if out, err := ps(`(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory`); err == nil {
+	if out, err := ps(ctx, `(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory`); err == nil {
 		if freeKB := atoi(strings.TrimSpace(out), 0); freeKB > 0 && f.MemoryMB > 0 {
 			usedMB := f.MemoryMB - freeKB/1024
 			f.MemoryPercent = clampPercent(usedMB * 100 / f.MemoryMB)
 		}
 	}
-	if out, err := ps(`Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'" | Select-Object -ExpandProperty FreeSpace`); err == nil {
+	if out, err := ps(ctx, `Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'" | Select-Object -ExpandProperty FreeSpace`); err == nil {
 		if free := atoi(strings.TrimSpace(out), 0); free > 0 && f.DiskGB > 0 {
 			total := int64(f.DiskGB) << 30
 			f.DiskPercent = clampPercent(int((total - int64(free)) * 100 / total))
@@ -68,16 +73,21 @@ func Collect(withUsage bool) Facts {
 	f.MACs, f.IPs = addresses()
 
 	if withUsage {
-		f.CPUPercent = cpuPercent()
-		f.Ports = listeningPorts()
+		f.CPUPercent = cpuPercent(ctx)
+		f.Ports = listeningPorts(ctx)
 	}
 	return f
 }
 
 // ps runs one PowerShell command and returns its output. -NoProfile and
 // -NonInteractive keep a machine's profile scripts out of the answer.
-func ps(script string) (string, error) {
-	out, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive",
+func ps(ctx context.Context, script string) (string, error) {
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		return "", err
+	}
+	exe := filepath.Join(system, `WindowsPowerShell\v1.0\powershell.exe`)
+	out, err := exec.CommandContext(ctx, exe, "-NoProfile", "-NonInteractive",
 		"-Command", script).Output()
 	return string(out), err
 }
@@ -146,8 +156,8 @@ func uptimeFrom(cim string) int {
 }
 
 // cpuPercent samples the processor's load counter twice.
-func cpuPercent() int {
-	out, err := ps(`(Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime`)
+func cpuPercent(ctx context.Context) int {
+	out, err := ps(ctx, `(Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime`)
 	if err != nil {
 		return 0
 	}
@@ -156,8 +166,8 @@ func cpuPercent() int {
 
 // listeningPorts asks the TCP/IP stack for its listeners, the only reliable
 // answer on Windows (the agent must not parse netstat's localised output).
-func listeningPorts() []Port {
-	out, err := ps(`Get-NetTCPConnection -State Listen | Select-Object -ExpandProperty LocalPort | ConvertTo-Json -Compress`)
+func listeningPorts(ctx context.Context) []Port {
+	out, err := ps(ctx, `Get-NetTCPConnection -State Listen | Select-Object -ExpandProperty LocalPort | ConvertTo-Json -Compress`)
 	if err != nil {
 		return nil
 	}

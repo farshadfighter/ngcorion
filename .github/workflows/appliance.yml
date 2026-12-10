@@ -143,6 +143,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
+          cache-dependency-path: agent/go.sum
+      - name: Install NSIS
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nsis
       - name: Build the inventory agent
         run: scripts/build_agent.sh
 
@@ -192,6 +195,7 @@ jobs:
           out="$PWD/appliance/output/$VERSION"
           cp agent-dist/ngcorion-agent "$out/ngcorion-$VERSION-agent-linux-amd64"
           cp agent-dist/ngcorion-agent.exe "$out/ngcorion-$VERSION-agent-windows-amd64.exe"
+          cp agent-dist/ngcorion-agent-setup.exe "$out/ngcorion-$VERSION-agent-windows-amd64-setup.exe"
           (cd "$out" && sha256sum ngcorion-"$VERSION"-agent-* >> SHA256SUMS)
 
       - name: Split files over 2 GiB

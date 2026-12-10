@@ -13,7 +13,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
 from app.core.asset_entitlement import AssetLimitExceeded, entitlement
@@ -27,6 +27,7 @@ from app.modules.agent import auth
 from app.modules.agent.schemas import (
     AgentOut,
     EnrollIn,
+    EnrollmentTokenIn,
     EnrollOut,
     LinkIn,
     PingOut,
@@ -78,6 +79,23 @@ async def _signed_agent(request: Request, db: Session = Depends(get_db),
 # ==========================================
 # The agent itself
 # ==========================================
+
+@router.post("/enroll/check", status_code=204)
+async def check_enrollment(request: Request, db: Session = Depends(get_db)):
+    """Verify the installer can reach this appliance without spending its token."""
+    body = await request.body()
+    if len(body) > MAX_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="Request too large")
+    try:
+        payload = EnrollmentTokenIn.model_validate_json(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Malformed enrolment check") from exc
+    try:
+        AgentService.enrollment_token(db, payload.token)
+    except EnrollmentError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    return Response(status_code=204, headers={"X-NGCorion-Agent-Setup": "1"})
+
 
 @router.post("/enroll", response_model=EnrollOut)
 async def enroll(request: Request, db: Session = Depends(get_db)):

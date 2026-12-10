@@ -84,18 +84,23 @@ class AgentService:
     # ==========================================
 
     @staticmethod
-    def enroll(db: Session, token: str, payload: Dict[str, Any],
-               user_id: Optional[int] = None) -> Dict[str, Any]:
-        """Spend a token: create the agent and hand it its key, once."""
-        row = (db.query(AgentEnrollmentToken)
-               .filter(AgentEnrollmentToken.token_hash == auth.hash_token(token)).first())
+    def enrollment_token(db: Session, token: str, *, for_update: bool = False) -> AgentEnrollmentToken:
+        query = db.query(AgentEnrollmentToken).filter(
+            AgentEnrollmentToken.token_hash == auth.hash_token(token))
+        row = (query.with_for_update() if for_update else query).first()
         if row is None:
             raise EnrollmentError("This enrolment token is not valid")
         if row.used_at is not None:
             raise EnrollmentError("This enrolment token was already used")
         if row.expires_at and row.expires_at < datetime.utcnow():
             raise EnrollmentError("This enrolment token has expired")
+        return row
 
+    @staticmethod
+    def enroll(db: Session, token: str, payload: Dict[str, Any],
+               user_id: Optional[int] = None) -> Dict[str, Any]:
+        """Spend a token: create the agent and hand it its key, once."""
+        row = AgentService.enrollment_token(db, token, for_update=True)
         private_b64, public_b64 = auth.new_keypair()
         name = (payload.get("name") or payload.get("hostname") or "agent")[:200]
         agent = Agent(

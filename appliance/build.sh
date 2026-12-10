@@ -47,14 +47,14 @@ mkdir -p "$STAGE/bundle"
 # "this installation carries no agent".
 AGENT_DIST="$REPO/agent-dist"
 mkdir -p "$AGENT_DIST"
-if [ -x "$AGENT_DIST/ngcorion-agent" ] && [ -x "$AGENT_DIST/ngcorion-agent.exe" ]; then
+if [ -x "$AGENT_DIST/ngcorion-agent" ] && [ -f "$AGENT_DIST/ngcorion-agent-setup.exe" ]; then
     echo "[appliance] Using the agent binaries already in agent-dist/"
-elif command -v go >/dev/null 2>&1; then
+elif command -v go >/dev/null 2>&1 && command -v makensis >/dev/null 2>&1; then
     echo "[appliance] Building the inventory agent..."
     "$REPO/scripts/build_agent.sh"
 else
-    echo "[appliance] No Go toolchain: the image will carry no agent binaries." >&2
-    echo "[appliance] Build them with scripts/build_agent.sh (Go 1.22+) and run this again to include them." >&2
+    echo "[appliance] Go or NSIS missing: the image will not build the agent packages." >&2
+    echo "[appliance] Build them with scripts/build_agent.sh (Go 1.22+ and NSIS 3+) and run this again to include them." >&2
 fi
 
 if [ -n "${NGCORION_BACKEND_IMAGE:-}" ]; then

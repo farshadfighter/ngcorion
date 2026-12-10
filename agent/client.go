@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/tls"
@@ -21,8 +22,8 @@ import (
 
 // Client talks to one NGCorion installation.
 type Client struct {
-	base     string
-	http     *http.Client
+	base      string
+	http      *http.Client
 	statePath string
 }
 
@@ -53,23 +54,31 @@ func IsAuthError(err error) bool {
 // NewClient builds the HTTP client, with the appliance's certificate trust
 // options.
 func NewClient(cfg Config) (*Client, error) {
+	var roots []byte
+	if cfg.CAFile != "" {
+		var err error
+		roots, err = os.ReadFile(cfg.CAFile)
+		if err != nil {
+			return nil, fmt.Errorf("cannot read %s: %w", cfg.CAFile, err)
+		}
+	}
+	return newClient(cfg, roots)
+}
+
+func newClient(cfg Config, roots []byte) (*Client, error) {
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
 	if cfg.Insecure {
 		// The appliance ships a self-signed certificate; the operator either
 		// accepts it here with --ca or turns verification off deliberately.
 		tlsConfig.InsecureSkipVerify = true
 	}
-	if cfg.CAFile != "" {
-		pem, err := os.ReadFile(cfg.CAFile)
-		if err != nil {
-			return nil, fmt.Errorf("cannot read %s: %w", cfg.CAFile, err)
-		}
+	if roots != nil {
 		pool, err := x509.SystemCertPool()
 		if err != nil || pool == nil {
 			pool = x509.NewCertPool()
 		}
-		if !pool.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("%s holds no certificate", cfg.CAFile)
+		if !pool.AppendCertsFromPEM(roots) {
+			return nil, errors.New("the CA file holds no certificate")
 		}
 		tlsConfig.RootCAs = pool
 	}
@@ -84,7 +93,7 @@ func NewClient(cfg Config) (*Client, error) {
 
 // Enroll spends the token and keeps the key the server hands back.
 func (c *Client) Enroll(token string) (*State, error) {
-	facts := Collect(false)
+	facts := Collect(context.Background(), false)
 	payload := map[string]any{
 		"token":         token,
 		"name":          facts.Hostname,
@@ -106,7 +115,7 @@ func (c *Client) Enroll(token string) (*State, error) {
 		AgentUID   string `json:"agent_uid"`
 		PrivateKey string `json:"private_key"`
 	}
-	if err := c.do(http.MethodPost, "/api/agent/enroll", body, nil, &out); err != nil {
+	if err := c.do(context.Background(), http.MethodPost, "/api/agent/enroll", body, nil, &out); err != nil {
 		return nil, err
 	}
 	if out.AgentUID == "" || out.PrivateKey == "" {
@@ -116,8 +125,8 @@ func (c *Client) Enroll(token string) (*State, error) {
 }
 
 // Report sends the machine's facts and listening ports.
-func (c *Client) Report(state *State) error {
-	facts := Collect(true)
+func (c *Client) Report(ctx context.Context, state *State) error {
+	facts := Collect(ctx, true)
 	payload := map[string]any{
 		"version":        version,
 		"hostname":       facts.Hostname,
@@ -146,7 +155,7 @@ func (c *Client) Report(state *State) error {
 		Linked  bool `json:"linked"`
 		Ports   int  `json:"ports"`
 	}
-	return c.do(http.MethodPost, "/api/agent/report", body, state, &out)
+	return c.do(ctx, http.MethodPost, "/api/agent/report", body, state, &out)
 }
 
 // signedHeaders is the whole of the agent's authentication: the id, a
@@ -198,8 +207,8 @@ func signingMessage(timestamp, method, path string, body []byte) []byte {
 
 // do sends one request and decodes the answer; an error the server explains is
 // returned as *APIError with its sentence.
-func (c *Client) do(method, path string, body []byte, state *State, out any) error {
-	req, err := http.NewRequest(method, c.base+path, bytes.NewReader(body))
+func (c *Client) do(ctx context.Context, method, path string, body []byte, state *State, out any) error {
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
