@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.9.1 — 2026-12-10
+
+### Fixed
+
+- **Every label the eighteen new CIS families put on screen now has its Persian.**
+  Sixty-four keys had none, so a Persian screen fell back to the English key: each
+  Oracle, MariaDB, PostgreSQL and Redis credential field, the custom benchmark
+  page's own words, and the family names themselves. The CIS document names stay
+  in Latin, as the families already shipped do.
+- **The new CIS modules pass the linter.** Unused imports, f-strings with nothing
+  to fill, and two variables assigned and never read; nothing changes at run time.
+- **Editing the shared service component no longer drops the page's state.** It
+  exported the catalog hook and two link builders beside its components, which is
+  what fast refresh refuses; they moved to a module of their own. The target picker
+  also stops keeping a second copy of the target a restored device type implies -
+  it was already resolved on every render, so the effect only cost a render.
+
 ## 2.9.0 — 2026-12-10
 
 ### Added
