@@ -4,13 +4,14 @@ VMware ESXi remediation with esxcli and vim-cmd.
 Advanced settings are set with `esxcli system settings advanced set` and
 verified by reading them back. SSH itself (3.1) and lockdown mode (3.20) are
 left to the operator: this module works over SSH, and lockdown mode is
-managed from vCenter. VM settings (section 7) change the .vmx and are applied
-from vCenter or the Host Client with the VM powered off.
+managed from vCenter. VM settings (section 7) are written to the .vmx on the
+datastore and read back from the same file.
 """
 
 from app.modules.benchmark.templates import HardeningTemplate, ParamMeta, TemplateSet
 
 from . import rules as R
+from . import vmx
 
 TEMPLATES = TemplateSet()
 TEMPLATES.param(ParamMeta(
@@ -34,6 +35,19 @@ TEMPLATES.param(ParamMeta(
     description="A directory on a persistent datastore, as the host sees it: "
                 "[datastore1] logs/host01/.", required=True,
     validation=r"\[[A-Za-z0-9_.-]{1,64}\] [A-Za-z0-9_./-]{1,200}", placeholder="[datastore1] logs/esxi01"))
+TEMPLATES.param(ParamMeta(
+    name="DUMP_SERVER", input_type="text", label="Dump collector address",
+    description="The address of the collector that receives a host core dump.",
+    required=True, validation=r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}|[0-9A-Fa-f:]{2,45}",
+    placeholder="10.20.0.30"))
+TEMPLATES.param(ParamMeta(
+    name="DUMP_PORT", input_type="number", label="Dump collector port",
+    description="The UDP port the collector listens on.", required=True,
+    min_value=1, max_value=65535, default="6500"))
+TEMPLATES.param(ParamMeta(
+    name="DUMP_VMK", input_type="identifier", label="vmk interface for dumps",
+    description="The virtual interface the dump is sent from (vmk0, ...).", required=True,
+    default="vmk0"))
 TEMPLATES.param(ParamMeta(
     name="AUDIT_LOG_SIZE", input_type="number", label="Audit log size (MiB)",
     description="Size of the local audit record store, enough for a week of records.",
@@ -300,6 +314,87 @@ for _sec, _key, _value in _SSHD:
          [f"grep -qiE '^[[:space:]]*{_key}[[:space:]]+{_value.replace('/', chr(92) + '/')}([[:space:]]|$)' "
           f"/etc/ssh/sshd_config && echo PASS || echo FAIL"],
          warning="The SSH daemon reads this at its next restart.")
+
+# ── Virtual machine settings: the .vmx on the datastore ──────────────────
+
+_VMX_WARNING = ("The value is written to every VM's .vmx file. A powered-on VM rewrites its file when it "
+                "powers off, so power the VMs off first; the fix names the VMs it could not reach.")
+
+
+def _vmx_fix(sec: str, description: str, key: str, value: str) -> None:
+    TEMPLATES.add(HardeningTemplate(
+        check_id=f"ESXI-{sec}", description=description,
+        statements=[vmx.set_key(key, value)], verify_statements=[vmx.check_key(key, value)],
+        warning=_VMX_WARNING))
+
+
+# The flags: TRUE is the value the control asks for, FALSE is the one it forbids.
+for _sec, _key, _value in (
+        ("7.4", "mks.enable3d", "FALSE"),
+        ("7.6", "RemoteDisplay.maxConnections", "1"),
+        ("7.8", "isolation.device.edit.disable", "TRUE"),
+        ("7.9", "isolation.device.connectable.disable", "TRUE"),
+        ("7.17", "isolation.tools.dnd.disable", "TRUE"),
+        ("7.18", "isolation.tools.copy.disable", "TRUE"),
+        ("7.19", "isolation.tools.paste.disable", "TRUE"),
+        ("7.21", "isolation.tools.diskShrink.disable", "TRUE"),
+        ("7.22", "isolation.tools.diskWiper.disable", "TRUE"),
+        ("7.24", "tools.guestlib.enableHostInfo", "FALSE"),
+        ("7.26", "log.keepOld", "10"),
+        ("7.27", "log.rotateSize", "2048000"),
+        ("7.28", "tools.setInfo.sizeLimit", "1048576"),
+        ("VM-AUTOLOGON", "isolation.tools.ghi.autologon.disable", "TRUE"),
+        ("VM-BIOS-BBS", "isolation.bios.bbs.disable", "TRUE"),
+        ("VM-GHI-PROTOCOL", "isolation.tools.ghi.protocolhandler.info.disable", "TRUE"),
+        ("VM-UNITY-TASKBAR", "isolation.tools.unity.taskbar.disable", "TRUE"),
+        ("VM-UNITY-ACTIVE", "isolation.tools.unityActive.disable", "TRUE"),
+        ("VM-UNITY-WINDOW", "isolation.tools.unity.windowContents.disable", "TRUE"),
+        ("VM-UNITY-PUSH", "isolation.tools.unity.push.update.disable", "TRUE"),
+        ("VM-DND-GET", "isolation.tools.vmxDnDVersionGet.disable", "TRUE"),
+        ("VM-DND-SET", "isolation.tools.guestDnDVersionSet.disable", "TRUE"),
+        ("VM-SHELL-ACTION", "isolation.ghi.host.shellAction.disable", "TRUE"),
+        ("VM-DISK-TOPO", "isolation.tools.dispTopoRequest.disable", "TRUE"),
+        ("VM-TRASH-FOLDER", "isolation.tools.trashFolderState.disable", "TRUE"),
+        ("VM-GHI-TRAYICON", "isolation.tools.ghi.trayicon.disable", "TRUE"),
+        ("VM-UNITY", "isolation.tools.unity.disable", "TRUE"),
+        ("VM-UNITY-INTERLOCK", "isolation.tools.unityInterlockOperation.disable", "TRUE"),
+        ("VM-GETCREDS", "isolation.tools.getCreds.disable", "TRUE"),
+        ("VM-HGFS", "isolation.tools.hgfsServerSet.disable", "TRUE"),
+        ("VM-GHI-LAUNCHMENU", "isolation.tools.ghi.launchmenu.change", "FALSE"),
+        ("VM-MEMSCHED-FAKE", "isolation.tools.memSchedFakeSampleStats.disable", "TRUE"),
+        ("VM-GUI-OPTIONS", "isolation.tools.setGUIOptions.enable", "FALSE"),
+        ("VM-VIX", "isolation.tools.vixMessage.disable", "TRUE"),
+        ("VM-VNC", "RemoteDisplay.vnc.enabled", "FALSE")):
+    _vmx_fix(_sec, f"Set {_key} = {_value} on every virtual machine", _key, _value)
+
+# Devices a VM does not need are switched off rather than removed: the device
+# number differs per VM, and a key that is absent falls back to the VM's default.
+for _sec, _devices in (
+        ("7.7", "pciPassthru"),
+        ("7.12", "usb"),
+        ("7.13", "serial"),
+        ("7.14", "parallel"),
+        ("7.15", "ide"),
+        ("7.16", "floppy")):
+    TEMPLATES.add(HardeningTemplate(
+        check_id=f"ESXI-{_sec}",
+        description=f"Switch off every {_devices} device the virtual machine does not need",
+        statements=[vmx.set_present_false(_devices)],
+        verify_statements=[vmx.check_present_false(_devices)],
+        warning="A VM that still uses the device loses it; check its configuration first, then power it "
+                "off and on."))
+
+
+_add("COREDUMP-NETWORK", "Send host core dumps to a collector",
+     ["esxcli system coredump network set --interface-name {DUMP_VMK} --server-ip {DUMP_SERVER} "
+      "--server-port {DUMP_PORT}",
+      "esxcli system coredump network set --enable=true"],
+     ["esxcli system coredump network get | grep -q 'Network Coredump Enabled: true' && "
+      "esxcli system coredump network get | grep -q 'Network Dump Server IP: {DUMP_SERVER}' "
+      "&& echo PASS || echo FAIL"],
+     warning="The host sends its core dump to this collector over the network; check it is reachable "
+             "from the dump interface before a crash needs it.",
+     params=["DUMP_VMK", "DUMP_SERVER", "DUMP_PORT"])
 
 # Guidance only
 _GUIDANCE = {
