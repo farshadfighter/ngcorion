@@ -110,8 +110,42 @@ class TestTemplates:
     def test_automated_fixes_verify(self):
         for cid, t in TEMPLATES.templates.items():
             if not t.manual_only:
-                joined = " ".join(t.verify_statements)
-                assert "PASS" in joined and "FAIL" in joined, cid
+                # A fix that changes an object the audit counts is judged by
+                # running that count again; one that writes a value is read back.
+                assert t.verify_statements or t.verify_by_reaudit, cid
+                if t.verify_statements:
+                    joined = " ".join(t.verify_statements)
+                    assert "PASS" in joined and "FAIL" in joined, cid
+
+    @pytest.mark.parametrize("cid", ["DNS-AC-3", "DNS-CM-1", "DNS-CM-3", "DNS-SC-2", "DNS-SC-3"])
+    def test_the_directory_and_zone_fixes_are_judged_by_re_auditing(self, cid):
+        t = TEMPLATES.get(cid)
+        assert t.statements and t.verify_by_reaudit and not t.verify_statements, cid
+        assert t.warning, cid
+
+    def test_the_static_address_fix_refuses_a_value_that_is_not_an_address(self):
+        from app.core.hardening_param_security import ParameterSecurityError
+        ok = {"INTERFACE_ALIAS": "Ethernet", "STATIC_ADDRESS": "10.0.0.10/24", "GATEWAY": "10.0.0.1",
+              "CONFIRM": "yes"}
+        stmt = TEMPLATES.statements("DNS-CM-1", ok)[0]
+        assert "10.0.0.10/24" in stmt and "'Ethernet'" in stmt and "'10.0.0.1'" in stmt
+        with pytest.raises(ParameterSecurityError):
+            TEMPLATES.statements("DNS-CM-1", dict(ok, STATIC_ADDRESS="10.0.0.10'; Remove-Item C:\\; '"))
+
+    def test_the_folder_fix_keeps_the_principals_the_audit_allows(self):
+        stmt = TEMPLATES.statements("DNS-AC-3", {"CONFIRM": "yes"})[0]
+        for principal in ("NT AUTHORITY\\SYSTEM", "BUILTIN\\Administrators", "NT SERVICE\\DNS"):
+            assert principal in stmt
+        assert "'*\\DnsAdmins'" in stmt
+        assert "RemoveAccessRule" in stmt and "Set-Acl" in stmt
+
+    def test_a_zone_is_only_re_signed_when_it_actually_needs_it(self):
+        for cid, marker in (("DNS-SC-2", "DenialOfExistence -ne 'NSec3'"),
+                            ("DNS-SC-3", "$w.Count -gt 0")):
+            stmt = TEMPLATES.statements(cid, {"CONFIRM": "yes"})[0]
+            assert marker in stmt and "Unsign-DnsServerZone" in stmt, cid
+            assert "Invoke-DnsServerZoneSign" in stmt, cid
+            assert "DS record" in TEMPLATES.get(cid).warning, cid
 
 
 @pytest.fixture

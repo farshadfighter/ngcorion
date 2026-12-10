@@ -23,10 +23,12 @@ def _ok(cond: str) -> str:
     return _I + f"if ({cond}) {{ 'PASS' }} else {{ 'FAIL' }}"
 
 
-def _add(rid, description, statement, verify, warning=None, confirm=False):
+def _add(rid, description, statement, verify, warning=None, confirm=False, params=(), reaudit=False):
     TEMPLATES.add(HardeningTemplate(
         check_id=f"DHCP-{rid}", description=description, statements=[_I + statement],
-        verify_statements=[_ok(verify)], parameters=["CONFIRM"] if confirm else [], warning=warning))
+        verify_statements=[_ok(verify)] if verify else [],
+        parameters=list(params) + (["CONFIRM"] if confirm else []), warning=warning,
+        verify_by_reaudit=reaudit))
 
 
 _add("AU-1", "Authorise this DHCP server in Active Directory", "Add-DhcpServerInDC",
@@ -53,15 +55,82 @@ TEMPLATES.add(HardeningTemplate(
     statements=["Set-Service -Name DHCPServer -StartupType Automatic; Start-Service -Name DHCPServer"],
     verify_statements=["$s = Get-Service DHCPServer; if ($s.Status -eq 'Running' -and [string]$s.StartType -eq 'Automatic') { 'PASS' } else { 'FAIL' }"]))
 
+TEMPLATES.param(ParamMeta(
+    name="DNS_UPDATE_USER", input_type="text", label="DNS update account",
+    description="A dedicated, unprivileged domain account the server uses to register names, as "
+                "DOMAIN\\account. It needs no rights beyond owning the records it creates.",
+    required=True, quoted=True, validation=r"[A-Za-z0-9._-]{1,64}\\[A-Za-z0-9._$-]{1,64}", placeholder="CONTOSO\\svc-dhcp"))
+TEMPLATES.param(ParamMeta(
+    name="DNS_UPDATE_PASSWORD", input_type="password", label="DNS update account password",
+    description="The password of that account. It is never shown again after the run.",
+    required=True, quoted=True, validation=r"[^'\x00-\x1f\"]{8,128}"))
+TEMPLATES.param(ParamMeta(
+    name="FAILOVER_PARTNER", input_type="text", label="Failover partner",
+    description="The other DHCP server in the relationship, by name or address.",
+    required=True, validation=r"[A-Za-z0-9._-]{1,64}", placeholder="dhcp2.corp.example"))
+TEMPLATES.param(ParamMeta(
+    name="FAILOVER_NAME", input_type="text", label="Failover relationship name",
+    description="The name of the relationship, as the partner knows it.",
+    required=True, validation=r"[A-Za-z0-9 ._-]{1,64}", placeholder="dhcp1-dhcp2"))
+TEMPLATES.param(ParamMeta(
+    name="FAILOVER_SECRET", input_type="password", label="Failover shared secret",
+    description="The secret the two servers authenticate their messages with. It must be set to the same "
+                "value on the partner. It is never shown again after the run.",
+    required=True, quoted=True, validation=r"[^'\x00-\x1f\"]{8,128}"))
+
+
+def _drop_broad(group: str) -> str:
+    """Remove every member whose bare name is one of the broad principals, from
+    the local group or, on a domain controller, the domain local group the role
+    creates. The audit reads the same two sources, so this removes exactly what
+    it counts."""
+    return (
+        f"$g = '{group}'; "
+        "$broad = 'everyone','authenticated users','domain users','users','interactive'; "
+        "$members = @(try { Get-LocalGroupMember -Group $g -ErrorAction Stop } "
+        "catch { Import-Module ActiveDirectory -ErrorAction Stop; Get-ADGroupMember -Identity $g }); "
+        "foreach ($m in $members) { $n = [string]$m.Name; if (-not $n) { $n = [string]$m.SamAccountName }; "
+        "$short = $n.Substring($n.LastIndexOf('\\') + 1).ToLower(); "
+        "if ($broad -contains $short) { "
+        "try { Remove-LocalGroupMember -Group $g -Member $n -ErrorAction Stop } "
+        "catch { Remove-ADGroupMember -Identity $g -Members $m -Confirm:$false } } }"
+    )
+
+
+_add("AC-1", "Remove the broad groups from DHCP Administrators", _drop_broad("DHCP Administrators"), "",
+     confirm=True, reaudit=True,
+     warning="Everyone, Authenticated Users, Domain Users and INTERACTIVE lose the right to administer this "
+             "DHCP server; whatever relied on that access has to be granted to a named group instead.")
+_add("AC-2", "Remove the broad groups from DHCP Users", _drop_broad("DHCP Users"), "",
+     confirm=True, reaudit=True,
+     warning="Everyone, Authenticated Users, Domain Users and INTERACTIVE lose read access to the leases and "
+             "scopes; whatever relied on it has to be granted to a named group instead.")
+_add("AV-1", "Put the scopes in a failover relationship with the partner the operator names",
+     "Add-DhcpServerv4Failover -ComputerName $env:COMPUTERNAME -PartnerServer '{FAILOVER_PARTNER}' "
+     "-Name '{FAILOVER_NAME}' -SharedSecret '{FAILOVER_SECRET}' -Force",
+     "", params=["FAILOVER_PARTNER", "FAILOVER_NAME", "FAILOVER_SECRET"], confirm=True, reaudit=True,
+     warning="The partner must hold the same scopes and be reachable now: the relationship is created on both "
+             "servers at once. Leases start replicating, and a partner that does not answer leaves the "
+             "relationship in a broken state that has to be removed by hand.")
+_add("AV-2", "Authenticate the failover relationships that have no shared secret",
+     "Get-DhcpServerv4Failover | Where-Object { -not $_.EnableAuth } | "
+     "ForEach-Object { Set-DhcpServerv4Failover -Name $_.Name -SharedSecret '{FAILOVER_SECRET}' }",
+     "", params=["FAILOVER_SECRET"], confirm=True, reaudit=True,
+     warning="The same secret has to be set on the partner, or replication between the two servers stops until "
+             "it is.")
+_add("DN-1", "Register DNS records with the dedicated account the operator names",
+     "$p = ConvertTo-SecureString '{DNS_UPDATE_PASSWORD}' -AsPlainText -Force; "
+     "$c = New-Object System.Management.Automation.PSCredential('{DNS_UPDATE_USER}', $p); "
+     "Set-DhcpServerDnsCredential -Credential $c",
+     "", params=["DNS_UPDATE_USER", "DNS_UPDATE_PASSWORD"], confirm=True, reaudit=True,
+     warning="Records the server registered with its computer account stay owned by that account until they "
+             "expire; the new account can only change records it created.")
+
 for _rid, _desc in {
-    "DN-1": "Set-DhcpServerDnsCredential -Credential (Get-Credential) with a dedicated, unprivileged domain account.",
-    "AV-1": "Add the scopes to a failover relationship with a second DHCP server.",
-    "AV-2": "Set a shared secret on each failover relationship (Set-DhcpServerv4Failover -SharedSecret).",
-    "AV-3": "Enlarge the nearly exhausted scopes or shorten their leases.",
-    "AC-1": "Remove broad groups from DHCP Administrators.",
-    "AC-2": "Remove broad groups from DHCP Users.",
-    "AC-3": "Move the DHCP role off the domain controller.",
+    "AC-3": "Move the DHCP role off the domain controller; removing a role needs a restart and a decision about "
+            "where the scopes go.",
     "AC-4": "Move the DHCP role to Windows Server 2016 or later.",
+    "AV-3": "Enlarge the nearly exhausted scopes or shorten their leases.",
 }.items():
     TEMPLATES.manual(f"DHCP-{_rid}", _desc)
 for _n in range(1, 6):

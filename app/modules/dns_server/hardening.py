@@ -29,11 +29,12 @@ def _ok(cond: str) -> str:
     return _I + f"if ({cond}) {{ 'PASS' }} else {{ 'FAIL' }}"
 
 
-def _add(rid, description, statements, verify, warning=None, confirm=False, restart=False):
+def _add(rid, description, statements, verify, warning=None, confirm=False, restart=False,
+         params=(), reaudit=False):
     TEMPLATES.add(HardeningTemplate(
         check_id=f"DNS-{rid}", description=description, statements=[_I + s for s in statements],
-        verify_statements=verify, parameters=[_CONFIRM] if confirm else [], warning=warning,
-        requires_restart=restart))
+        verify_statements=verify, parameters=list(params) + ([_CONFIRM] if confirm else []),
+        warning=warning, requires_restart=restart, verify_by_reaudit=reaudit))
 
 
 _add("AC-1", "Restrict zone transfers (none for AD-integrated zones, name servers only otherwise)",
@@ -104,15 +105,84 @@ TEMPLATES.add(HardeningTemplate(
     statements=["dnscmd /config /enablednssec 1"],
     verify_statements=["Import-Module DnsServer; if ((Get-DnsServerSetting -All).EnableDnsSec) { 'PASS' } else { 'FAIL' }"]))
 
+# ── The items the operator supplies a value for ────────────────────────────
+
+TEMPLATES.param(ParamMeta(
+    name="INTERFACE_ALIAS", input_type="text", label="Network interface",
+    description="The interface whose DHCP-assigned address is replaced. Its alias as Get-NetIPInterface "
+                "prints it, for example 'Ethernet'.",
+    required=True, validation=r"[A-Za-z0-9 ._()#-]{1,64}", placeholder="Ethernet"))
+TEMPLATES.param(ParamMeta(
+    name="STATIC_ADDRESS", input_type="text", label="Static address",
+    description="The address and prefix length to assign, for example 10.0.0.10/24. Use the address the "
+                "server has now to keep the session alive.",
+    required=True, validation=r"\d{1,3}(\.\d{1,3}){3}/\d{1,2}", placeholder="10.0.0.10/24"))
+TEMPLATES.param(ParamMeta(
+    name="GATEWAY", input_type="text", label="Default gateway",
+    description="The gateway for that interface, for example 10.0.0.1.",
+    required=True, validation=r"\d{1,3}(\.\d{1,3}){3}", placeholder="10.0.0.1"))
+TEMPLATES.param(ParamMeta(
+    name="SECOND_FORWARDER", input_type="text", label="Second forwarder",
+    description="The address of the second DNS server this one forwards to.",
+    required=True, validation=r"\d{1,3}(\.\d{1,3}){3}", placeholder="10.0.0.53"))
+
+_add("AC-3", "Take write access to the DNS folder away from every other principal",
+     ["$p = Join-Path $env:SystemRoot 'System32\\dns'; $acl = Get-Acl -LiteralPath $p; "
+      "$keep = 'NT AUTHORITY\\SYSTEM','BUILTIN\\Administrators','NT SERVICE\\TrustedInstaller',"
+      "'CREATOR OWNER','NT SERVICE\\DNS'; "
+      "$bad = 'FullControl','Modify','Write','CreateFiles','AppendData','WriteData','ChangePermissions',"
+      "'TakeOwnership','Delete'; "
+      "foreach ($a in @($acl.Access)) { if ($a.AccessControlType -ne 'Allow') { continue }; "
+      "$id = [string]$a.IdentityReference; "
+      "if (($keep -contains $id) -or ($id -like '*\\DnsAdmins')) { continue }; "
+      "$r = [string]$a.FileSystemRights; "
+      "if (@($bad | Where-Object { $r -like \"*$_*\" }).Count -gt 0) { $acl.RemoveAccessRule($a) | Out-Null } }; "
+      "Set-Acl -LiteralPath $p -AclObject $acl"],
+     [], confirm=True, reaudit=True,
+     warning="Only the explicit entries on that folder are removed; a grant inherited from a parent folder has "
+             "to be changed where it is defined, and the verification says so if it is still there.")
+_add("CM-1", "Give the interface the operator names a static address and turn DHCP off",
+     ["$c = '{STATIC_ADDRESS}' -split '/'; "
+      "New-NetIPAddress -InterfaceAlias '{INTERFACE_ALIAS}' -IPAddress $c[0] -PrefixLength ([int]$c[1]) "
+      "-DefaultGateway '{GATEWAY}' -ErrorAction SilentlyContinue | Out-Null; "
+      "Set-NetIPInterface -InterfaceAlias '{INTERFACE_ALIAS}' -Dhcp Disabled"],
+     [], params=["INTERFACE_ALIAS", "STATIC_ADDRESS", "GATEWAY"], confirm=True, reaudit=True,
+     warning="The address is replaced at once. An address other than the one the server holds now ends this "
+             "session and the server is only reachable at the new one. Have console or out-of-band access "
+             "before running it.")
+_add("CM-3", "Add the second forwarder the operator names",
+     ["$f = @((Get-DnsServerForwarder).IPAddress | Where-Object { $_ } | "
+      "ForEach-Object { $_.IPAddressToString }); "
+      "if ($f.Count -gt 0) { Set-DnsServerForwarder -IPAddress (@($f) + '{SECOND_FORWARDER}' | Select-Object -Unique) }"],
+     [], params=["SECOND_FORWARDER"], reaudit=True,
+     warning="This server now sends every name it cannot answer to the new address as well as the ones it "
+             "already used; a resolver that logs its clients sees this server's queries.")
+_add("SC-2", "Re-sign the signed zones so they use NSEC3",
+     [f"{_PRIMARY} | Where-Object {{ $_.IsSigned -and (Get-DnsServerDnsSecZoneSetting -ZoneName $_.ZoneName)"
+      ".DenialOfExistence -ne 'NSec3' }} | ForEach-Object { $n = $_.ZoneName; "
+      "Unsign-DnsServerZone -ZoneName $n -Force; "
+      "Invoke-DnsServerZoneSign -ZoneName $n -SignWithDefault -NSec3 -Force }"],
+     [], confirm=True, reaudit=True,
+     warning="Unsigning destroys the zone's keys, so the DS record published for it at the parent becomes "
+             "stale and every validating resolver rejects the zone until the new one is published. Run it on "
+             "the zone's key master with the parent's registrar at hand.")
+_add("SC-3", "Re-sign the zones whose keys are weaker than RSA/SHA-256",
+     [f"{_PRIMARY} | Where-Object {{ $_.IsSigned }} | ForEach-Object {{ $n = $_.ZoneName; "
+      "$w = @(Get-DnsServerSigningKey -ZoneName $n | Where-Object { "
+      "([string]$_.CryptoAlgorithm -notmatch 'RsaSha256|RsaSha512|ECDsaP256Sha256|ECDsaP384Sha384') -or "
+      "($_.KeyLength -lt $(if ([string]$_.KeyType -eq 'KeySigningKey') { 2048 } else { 1024 })) }); "
+      "if ($w.Count -gt 0) { Unsign-DnsServerZone -ZoneName $n -Force; "
+      "Invoke-DnsServerZoneSign -ZoneName $n -SignWithDefault -Force } }}"],
+     [], confirm=True, reaudit=True,
+     warning="Re-signing replaces every key of the zone, so the DS record at the parent has to be published "
+             "again before validating resolvers accept the zone. Run it on the zone's key master.")
+
 for _rid, _desc in {
-    "AC-3": "Remove write access to %SystemRoot%\\System32\\dns from everyone but SYSTEM, Administrators and DnsAdmins.",
-    "CM-1": "Assign static IP addresses to the DNS server's interfaces.",
-    "CM-3": "Add a second forwarder (Set-DnsServerForwarder -IPAddress <a>,<b>).",
     "CM-11": "Move the DNS role to Windows Server 2016 or later.",
-    "CM-12": "Move unrelated roles off the DNS server.",
-    "SC-2": "Unsign the zone and sign it again with NSEC3.",
-    "SC-3": "Replace weak keys: re-sign with RSA/SHA-256 (KSK 2048, ZSK 1024+) or ECDSA.",
-    "SC-4": "Enable automatic rollover on each signing key.",
+    "CM-12": "Move unrelated roles off the DNS server; removing a role needs a restart, and which roles this "
+             "server should keep is a decision about the host, not a value to write.",
+    "SC-4": "Enable automated rollover on every signing key (DNSSEC properties > KSK/ZSK > Enable automatic "
+            "rollover).",
 }.items():
     TEMPLATES.manual(f"DNS-{_rid}", _desc)
 for _n in range(1, 9):

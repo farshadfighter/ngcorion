@@ -93,10 +93,52 @@ class TestTemplates:
     def test_authorisation_needs_confirmation(self):
         assert TEMPLATES.missing("DHCP-AU-1", {}) == ["CONFIRM"]
 
-    def test_no_template_takes_a_secret(self):
-        for t in TEMPLATES.templates.values():
-            assert "SharedSecret" not in " ".join(t.statements)
-            assert "Credential" not in " ".join(t.statements)
+    def test_a_secret_only_arrives_as_a_declared_password_parameter(self):
+        """The failover secret and the DNS update credential are values the
+        operator types; they are declared as password parameters, so the run
+        redacts them from the history instead of the template carrying them."""
+        for cid, t in TEMPLATES.templates.items():
+            text = " ".join(t.statements)
+            for word in ("SharedSecret", "Credential"):
+                if word not in text:
+                    continue
+                secrets = [p for p in TEMPLATES.params_for(cid) if p.input_type == "password"]
+                assert secrets, f"{cid} takes a secret without declaring it as a password parameter"
+                for p in secrets:
+                    assert "'{" + p.name + "}'" in text, f"{cid} does not take {p.name} from a parameter"
+
+    def test_the_run_never_shows_the_secret_back(self):
+        params = {"FAILOVER_SECRET": "s3cret-Value", "CONFIRM": "yes"}
+        stmt = TEMPLATES.statements("DHCP-AV-2", params)[0]
+        assert "s3cret-Value" in stmt, "the statement runs with the real secret"
+        assert "s3cret-Value" not in TEMPLATES.redact("DHCP-AV-2", params, stmt)
+
+    def test_a_quote_in_a_secret_is_refused_before_it_reaches_the_server(self):
+        from app.core.hardening_param_security import ParameterSecurityError
+        with pytest.raises(ParameterSecurityError):
+            TEMPLATES.statements("DHCP-AV-2", {"FAILOVER_SECRET": "abc'; Remove-DhcpServerv4Scope x; '", "CONFIRM": "yes"})
+
+    @pytest.mark.parametrize("cid", ["DHCP-AC-1", "DHCP-AC-2", "DHCP-AV-1", "DHCP-AV-2", "DHCP-DN-1"])
+    def test_the_fixes_are_judged_by_re_auditing(self, cid):
+        t = TEMPLATES.get(cid)
+        assert t.statements and t.verify_by_reaudit and not t.verify_statements, cid
+        assert t.warning and not TEMPLATES.auto_fixable(cid), cid
+
+    def test_the_group_fix_removes_exactly_the_principals_the_audit_counts(self):
+        stmt = TEMPLATES.statements("DHCP-AC-1", {"CONFIRM": "yes"})[0]
+        for name in ("everyone", "authenticated users", "domain users", "users", "interactive"):
+            assert name in stmt
+        # the same two sources the audit reads: the local group, then the domain group
+        assert "Get-LocalGroupMember" in stmt and "Get-ADGroupMember" in stmt
+        assert "Remove-LocalGroupMember" in stmt and "Remove-ADGroupMember" in stmt
+
+    def test_the_dns_credential_is_built_from_the_two_parameters(self):
+        stmt = TEMPLATES.statements("DHCP-DN-1", {
+            "DNS_UPDATE_USER": "CONTOSO\\svc-dhcp", "DNS_UPDATE_PASSWORD": "a-real-password",
+            "CONFIRM": "yes"})[0]
+        assert "PSCredential('CONTOSO\\svc-dhcp'" in stmt
+        assert "Set-DhcpServerDnsCredential" in stmt
+        assert TEMPLATES.missing("DHCP-DN-1", {}) == ["DNS_UPDATE_USER", "DNS_UPDATE_PASSWORD", "CONFIRM"]
 
 
 @pytest.fixture
