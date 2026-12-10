@@ -298,6 +298,11 @@ const TEMPLATES = [
     msg("Login successfully with {{role}} Role."),
     msg("Updated SMTP settings (host={{value}}:{{value2}})"),
     msg("Exported {{rows}} sign-ins; filters: {{value}}"),
+    // Tomcat audit (app/modules/tomcat/audit/router.py) - the benchmark is named because the
+    // module scores the host against the edition it found, not against a version the caller chose
+    msg("Asset ID: {{asset_id}}, Name: {{asset_name}}, IP: {{target_ip}}, Benchmark: {{benchmark_version}}, Profile: {{profile}}, Compliance: {{compliance_pct}}%"),
+    msg("Asset Name: {{asset_name}}, IP: {{target_ip}}. Error: {{exc}}"),
+    msg("Asset Name: {{asset_name}}, IP: {{target_ip}}."),
     // audit storage (app/core/storage_guard.py, app/modules/audit_archive/)
     msg("{{mb}} MB free on {{path}}: changes paused for everyone but system administrators"),
     msg("{{mb}} MB free on {{path}}: changes allowed again"),
