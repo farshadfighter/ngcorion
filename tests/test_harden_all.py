@@ -262,6 +262,7 @@ class TestBackupCapability:
         from app.modules.apache.hardening.service import ApacheHardeningService
         from app.modules.mongodb.hardening.service import MongoDBHardeningService
         from app.modules.mssql.hardening.service import MSSQLHardeningService
+        from app.modules.tomcat.hardening.service import TomcatHardeningService
         from app.modules.windows.hardening.service import WindowsHardeningService
 
         captured = {}
@@ -273,7 +274,7 @@ class TestBackupCapability:
         for svc in (
             CiscoService, FortiGateHardeningService, LinuxHardeningService,
             ApacheHardeningService, MongoDBHardeningService,
-            MSSQLHardeningService, WindowsHardeningService,
+            MSSQLHardeningService, TomcatHardeningService, WindowsHardeningService,
         ):
             monkeypatch.setattr(svc, "batch_execute_selected", staticmethod(_fake_service))
         # Benchmark modules (Active Directory, ...) share one service class.

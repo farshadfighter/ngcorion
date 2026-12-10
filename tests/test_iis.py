@@ -274,21 +274,21 @@ CHECKS = [{"check_id": "IIS-3.11", "parameters": {}}, {"check_id": "IIS-1.3", "p
           {"check_id": "IIS-1.4", "parameters": {}}]
 
 
-def test_iis_hardening_is_refused_without_an_acknowledged_rollback(ctx):
-    """IIS has no guard: its changes are appcmd and registry settings that the security-policy
-    snapshot does not cover, so a guard there would restore nothing. The run is refused rather
-    than looking protected.
+def test_iis_hardening_runs_behind_its_own_guard(ctx):
+    """IIS has a guard now: IisGuard snapshots applicationHost.config, machine.config, the root
+    web.config and the SCHANNEL keys. A run therefore does not need the operator to accept
+    hardening without a rollback.
     """
-    from app.modules.hardening_runs import GuardUnavailable
+    from app.modules.benchmark.hardening_service import GUARDED_FAMILIES
 
+    assert SPEC.key in GUARDED_FAMILIES
     db, user, asset, _host = ctx
     session = BenchmarkAuditService(SPEC).execute(db, asset.id, user.id, dict(CREDS))
-    with pytest.raises(GuardUnavailable):
-        BenchmarkHardeningService(SPEC).batch_execute_selected(
-            db, session.id, asset.id, dict(CREDS), CHECKS)
-    # Nothing was changed: every finding is still failing.
+    out = BenchmarkHardeningService(SPEC).batch_execute_selected(
+        db, session.id, asset.id, dict(CREDS), CHECKS)
+    assert out["successful"] == 2 and out["failed"] == 1
     rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
-    assert rows["IIS-3.11"] != CheckStatus.PASS
+    assert rows["IIS-3.11"] == rows["IIS-1.3"] == CheckStatus.PASS
 
 
 def test_audit_then_fix(ctx):

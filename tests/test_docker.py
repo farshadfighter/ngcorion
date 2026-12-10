@@ -495,23 +495,22 @@ def test_audit_then_fix(ctx):
     assert rows["DKR-2.2"] == rows["DKR-5.5"] == CheckStatus.NOT_APPLICABLE
 
 
-def test_a_family_without_a_guard_is_refused_unless_acknowledged(ctx):
-    """Docker has no rollback yet, so a run is refused by default; the fix only happens when the
-    operator explicitly accepts running without one. Nothing is changed on the host either way in
-    the refused case.
+def test_a_family_with_a_guard_runs_without_acknowledgement(ctx):
+    """Docker has a rollback now: FileGuard snapshots the daemon and registry files it fixes. A run
+    therefore needs no acknowledgement that it might have nothing to undo the change with.
     """
-    from app.modules.hardening_runs import GuardUnavailable
+    from app.modules.benchmark.hardening_service import GUARDED_FAMILIES
 
+    assert SPEC.key in GUARDED_FAMILIES
     db, user, asset, host = ctx
     session = BenchmarkAuditService(SPEC).execute(db, asset.id, user.id, dict(CREDS))
     before = len(host.executed)
-    with pytest.raises(GuardUnavailable):
-        BenchmarkHardeningService(SPEC).batch_execute_selected(
-            db, session.id, asset.id, dict(CREDS),
-            [{"check_id": "DKR-2.16", "parameters": {}}])
-    assert len(host.executed) == before          # refused before anything ran
+    out = BenchmarkHardeningService(SPEC).batch_execute_selected(
+        db, session.id, asset.id, dict(CREDS),
+        [{"check_id": "DKR-2.16", "parameters": {}}])
+    assert out["successful"] == 1 and len(host.executed) > before
     rows = {r.check_number: r.status for r in db.query(AuditResult).filter_by(session_id=session.id)}
-    assert rows["DKR-2.15"] != CheckStatus.PASS
+    assert rows["DKR-2.16"] == CheckStatus.PASS
 
 
 def test_integration_and_classification():
