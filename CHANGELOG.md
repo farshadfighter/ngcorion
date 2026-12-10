@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.9.0 — 2026-12-10
 
 ### Added
 
@@ -45,10 +45,6 @@
   - The picker now remembers the chosen target by id: "Windows virtual machine" and
     "Windows Server" share their versions, so the device type alone could not tell
     them apart.
-
-## 2.9.0 — 2026-12-10
-
-### Added
 
 - **A Linux audit can now be run against the CIS STIG benchmark.** The uploaded
   `CIS Red Hat Enterprise Linux 8 STIG v2.0.0` (556 controls) and
