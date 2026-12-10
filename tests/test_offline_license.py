@@ -171,11 +171,32 @@ def test_endpoints_are_open_before_a_license_and_admin_only_after(monkeypatch):
     license_router = importlib.import_module("app.modules.license.router")
 
     monkeypatch.setattr(license_router, "get_license_state", lambda: SimpleNamespace(valid=False))
-    license_router._require_admin_while_licensed(None, None)        # open: first-run screen
+    request = object()
+    license_router._require_admin_while_licensed(None, None, request)  # first-run screen
     monkeypatch.setattr(license_router, "get_license_state", lambda: SimpleNamespace(valid=True))
     with pytest.raises(HTTPException) as exc:
-        license_router._require_admin_while_licensed(None, None)
+        license_router._require_admin_while_licensed(None, None, request)
     assert exc.value.status_code == 401
 
     from app.middleware.license_middleware import LicenseMiddleware
     assert {"/api/license/offline/request", "/api/license/offline/install"} <= LicenseMiddleware.PASSTHROUGH_PATHS
+
+
+def test_active_license_admin_check_keeps_request_policy(monkeypatch):
+    import importlib
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    license_router = importlib.import_module("app.modules.license.router")
+    monkeypatch.setattr(license_router, "get_license_state", lambda: SimpleNamespace(valid=True))
+    incoming_request = object()
+
+    def require_session(_credentials, _db, *, request):
+        assert request is incoming_request
+        raise HTTPException(status_code=403, detail="Two-step sign-in required")
+
+    monkeypatch.setattr(license_router, "get_current_user", require_session)
+    with pytest.raises(HTTPException) as exc:
+        license_router._require_admin_while_licensed(object(), None, incoming_request)
+    assert exc.value.status_code == 403

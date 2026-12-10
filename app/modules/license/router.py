@@ -177,7 +177,7 @@ def activate_license(
     license is valid, replacing it is an admin action; otherwise anyone who can
     reach the server could swap the installed key out from under the operator.
     """
-    actor = _require_admin_while_licensed(credentials, db)
+    actor = _require_admin_while_licensed(credentials, db, request)
     try:
         status = _activate(data, request)
     except HTTPException as exc:
@@ -189,7 +189,7 @@ def activate_license(
     return status
 
 
-def _require_admin_while_licensed(credentials, db):
+def _require_admin_while_licensed(credentials, db, request):
     """Without a valid license these endpoints are open (the first-run screen, shown before anyone
     can log in); with one, changing the license is an administrator's action. Returns the
     administrator, or None on the first-run screen."""
@@ -200,7 +200,7 @@ def _require_admin_while_licensed(credentials, db):
                 detail="Administrator login is required to replace an active license",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        return require_admin(get_current_user(credentials, db))
+        return require_admin(get_current_user(credentials, db, request=request))
     return None
 
 
@@ -232,7 +232,7 @@ def offline_license_request(
     """The request file for an offline license (or for renewing the installed one): license key,
     this machine's fingerprint and the asset count. The license administrator signs a license file
     for it. Same access rule as activation."""
-    _require_admin_while_licensed(credentials, db)
+    _require_admin_while_licensed(credentials, db, request)
     client = request.app.state.license_client
     try:
         assets = count_assets(db)
@@ -242,8 +242,7 @@ def offline_license_request(
         content = client.offline_request(data.license_key, assets)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    key = (data.license_key or (client.get_license_data() or {}).get("license_key") or "license").strip().upper()
-    return OfflineRequestResponse(filename=f"ngcorion-{key}.ngcreq", content=content)
+    return OfflineRequestResponse(filename="ngcorion-offline.ngcreq", content=content)
 
 
 @router.post("/offline/install", response_model=LicenseStatusResponse)
@@ -255,7 +254,7 @@ def offline_license_install(
 ):
     """Install an offline license file: verified (signature, this machine, still valid) and stored;
     from then on NGCorion runs without contacting the license server until the file ends."""
-    actor = _require_admin_while_licensed(credentials, db)
+    actor = _require_admin_while_licensed(credentials, db, request)
     client = request.app.state.license_client
     try:
         client.install_offline_license(data.content)
