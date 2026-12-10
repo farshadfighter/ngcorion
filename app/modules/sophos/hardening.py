@@ -101,7 +101,7 @@ _add("4.2", "Give every enabled allow rule the zero-day protection policy the op
 # 1.1.10 is the name the device reports; the audit rejects the shipped default,
 # so the operator supplies the name the firewall should carry.
 _add("1.1.10", "Name the firewall",
-     ["SFOS:set AdminSettings HostnameSettings/HostName={HOSTNAME}"],
+     ["SFOS:set AdminSettings HostnameSettings HostName={HOSTNAME}"],
      params=["HOSTNAME"],
      warning="The appliance reports the new name in its logs, notifications, VPN and certificate requests; "
              "a monitoring system that finds it by the old name has to be told the new one.")

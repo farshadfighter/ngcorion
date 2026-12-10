@@ -39,7 +39,9 @@ from fake_sophos import FakeSophos  # noqa: E402
 
 DUMP = (Path(__file__).parent / "mock_data" / "sophos" / "sfos20_fw01_sample_dump.txt").read_text()
 PARAMS = {"CONFIRM": "yes", "LOCKOUT_ATTEMPTS": "5", "MIN_PASSWORD_LENGTH": "14",
-          "HOSTNAME": "fw01.corp.example.com", "IPS_POLICY": "WAN to DMZ",
+          # A name the firewall does not already carry: a fix that renames it must
+          # really send the change, not read the same value back as compliant.
+          "HOSTNAME": "fw01.hardened.example.com", "IPS_POLICY": "WAN to DMZ",
           "ZERO_DAY_POLICY": "DefaultProtection"}
 
 

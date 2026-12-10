@@ -31,7 +31,8 @@ def zone(name, ztype, https, ssh, user_portal, ping="Enable", dns="Disable", snm
 </Zone>"""
 
 
-def rule(name, action, log, src_zones=(), dst_zones=(), services=(), ips="None", status="Enable", position="Bottom"):
+def rule(name, action, log, src_zones=(), dst_zones=(), services=(), ips="None", zd="None",
+         status="Enable", position="Bottom"):
     def group(tag, child, values):
         if not values:
             return ""
@@ -55,6 +56,7 @@ def rule(name, action, log, src_zones=(), dst_zones=(), services=(), ips="None",
     <ScanVirus>Disable</ScanVirus>
     <ApplicationControl>None</ApplicationControl>
     <IntrusionPrevention>{ips}</IntrusionPrevention>
+    <ZeroDayProtection>{zd}</ZeroDayProtection>
   </NetworkPolicy>
 </FirewallRule>"""
 

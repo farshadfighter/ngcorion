@@ -279,6 +279,7 @@ APIVersion=2000.1
     <ScanVirus>Disable</ScanVirus>
     <ApplicationControl>None</ApplicationControl>
     <IntrusionPrevention>lantowan_general</IntrusionPrevention>
+    <ZeroDayProtection>None</ZeroDayProtection>
   </NetworkPolicy>
 </FirewallRule>
 <FirewallRule>
@@ -306,6 +307,7 @@ APIVersion=2000.1
     <ScanVirus>Disable</ScanVirus>
     <ApplicationControl>None</ApplicationControl>
     <IntrusionPrevention>None</IntrusionPrevention>
+    <ZeroDayProtection>None</ZeroDayProtection>
   </NetworkPolicy>
 </FirewallRule>
 <FirewallRule>
@@ -324,6 +326,7 @@ APIVersion=2000.1
     <ScanVirus>Disable</ScanVirus>
     <ApplicationControl>None</ApplicationControl>
     <IntrusionPrevention>None</IntrusionPrevention>
+    <ZeroDayProtection>None</ZeroDayProtection>
   </NetworkPolicy>
 </FirewallRule>
 <FirewallRule>
@@ -348,6 +351,7 @@ APIVersion=2000.1
     <ScanVirus>Disable</ScanVirus>
     <ApplicationControl>None</ApplicationControl>
     <IntrusionPrevention>None</IntrusionPrevention>
+    <ZeroDayProtection>None</ZeroDayProtection>
   </NetworkPolicy>
 </FirewallRule>
 <FirewallRule>
@@ -366,6 +370,7 @@ APIVersion=2000.1
     <ScanVirus>Disable</ScanVirus>
     <ApplicationControl>None</ApplicationControl>
     <IntrusionPrevention>None</IntrusionPrevention>
+    <ZeroDayProtection>None</ZeroDayProtection>
   </NetworkPolicy>
 </FirewallRule>
 ===SECTION:ATP===
