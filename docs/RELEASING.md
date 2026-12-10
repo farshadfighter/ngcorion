@@ -65,7 +65,10 @@ Tags are never moved or deleted once pushed; a fix gets a new number.
    architecture, Security Target, product overview, training course;
    `scripts/docs_pdf.py`) and `SHA256SUMS`, and
    attaches them to a **draft** GitHub release. CI prints the same PDFs on
-   every push (artifact `ngcorion-docs-fa-pdf`).
+   every push (artifact `ngcorion-docs-fa-pdf`). A documents-only fix after the
+   tag is not rebuilt into that release, since the tag is never moved: the
+   drafts's PDFs keep the tree the tag points at, and the fix ships with the
+   next version (CI's artifact already carries it).
 5. Try the images (at least VMware ESXi), then publish the draft.
 6. Customers: GitHub → Actions → **Publish update to customers** → Run workflow
    with the version. It takes the signed `ngcorion-X.Y.Z.ngcupd` and its
