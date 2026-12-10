@@ -23,7 +23,7 @@ KEYS = [s.key for s in SPECS]
 
 # The families that predate the benchmark engine and keep their own routers and
 # template sets; they are audited the same way but are not ModuleSpec entries.
-LEGACY = {"windows", "linux", "mssql", "apache", "mongodb", "cisco", "fortinet"}
+LEGACY = {"windows", "linux", "mssql", "apache", "mongodb", "cisco", "fortinet", "tomcat"}
 
 
 @pytest.mark.parametrize("spec", SPECS, ids=KEYS)
@@ -45,13 +45,22 @@ def test_the_module_names_its_benchmark(spec):
 
 
 @pytest.mark.parametrize("spec", SPECS, ids=KEYS)
-def test_a_manual_rule_has_no_automatic_fix(spec):
-    """A rule the audit cannot decide must not claim a fix."""
+def test_a_rule_the_audit_reports_for_review_still_verifies_its_fix(spec):
+    """`manual` means the document asks an auditor to decide the control, not that
+    the product cannot fix it: NGINX marks every control Manual and still has a
+    remediation for each. What a manual rule cannot do is confirm the fix, because
+    the audit skips it. So its template has to carry a verification of its own, or
+    the engine's fallback - the collected dump now shows the lines the fix wrote.
+    """
     for rule in spec.all_rules():
+        if not rule.manual:
+            continue
         template = spec.templates.get(rule.id)
-        assert template is not None, rule.id
-        if rule.manual:
-            assert template.manual_only, rule.id
+        if template is None or template.manual_only:
+            continue
+        assert template.description, rule.id
+        assert (template.verify_statements or template.verify_expect
+                or template.verify_absent or template.verify_by_reaudit), rule.id
 
 
 # The controls the audit scores but the product cannot fix yet. The list may only

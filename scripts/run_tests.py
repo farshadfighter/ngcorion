@@ -1,0 +1,176 @@
+"""Run the project's tests where pytest is not installed.
+
+This container has no project dependencies, so `pytest` cannot import the app.
+This runner installs a small stand-in for the parts of pytest the tests use
+(`raises`, `fixture`, `mark.parametrize`, `skip`), loads the benchmark engine
+through `benchmark_engine_stub`, and runs the test functions itself.
+
+It is a convenience for measuring and checking work in this environment, not a
+replacement for pytest: it does not implement fixtures with scopes, plugins,
+conftest.py or assertion rewriting. Run it on a file or a directory:
+
+    python3 -I scripts/run_tests.py tests/test_redis_config_file.py
+    python3 -I scripts/run_tests.py tests
+"""
+
+import importlib.util
+import inspect
+import os
+import pathlib
+import re
+import sys
+import tempfile
+import traceback
+import types
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+# ── the pytest surface the tests use ─────────────────────────────────────
+
+class _Raises:
+    def __init__(self, expected, match=None):
+        self.expected = expected
+        self.match = match
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type is None:
+            raise AssertionError(f"DID NOT RAISE {self.expected}")
+        if not issubclass(exc_type, self.expected):
+            return False
+        if self.match and not re.search(self.match, str(exc)):
+            raise AssertionError(f"{str(exc)!r} does not match {self.match!r}")
+        return True
+
+
+class _Skipped(Exception):
+    pass
+
+
+def _parametrize(argnames, argvalues, ids=None):
+    names = [n.strip() for n in argnames.split(",")]
+
+    def decorate(fn):
+        fn._parametrize = (names, list(argvalues))
+        return fn
+
+    return decorate
+
+
+def _skip(reason=""):
+    raise _Skipped(reason)
+
+
+def _fixture(*args, **kwargs):
+    if args and callable(args[0]):
+        return args[0]
+    return lambda fn: fn
+
+
+def _install_pytest():
+    module = types.ModuleType("pytest")
+    module.raises = _Raises
+    module.fixture = _fixture
+    module.skip = _skip
+    module.mark = types.SimpleNamespace(parametrize=_parametrize)
+    module.Skipped = _Skipped
+    sys.modules["pytest"] = module
+
+
+# ── running ──────────────────────────────────────────────────────────────
+
+def _cases(fn):
+    """The argument sets to call a test with: one per parametrize row."""
+    spec = getattr(fn, "_parametrize", None)
+    if spec is None:
+        return [{}]
+    names, rows = spec
+    out = []
+    for row in rows:
+        if len(names) == 1:
+            row = (row,)
+        out.append(dict(zip(names, row)))
+    return out
+
+
+def _arguments(fn, given):
+    """Fill in tmp_path and refuse anything else this runner cannot supply."""
+    out = dict(given)
+    for name in inspect.signature(fn).parameters:
+        if name in out:
+            continue
+        if name == "tmp_path":
+            out[name] = pathlib.Path(tempfile.mkdtemp(prefix="ngcorion-test-"))
+        else:
+            raise TypeError(f"no value for fixture {name!r}")
+    return out
+
+
+def _run_file(path):
+    name = "test_" + pathlib.Path(path).stem
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:  # noqa: BLE001 - a module that will not import is a result
+        return 0, 1, 0, [(path, "<import>", traceback.format_exc())]
+    passed = failed = skipped = 0
+    failures = []
+    for attr, fn in sorted(vars(module).items()):
+        if not attr.startswith("test_") or not callable(fn):
+            continue
+        for given in _cases(fn):
+            label = attr
+            if given:
+                label += "[" + ",".join(str(v) for v in given.values()) + "]"
+            try:
+                fn(**_arguments(fn, given))
+                passed += 1
+            except _Skipped:
+                skipped += 1
+            except Exception:  # noqa: BLE001 - a failing test is the result
+                failed += 1
+                failures.append((path, label, traceback.format_exc()))
+    return passed, failed, skipped, failures
+
+
+def main(argv):
+    if not argv:
+        print(__doc__)
+        return 2
+    _install_pytest()
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import benchmark_engine_stub  # noqa: F401 - fakes the app's dependencies
+    sys.path.insert(0, ROOT)
+
+    files = []
+    for target in argv:
+        path = pathlib.Path(target)
+        if path.is_dir():
+            files.extend(sorted(str(p) for p in path.glob("test_*.py")))
+        else:
+            files.append(str(path))
+
+    total_pass = total_fail = total_skip = 0
+    all_failures = []
+    for path in files:
+        passed, failed, skipped, failures = _run_file(path)
+        total_pass += passed
+        total_fail += failed
+        total_skip += skipped
+        all_failures.extend(failures)
+        state = "ok" if not failed else "FAILED"
+        print(f"{path}: {passed} passed, {failed} failed, {skipped} skipped [{state}]")
+
+    for path, label, text in all_failures:
+        print(f"\n=== {path}::{label}\n{text}")
+    print(f"\n{total_pass} passed, {total_fail} failed, {total_skip} skipped")
+    return 1 if total_fail else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

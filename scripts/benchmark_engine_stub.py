@@ -155,10 +155,18 @@ FAKED = []
 
 
 class _Fallback:
-    """Last-resort finder: a missing module becomes an inert stand-in."""
+    """Last-resort finder: a missing third-party module becomes an inert stand-in.
+
+    The standard library is left alone. A module that is absent from it is absent
+    for a reason - `msvcrt` only exists on Windows, and a fabricated one makes
+    `subprocess` believe it is running there - so only names outside
+    `sys.stdlib_module_names` are faked.
+    """
 
     def find_spec(self, fullname, path=None, target=None):
         if fullname in sys.modules:
+            return None
+        if fullname.split(".")[0] in sys.stdlib_module_names:
             return None
         import importlib.machinery
         FAKED.append(fullname)
