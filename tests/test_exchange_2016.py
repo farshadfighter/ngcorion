@@ -112,7 +112,12 @@ def test_a_dump_that_did_not_come_back_is_never_compliant():
 def test_every_2016_control_has_a_remediation():
     for rule in R.build_rules_2016():
         assert rule.remediation and rule.id in TEMPLATES.templates, rule.id
-        assert TEMPLATES.templates[rule.id].manual_only, rule.id
+        template = TEMPLATES.templates[rule.id]
+        # The document calls one control manual; the rest are run as PowerShell. A template and
+        # its rule agree on which is which, and a fix carries the statements that make the change.
+        assert template.manual_only == rule.manual, rule.id
+        if not template.manual_only:
+            assert template.statements, rule.id
 
 
 def test_the_2016_and_2019_ids_do_not_collide():

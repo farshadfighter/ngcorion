@@ -92,18 +92,18 @@ class TestDistroSpecificCommands:
         assert len(selinux_commands) > 0, "Rocky should have SELinux commands"
 
     def test_ubuntu_pam_paths(self, ubuntu_audit_commands):
-        """Test Ubuntu uses correct PAM paths."""
+        """Test Ubuntu collects the PAM configuration."""
+        # One recursive read of /etc/pam.d/ covers every module file the controls name -
+        # common-password, common-auth and any file a release adds - instead of a list of paths.
         pam_commands = [cmd for cmd in ubuntu_audit_commands
-                        if "/etc/pam.d/common-password" in cmd["cmd"]
-                        or "/etc/pam.d/common-auth" in cmd["cmd"]]
-        assert len(pam_commands) > 0, "Ubuntu should use common-password/common-auth PAM paths"
+                        if "/etc/pam.d/" in cmd["cmd"]]
+        assert len(pam_commands) > 0, "Ubuntu should read /etc/pam.d/"
 
     def test_rocky_pam_paths(self, rocky_audit_commands):
-        """Test Rocky uses correct PAM paths."""
+        """Test Rocky collects the PAM configuration."""
         pam_commands = [cmd for cmd in rocky_audit_commands
-                        if "/etc/pam.d/system-auth" in cmd["cmd"]
-                        or "/etc/pam.d/password-auth" in cmd["cmd"]]
-        assert len(pam_commands) > 0, "Rocky should use system-auth/password-auth PAM paths"
+                        if "/etc/pam.d/" in cmd["cmd"]]
+        assert len(pam_commands) > 0, "Rocky should read /etc/pam.d/"
 
     def test_ubuntu_http_service(self, ubuntu_audit_commands):
         """Test Ubuntu checks apache2 service."""
@@ -135,9 +135,11 @@ class TestCommandSections:
         assert len(section_3) >= 10, "Should have Section 3 commands"
 
     def test_section_4_commands(self, ubuntu_audit_commands):
-        """Test Section 4 (Logging) commands exist."""
+        """Test Section 4 (Firewall Configuration) commands exist."""
+        # The 24.04 document numbers the firewall section 4 and gives it five controls: the ufw
+        # package and service, the nftables and iptables-persistent packages, and the two rulesets.
         section_4 = [cmd for cmd in ubuntu_audit_commands if cmd["section"].startswith("4.")]
-        assert len(section_4) >= 10, "Should have Section 4 commands"
+        assert len(section_4) >= 5, "Should have Section 4 commands"
 
     def test_section_5_commands(self, ubuntu_audit_commands):
         """Test Section 5 (Access Control) commands exist."""
@@ -145,9 +147,14 @@ class TestCommandSections:
         assert len(section_5) >= 15, "Should have Section 5 commands"
 
     def test_section_6_commands(self, ubuntu_audit_commands):
-        """Test Section 6 (System Maintenance) commands exist."""
+        """Test Section 6 (Logging and Auditing) commands exist."""
         section_6 = [cmd for cmd in ubuntu_audit_commands if cmd["section"].startswith("6.")]
-        assert len(section_6) >= 5, "Should have Section 6 commands"
+        assert len(section_6) >= 15, "Should have Section 6 commands"
+
+    def test_section_7_commands(self, ubuntu_audit_commands):
+        """Test Section 7 (System Maintenance) commands exist."""
+        section_7 = [cmd for cmd in ubuntu_audit_commands if cmd["section"].startswith("7.")]
+        assert len(section_7) >= 5, "Should have Section 7 commands"
 
 
 class TestSudoRequirements:

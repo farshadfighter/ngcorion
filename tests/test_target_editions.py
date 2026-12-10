@@ -12,12 +12,13 @@ from app.modules.targets.router import _editions_of
 
 
 @pytest.mark.parametrize("family,expected", [
-    ("mysql", ["8.0", "8.4", "9.7"]),
+    # every release the family's documents score, oldest first
+    ("mysql", ["5.6", "5.7", "8.0", "8.4", "9.7"]),
     ("mariadb", ["10.6", "10.11"]),
     ("postgresql", ["15", "16", "17", "18"]),
     ("redis", ["7.0", "7.2", "7.4"]),
-    ("oracle", ["19c", "23ai", "26ai"]),
-    ("esxi", ["8.0", "9.0"]),
+    ("oracle", ["11g", "12c", "18c", "19c", "23ai", "26ai"]),
+    ("esxi", ["6.7", "7.0", "8.0", "9.0"]),
 ])
 def test_a_versioned_family_lists_its_releases(family, expected):
     assert _editions_of(family) == expected

@@ -523,9 +523,8 @@ def test_integration_and_classification():
     assert t.icon == "container" and t.category == "platforms" and t.connects_via == "SSH"
     fam = get_family(DeviceType.DOCKER)
     assert fam.capabilities.backup and {f.name for f in fam.credential_fields} >= {"ssh_username", "sudo_password"}
-    # The plan tells the UI this family cannot undo a change, so the wizard can
-    # ask for the acknowledgement instead of letting the run fail unexplained.
-    assert fam.capabilities.rollback is False
+    # Every Docker fix runs under a file guard, so a change can be undone from the plan.
+    assert fam.capabilities.rollback is True
     assert "docker" in SUPPORTED_TECHNOLOGIES and REQUIRED_PARAMS["docker"] == {"ssh_username", "ssh_password"}
 
     def asset(name, os_name, type_name):

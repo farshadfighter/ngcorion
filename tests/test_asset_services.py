@@ -92,8 +92,10 @@ class TestClassification:
 
     def test_a_host_still_appears_under_its_operating_system(self):
         asset = _Asset(name="SRV-DC01", os_name="Windows Server 2022", provided_services=["dns_server"])
-        assert family_matches("windows", "windows", provided_families(asset))
-        assert not family_matches("linux", "linux", provided_families(asset))
+        provided = provided_families(asset)
+        assert family_matches("windows", "windows", provided)
+        # Its operating system's own target still lists it; another one does not.
+        assert not family_matches("windows", "linux", provided)
 
     def test_one_asset_can_provide_several_services(self):
         asset = _Asset(name="SRV-DC01", os_name="Windows Server 2022",

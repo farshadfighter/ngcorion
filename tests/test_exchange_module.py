@@ -224,10 +224,10 @@ def test_a_rejected_command_is_refused():
         R.rules_for(assemble({"EX_VERSION": "PS_ERROR: cmdlet not found"}))
 
 
-def test_an_exchange_2016_server_is_refused():
+def test_an_exchange_2016_server_gets_the_2016_document():
     version = json.dumps({"AdminDisplayVersion": "Version 15.1 (Build 2507.6)"})
-    with pytest.raises(ValueError, match="Exchange Server 2019"):
-        R.rules_for(assemble({"EX_VERSION": version}))
+    rules = R.rules_for(assemble({"EX_VERSION": version}))
+    assert rules and all(r.id.startswith("EXCH16-") for r in rules)
 
 
 def test_every_rule_has_a_hardening_state():

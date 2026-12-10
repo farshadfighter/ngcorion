@@ -305,12 +305,16 @@ def test_every_family_has_its_catalog():
         assert rows, dt.value
         numbers = [c["check_number"] for c in rows]
         assert len(numbers) == len(set(numbers)), dt.value
-        assert all(c["level"] in (None, "L1", "L2", "INFO") for c in rows), dt.value
+        # A CIS document names its levels L1/L2 (and INFO for what is not scored); the STIG
+        # documents carry DISA categories instead, and a policy rule can be set on either.
+        assert all(c["level"] in (None, "L1", "L2", "INFO", "CAT I", "CAT II", "CAT III")
+                   for c in rows), dt.value
         assert all(c["severity"] in (None, "critical", "high", "medium", "low", "info") for c in rows), dt.value
-    # the numbers the audits write
+    # the numbers the audits write: a linux id names its document (the rule sets were split per
+    # CIS edition), the rest are shared by every edition of the family
     assert catalog.find("fortinet", "FG-BL-043") and catalog.find("windows", "WIN-2025-1.1.1")
     assert catalog.find("cisco", "CIS-1.1.1") and catalog.find("cisco", "IOS-L1-0010")
-    assert catalog.find("docker", "DKR-1.1.1") and catalog.find("linux", "LNX-L1-1.1.1.1")
+    assert catalog.find("docker", "DKR-1.1.1") and catalog.find("linux", "LNX-UBUNTU24-1.1.1.1")
 
 
 def test_a_family_never_audited_gets_its_rules(db):

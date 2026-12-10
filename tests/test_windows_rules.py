@@ -491,7 +491,9 @@ class TestEvaluateCompliance:
     def test_manual_controls_are_skipped(self, rules):
         findings = evaluate_compliance("", rules)["findings"]
         manual = [f for f in findings if f["manual"]]
-        assert len(manual) == 2
+        # The document's own manual controls: renaming the two built-in accounts, the logon
+        # banner text and title, Hardened UNC Paths and the Spotlight setting.
+        assert len(manual) == sum(1 for r in rules if r.manual) > 0
         assert all(f["status"] == "skipped" and not f["compliant"] for f in manual)
 
 
@@ -521,14 +523,15 @@ class TestHardening:
                 assert t.statements and t.verify_statements, check_id
 
     def test_parameter_substitution(self):
-        stmts = get_windows_template_statements("WIN-2016-2.3.1.3", {"NEW_ADMIN_NAME": "LocalOps"})
+        # The built-in administrator rename is 2.3.1.4 in the 2016 document and 2.3.1.3 in 2019+.
+        stmts = get_windows_template_statements("WIN-2016-2.3.1.4", {"NEW_ADMIN_NAME": "LocalOps"})
         assert any("'LocalOps'" in s for s in stmts)
         assert not any("{NEW_ADMIN_NAME}" in s for s in stmts)
 
     def test_parameter_injection_is_rejected(self):
         with pytest.raises(ParameterSecurityError):
             get_windows_template_statements(
-                "WIN-2016-2.3.1.3", {"NEW_ADMIN_NAME": "x'; Remove-Item C:\\ -Recurse #"})
+                "WIN-2016-2.3.1.4", {"NEW_ADMIN_NAME": "x'; Remove-Item C:\\ -Recurse #"})
 
     def test_unknown_template(self):
         assert get_windows_hardening_template("NOPE") is None
@@ -545,8 +548,8 @@ class TestHardening:
 
     def test_fixability_categories(self):
         result = categorize_windows_checks_by_fixability(
-            ["WIN-2025-1.1.1", "WIN-2025-1.2.2", "WIN-2016-2.3.1.3", "WIN-2025-2.2.1", "NOPE"])
+            ["WIN-2025-1.1.1", "WIN-2025-1.2.2", "WIN-2016-2.3.1.4", "WIN-2025-2.2.1", "NOPE"])
         assert set(result["auto_fixable"]) == {"WIN-2025-1.1.1", "WIN-2025-1.2.2"}
-        assert result["needs_params"] == ["WIN-2016-2.3.1.3"]
+        assert result["needs_params"] == ["WIN-2016-2.3.1.4"]
         assert set(result["not_supported"]) == {"WIN-2025-2.2.1", "NOPE"}
         assert not is_windows_check_auto_fixable("WIN-2025-1.1.5")
