@@ -48,6 +48,16 @@ def initial(root: str) -> dict:
     os.makedirs(os.path.dirname(keys), exist_ok=True)
     with open(keys, "w") as f:
         f.write("# root keys\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyOnly ops@jump01\n")
+    # The stock sshd_config of an ESXi 8 host, shortened to the directives the fixes touch.
+    sshd = os.path.join(root, "etc/ssh/sshd_config")
+    os.makedirs(os.path.dirname(sshd), exist_ok=True)
+    with open(sshd, "w") as f:
+        f.write("\n".join([
+            "# $OpenBSD: sshd_config,v 1.103 2018/04/09 20:41:22 tj Exp $",
+            "Port 22", "Protocol 2", "PermitRootLogin yes", "ChallengeResponseAuthentication no",
+            "UsePAM yes", "X11Forwarding yes", "PrintMotd no", "ClientAliveInterval 0",
+            "ClientAliveCountMax 3", "AcceptEnv LANG LC_*", "Subsystem sftp /usr/lib/vmware/openssh/bin/sftp-server",
+        ]) + "\n")
     return {
         "version": "VMware ESXi 8.0.2 build-22380479", "release": "VMware ESXi 8.0 Update 2",
         "adv": adv,
@@ -55,6 +65,10 @@ def initial(root: str) -> dict:
                      "slpd": ["off", False], "sfcbd-watchdog": ["on", True], "snmpd": ["off", False],
                      "ntpd": ["off", False]},
         "ntp": {"enabled": False, "servers": []},
+        "syslog": {"logdir": "/scratch/log"},
+        "auditrecords": {"enabled": False, "logdir": "", "logsize": 0, "rotate": 0},
+        "interfaces": {"vmk0": {"mac": "00:50:56:aa:bb:01", "mtu": 1500, "enabled": True},
+                       "vmk1": {"mac": "00:50:56:aa:bb:02", "mtu": 9000, "enabled": True}},
         "coredump": {"enabled": False, "vnic": "", "ip": "", "port": 0},
         "firewall": {"enabled": True, "default_action": "DROP",
                      "rulesets": {n: {"enabled": e, "all": n not in ("sshServer", "vMotion"),
@@ -72,6 +86,7 @@ def initial(root: str) -> dict:
         "lockdown": "lockdownDisabled",
         "accounts": [["root", "Administrator"], ["dcui", "DCUI User"],
                      ["vpxuser", "VMware VirtualCenter administration account"], ["opsadmin", "Operations"]],
+        "permissions": {"root": "Admin"},
         "vswitches": {"vSwitch0": dict(policy), "vSwitch1": dict(loose)},
         "portgroups": [
             {"name": "Management Network", "vswitch": "vSwitch0", "clients": 1, "vlan": 0, "policy": dict(policy)},
@@ -182,14 +197,30 @@ def esxcli(s, args):  # noqa: C901 - one branch per emulated command
     if cmd == "system syslog config get":
         lh = s["adv"]["/Syslog/global/logHost"]["str"]
         return kv([("Check Certificate Revocation", "false"), ("Default Network Retry Timeout", 180),
-                   ("Enforce SSLCertificates", "true"), ("Local Log Output", "/scratch/log"),
-                   ("Local Log Output Is Configured", "false"), ("Local Log Output Is Persistent", "true"),
+                   ("Enforce SSLCertificates", "true"), ("Local Log Output", s["syslog"]["logdir"]),
+                   ("Local Log Output Is Configured", b(s["syslog"]["logdir"] != "/scratch/log")),
+                   ("Local Log Output Is Persistent", "true"),
                    ("Log Level", "error"), ("Log Filtering", "false"), ("Remote Host", lh or "<none>")])
     if cmd == "system syslog config set":
         if "loghost" in o:
             s["adv"]["/Syslog/global/logHost"]["str"] = o["loghost"]
+        if "logdir" in o:
+            s["syslog"]["logdir"] = o["logdir"]
         return ""
     if cmd == "system syslog reload":
+        return ""
+    if cmd == "system auditrecords local get":
+        a = s["auditrecords"]
+        return kv([("Enabled", b(a["enabled"])), ("Logdir", a["logdir"]), ("Logsize", a["logsize"]),
+                   ("Rotate Size", a["rotate"])])
+    if cmd == "system auditrecords local set":
+        a = s["auditrecords"]
+        if "logdir" in o:
+            a["logdir"] = o["logdir"]
+        if "logsize" in o:
+            a["logsize"] = o["logsize"]
+        if "rotate" in o:
+            a["rotate"] = o["rotate"]
         return ""
     if cmd in ("system auditrecords local enable", "system auditrecords remote enable"):
         key = "storageEnable" if "local" in cmd else "remoteEnable"
@@ -197,8 +228,20 @@ def esxcli(s, args):  # noqa: C901 - one branch per emulated command
         return ""
     if cmd == "system coredump network get":
         c = s["coredump"]
-        return kv([("Enabled", b(c["enabled"])), ("Host VNic", c["vnic"]), ("Network Server IP", c["ip"]),
-                   ("Network Server Port", c["port"])])
+        return kv([("Enabled", b(c["enabled"])), ("Network Coredump Enabled", b(c["enabled"])),
+                   ("Host VNic", c["vnic"]), ("Network Dump Server IP", c["ip"]),
+                   ("Network Dump Server Port", c["port"])])
+    if cmd == "system coredump network set":
+        c = s["coredump"]
+        if "interface-name" in o:
+            c["vnic"] = o["interface-name"]
+        if "server-ip" in o:
+            c["ip"] = o["server-ip"]
+        if "server-port" in o:
+            c["port"] = int(o["server-port"])
+        if "enable" in o:
+            c["enabled"] = truthy(o["enable"])
+        return ""
     if cmd == "network firewall get":
         f = s["firewall"]
         return kv([("Default Action", f["default_action"]), ("Enabled", b(f["enabled"])), ("Loaded", "true")])
@@ -220,8 +263,33 @@ def esxcli(s, args):  # noqa: C901 - one branch per emulated command
             r["all"] = truthy(o["a"])
         return ""
     if cmd == "network firewall ruleset allowedip list":
-        return table(["Ruleset", "Allowed IP Addresses"],
-                     [[n, "All" if r["all"] else ", ".join(r["ips"])] for n, r in s["firewall"]["rulesets"].items()])
+        r = s["firewall"]["rulesets"].get(o.get("r"))
+        rows = [[n, "All" if v["all"] else ", ".join(v["ips"])]
+                for n, v in s["firewall"]["rulesets"].items() if r is None or n == o.get("r")]
+        return table(["Ruleset", "Allowed IP Addresses"], rows)
+    if cmd in ("network firewall ruleset allowedip add", "network firewall ruleset allowedip remove"):
+        r = s["firewall"]["rulesets"].get(o.get("r"))
+        if r is None:
+            raise Fail(f"Invalid Ruleset Name: {o.get('r')}")
+        ip = o.get("i")
+        if cmd.endswith("add"):
+            if ip not in r["ips"]:
+                r["ips"].append(ip)
+        elif ip in r["ips"]:
+            r["ips"].remove(ip)
+        return ""
+    if cmd == "network ip interface list":
+        out = []
+        for name, i in s["interfaces"].items():
+            out += [kv([("Name", name), ("Portset", ""), ("MAC Address", i["mac"]), ("MTU", i["mtu"]),
+                        ("Enabled", b(i["enabled"])), ("Type", "VMkernel")]), ""]
+        return "\n".join(out)
+    if cmd == "network ip interface remove":
+        name = o.get("i")
+        if name not in s["interfaces"]:
+            raise Fail(f"Invalid interface name: {name}")
+        del s["interfaces"][name]
+        return ""
     if cmd == "system snmp get":
         n = s["snmp"]
         return kv([("Authentication", ""), ("Communities", n["communities"]), ("Enable", b(n["enable"])),
@@ -265,6 +333,17 @@ def esxcli(s, args):  # noqa: C901 - one branch per emulated command
             return ""
     if cmd == "system account list":
         return table(["User ID", "Description"], s["accounts"])
+    if cmd == "system account add":
+        name = o.get("i")
+        if any(a[0] == name for a in s["accounts"]):
+            raise Fail(f"Account {name} already exists")
+        s["accounts"].append([name, o.get("d", "")])
+        return ""
+    if cmd == "system permission set":
+        if o.get("i") not in [a[0] for a in s["accounts"]]:
+            raise Fail(f"Unknown user {o.get('i')}")
+        s["permissions"][o["i"]] = o.get("r")
+        return ""
     if cmd == "network vswitch standard list":
         out = []
         for name in s["vswitches"]:
@@ -283,6 +362,13 @@ def esxcli(s, args):  # noqa: C901 - one branch per emulated command
     if cmd == "network vswitch standard portgroup list":
         return table(["Name", "Virtual Switch", "Active Clients", "VLAN ID"],
                      [[p["name"], p["vswitch"], p["clients"], p["vlan"]] for p in s["portgroups"]])
+    if cmd == "network vswitch standard portgroup set":
+        pg = next((p for p in s["portgroups"] if p["name"] == o.get("p")), None)
+        if pg is None:
+            raise Fail(f"Unable to find port group {o.get('p')}")
+        if "v" in o:
+            pg["vlan"] = int(o["v"])
+        return ""
     if cmd in ("network vswitch standard portgroup policy security get",
                "network vswitch standard portgroup policy security set"):
         pg = next((p for p in s["portgroups"] if p["name"] == o.get("p")), None)
@@ -301,6 +387,13 @@ def esxcli(s, args):  # noqa: C901 - one branch per emulated command
             raise Fail("Invalid adapter")
         return kv([("Direction", o.get("d")), ("Level", a["mutual" if o.get("d") == "mutual" else "uni"]),
                    ("Name", ""), ("Secret", "")])
+    if cmd == "iscsi adapter auth chap set":
+        a = s["iscsi"].get(o.get("A"))
+        if a is None:
+            raise Fail("Invalid adapter")
+        if "l" in o:
+            a["mutual" if o.get("d") == "mutual" else "uni"] = o["l"]
+        return ""
     raise Fail(f"Error: Unknown command or namespace {cmd}")
 
 
@@ -391,7 +484,7 @@ def install(root: str) -> dict:
 
 def rewrite(script: str, root: str) -> str:
     """Point the host paths the module uses at the emulator's tree."""
-    for p in ("/etc/init.d/", "/etc/ssh/keys-root/", "/vmfs/volumes/"):
+    for p in ("/etc/init.d/", "/etc/ssh/keys-root/", "/etc/ssh/sshd_config", "/vmfs/volumes/"):
         script = script.replace(p, root + p)
     return script
 

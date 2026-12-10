@@ -47,7 +47,10 @@ PARAMS = {"CONFIRM": "yes", "NTP_SERVERS": "ntp1.corp.example.com,10.10.0.5",
           "BANNER_TEXT": "Authorized use only. Activity is monitored.",
           "LOG_DIR": "[datastore1] logs/esxi01", "AUDIT_LOG_SIZE": "1024",
           "MGMT_NET": "10.20.0.0/24", "VMK": "vmk1", "ISCSI_ADAPTER": "vmhba64",
-          "CHAP_NAME": "esxi01-chap", "CHAP_SECRET": "A-long-chap-secret-01"}
+          "CHAP_NAME": "esxi01-chap", "CHAP_SECRET": "A-long-chap-secret-01",
+          "PORTGROUP": "Trunk-Monitor", "VLAN_ID": "40",
+          # The collector and the administrator account are the operator's to name.
+          "DUMP_SERVER": "10.10.0.30", "ADMIN_USER": "cisadmin", "ADMIN_PASSWORD": "A-long-admin-pass-01"}
 
 
 def run(d=DUMP):
@@ -343,8 +346,12 @@ class TestEmulator:
     def test_every_fix_applies_and_verifies(self, emulated):
         d = collect(emulated)
         before = run(d)[1]
+        # Only the controls this host's document carries: the 6.7/7.0 document's own checks
+        # (the .vmx settings, the legacy account and directory controls) are not scored on an
+        # 8.0 host, so a fix for one has no rule here to be re-audited against.
+        carried = {r.id for r in R.rules_for(d)}
         results = {cid: run_template(SPEC, emulated, cid, PARAMS) for cid, t in TEMPLATES.templates.items()
-                   if not t.manual_only}
+                   if not t.manual_only and cid in carried}
         # 2.4: esxcli refuses PartnerSupported while a community VIB is installed.
         assert not results.pop("ESXI-2.4")["success"]
         assert all(r["success"] for r in results.values()), {k: r for k, r in results.items() if not r["success"]}
@@ -354,9 +361,11 @@ class TestEmulator:
         automated = {r.id for r in R.rules_for(d) if not r.manual} & set(results)
         assert all(after[cid] == "pass" for cid in automated), [cid for cid in automated if after[cid] != "pass"]
         assert after["ESXI-2.4"] == before["ESXI-2.4"] == "pass"
-        assert sorted(cid for cid, s in after.items() if s == "fail") == sorted(
-            ["ESXI-3.1", "ESXI-3.20", "ESXI-3.21", "ESXI-5.10", "ESXI-6.3.1", "ESXI-7.6", "ESXI-7.7", "ESXI-7.8",
-             "ESXI-7.9", "ESXI-7.12", "ESXI-7.13", "ESXI-7.18", "ESXI-7.21", "ESXI-7.22", "ESXI-7.26", "ESXI-7.27"])
+        # The three that stay failing have no fix this module may run: turning SSH off
+        # would end the session the fix runs over, and lockdown mode is set from vCenter,
+        # not from the host. Every other automated control flipped to pass.
+        assert sorted(cid for cid, s in after.items() if s == "fail") == [
+            "ESXI-3.1", "ESXI-3.20", "ESXI-3.21"]
         # A second run changes nothing and still verifies.
         again = {cid: run_template(SPEC, emulated, cid, PARAMS)["success"] for cid in results}
         assert all(again.values())

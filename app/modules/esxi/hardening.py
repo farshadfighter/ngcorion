@@ -272,7 +272,11 @@ _add("5.1", "Limit every enabled firewall ruleset to the management network",
      warning="A ruleset that does not carry this network stops serving the clients that use it; "
              "check the management address is inside it first.")
 _add("5.5", "Remove the vmk interface the hardware management controller uses",
-     ["esxcli network ip interface remove -i '{VMK}'"],
+     # Removal is one-way, so the fix only removes an interface that is still there:
+     # a second run finds it gone and finishes instead of failing on a name esxcli no
+     # longer knows.
+     ["if esxcli network ip interface list | grep -q 'Name: {VMK}'; then "
+      "esxcli network ip interface remove -i '{VMK}'; fi"],
      ["esxcli network ip interface list | grep -q 'Name: {VMK}' && echo FAIL || echo PASS"],
      params=["VMK", "CONFIRM"],
      warning="Anything that reaches the host over this interface loses it, including a management "
