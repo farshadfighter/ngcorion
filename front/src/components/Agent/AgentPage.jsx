@@ -10,7 +10,9 @@ import {
     createToken,
     deleteAgent,
     deleteToken,
+    downloadAgent,
     fetchAgents,
+    fetchDownloads,
     fetchSettings,
     fetchTokens,
     linkAgent,
@@ -18,8 +20,8 @@ import {
     saveSettings,
 } from "../../store/agentSlice.jsx";
 import { fetchAssetTypes } from "../../store/assetSlice.jsx";
-import { fetchDownloads } from "../../store/agentSlice.jsx";
 import DiscoveryTabs from "../AutoDiscovery/DiscoveryTabs.jsx";
+import { useModulePermissions } from "../../hooks/usePermission.js";
 import { t, uiLocale } from "../../i18n";
 import "../../assets/Vmware.css";
 
@@ -100,6 +102,8 @@ export const AgentPage = () => {
         isLoading, isSaving } =
         useSelector((state) => state.agent);
     const { assetTypes } = useSelector((state) => state.assets);
+    const permissions = useModulePermissions("agent");
+    const canManageOrg = settings !== null && permissions.write;
     const [label, setLabel] = useState("");
     const [hours, setHours] = useState(24);
     // The form follows the saved settings until the operator changes it; keeping
@@ -112,11 +116,15 @@ export const AgentPage = () => {
 
     useEffect(() => {
         dispatch(fetchAgents());
-        dispatch(fetchTokens());
         dispatch(fetchSettings());
-        dispatch(fetchAssetTypes());
         dispatch(fetchDownloads());
     }, [dispatch]);
+
+    useEffect(() => {
+        if (!canManageOrg) return;
+        dispatch(fetchTokens());
+        dispatch(fetchAssetTypes());
+    }, [canManageOrg, dispatch]);
 
     useEffect(() => {
         if (!error && !successMessage) return;
@@ -150,21 +158,23 @@ export const AgentPage = () => {
 
                 <section className="vmw-section">
                     <h2>{t("Enrol a machine")}</h2>
-                    <div className="vmw-toolbar">
-                        <div className="vmw-bulk">
-                            <input value={label} onChange={(e) => setLabel(e.target.value)}
-                                   placeholder={t("Where this token goes (e.g. rack A)")} maxLength={200} />
-                            <input type="number" min={1} max={720} value={hours}
-                                   onChange={(e) => setHours(Number(e.target.value))} style={{ width: 90 }} />
-                            <span className="vmw-muted">{t("hours")}</span>
-                            <button type="button" className="bkm-btn bkm-btn-primary"
-                                    onClick={() => dispatch(createToken({ label, hours }))}>
-                                {t("Create a token")}
-                            </button>
+                    {canManageOrg && (
+                        <div className="vmw-toolbar">
+                            <div className="vmw-bulk">
+                                <input value={label} onChange={(e) => setLabel(e.target.value)}
+                                       placeholder={t("Where this token goes (e.g. rack A)")} maxLength={200} />
+                                <input type="number" min={1} max={720} value={hours}
+                                       onChange={(e) => setHours(Number(e.target.value))} style={{ width: 90 }} />
+                                <span className="vmw-muted">{t("hours")}</span>
+                                <button type="button" className="bkm-btn bkm-btn-primary"
+                                        onClick={() => dispatch(createToken({ label, hours }))}>
+                                    {t("Create a token")}
+                                </button>
+                            </div>
                         </div>
-                    </div>
+                    )}
 
-                    {createdToken && (
+                    {canManageOrg && createdToken && (
                         <div className="vmw-toast vmw-toast-success">
                             <div>
                                 <div>{t("Give this to the installer. It is shown once and never again.")}</div>
@@ -181,14 +191,13 @@ export const AgentPage = () => {
                         <strong>{t("The agent program")}</strong>
                         {downloads.length > 0 ? (
                             downloads.map((d) => (
-                                <a key={d.platform} className="bkm-btn"
-                                   href={`/api/agent/download/${d.platform}`}
-                                   download={d.filename}
-                                   title={`SHA-256 ${d.sha256}`}>
+                                <button key={d.platform} type="button" className="bkm-btn"
+                                        onClick={() => dispatch(downloadAgent(d))}
+                                        title={`SHA-256 ${d.sha256}`}>
                                     {d.platform === "windows"
                                         ? t("Download Windows installer")
                                         : t("Download Linux installer")}
-                                </a>
+                                </button>
                             ))
                         ) : (
                             <span className="vmw-muted">
@@ -210,7 +219,7 @@ export const AgentPage = () => {
                         </p>
                     )}
 
-                    {tokens.length > 0 && (
+                    {canManageOrg && tokens.length > 0 && (
                         <div className="vmw-table-wrap">
                             <table className="vmw-table">
                                 <thead>
@@ -278,35 +287,37 @@ export const AgentPage = () => {
                     )}
                 </section>
 
-                <section className="vmw-section">
-                    <h2>{t("A machine that is not in the inventory")}</h2>
-                    <div className="vmw-toolbar">
-                        <label className="vmw-inline-check">
-                            <input type="checkbox" checked={autoCreate}
-                                   onChange={(e) => setAutoCreateEdit(e.target.checked)} />
-                            {t("Add it automatically")}
-                        </label>
-                        <div className="vmw-bulk">
-                            <select value={assetType} onChange={(e) => setAssetTypeEdit(e.target.value)}
-                                    disabled={!autoCreate}>
-                                <option value="">{t("Choose the asset type")}</option>
-                                {(assetTypes || []).map((type) => (
-                                    <option key={type.id} value={type.id}>{type.type_name}</option>
-                                ))}
-                            </select>
-                            <button type="button" className="bkm-btn bkm-btn-primary"
-                                    disabled={isSaving || (autoCreate && !assetType)}
-                                    onClick={saveTheSettings}>
-                                {isSaving ? t("Saving…") : t("Save")}
-                            </button>
+                {canManageOrg && (
+                    <section className="vmw-section">
+                        <h2>{t("A machine that is not in the inventory")}</h2>
+                        <div className="vmw-toolbar">
+                            <label className="vmw-inline-check">
+                                <input type="checkbox" checked={autoCreate}
+                                       onChange={(e) => setAutoCreateEdit(e.target.checked)} />
+                                {t("Add it automatically")}
+                            </label>
+                            <div className="vmw-bulk">
+                                <select value={assetType} onChange={(e) => setAssetTypeEdit(e.target.value)}
+                                        disabled={!autoCreate}>
+                                    <option value="">{t("Choose the asset type")}</option>
+                                    {(assetTypes || []).map((type) => (
+                                        <option key={type.id} value={type.id}>{type.type_name}</option>
+                                    ))}
+                                </select>
+                                <button type="button" className="bkm-btn bkm-btn-primary"
+                                        disabled={isSaving || (autoCreate && !assetType)}
+                                        onClick={saveTheSettings}>
+                                    {isSaving ? t("Saving…") : t("Save")}
+                                </button>
+                            </div>
                         </div>
-                    </div>
-                    <p className="vmw-muted">
-                        {settings?.unlimited
-                            ? t("The license has no asset limit.")
-                            : t("{{left}} more asset(s) fit in the license.", { left: settings?.capacity_left ?? 0 })}
-                    </p>
-                </section>
+                        <p className="vmw-muted">
+                            {settings.unlimited
+                                ? t("The license has no asset limit.")
+                                : t("{{left}} more asset(s) fit in the license.", { left: settings.capacity_left ?? 0 })}
+                        </p>
+                    </section>
+                )}
             </div>
         </div>
     );

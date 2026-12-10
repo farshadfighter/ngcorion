@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.core.asset_entitlement import AssetLimitExceeded, entitlement
 from app.core.database import get_db
 from app.core.dependencies import require_permission
+from app.middleware.body_limit import AGENT_BODY_LIMIT
 from app.models import User
 from app.models.agent import Agent
 from app.models.asset import Asset
@@ -41,15 +42,15 @@ from app.modules.agent.schemas import (
     TokenOut,
 )
 from app.modules.agent.service import AgentRevoked, AgentService, EnrollmentError
-from app.modules.asset_scope.enforcement import require_asset_in_scope, scoped_asset_ids
+from app.modules.asset_scope.enforcement import is_limited, require_asset_in_scope, scoped_asset_ids
+from app.modules.asset_scope.org_only import require_unlimited
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/agent", tags=["Agent"])
 
-# A report is a few dozen ports and a handful of strings; anything far bigger is
-# not a report. Keeps a compromised agent from filling memory.
-MAX_BODY_BYTES = 256 * 1024
+# A fallback for callers that mount the router without the application middleware.
+MAX_BODY_BYTES = AGENT_BODY_LIMIT
 
 # An agent that has not reported for this long is shown as silent: three missed
 # reports at the usual five-minute interval.
@@ -62,11 +63,11 @@ async def _signed_agent(request: Request, db: Session = Depends(get_db),
                         signature: Optional[str] = Header(default=None, alias=auth.SIGNATURE_HEADER),
                         ) -> Agent:
     """The dependency that stands in for a user session on the agent's own endpoints."""
+    if not agent_id or not timestamp or not signature:
+        raise HTTPException(status_code=401, detail="This endpoint needs a signed agent request")
     body = await request.body()
     if len(body) > MAX_BODY_BYTES:
         raise HTTPException(status_code=413, detail="Report too large")
-    if not agent_id or not timestamp or not signature:
-        raise HTTPException(status_code=401, detail="This endpoint needs a signed agent request")
     try:
         return AgentService.authenticate(db, agent_id, timestamp, signature,
                                          request.method, request.url.path, body)
@@ -145,9 +146,10 @@ def ping(agent: Agent = Depends(_signed_agent)):
 # Managing the agents
 # ==========================================
 
-def _agent_or_404(db: Session, agent_id: int) -> Agent:
+def _agent_in_scope(db: Session, current_user: User, agent_id: int) -> Agent:
     agent = AgentService.get_agent(db, agent_id)
-    if agent is None:
+    ids = scoped_asset_ids(db, current_user)
+    if agent is None or (ids is not None and agent.asset_id not in ids):
         raise HTTPException(status_code=404, detail="Agent not found")
     return agent
 
@@ -181,8 +183,7 @@ def list_agents(db: Session = Depends(get_db),
 @router.post("/agents/{agent_id}/revoke", response_model=AgentOut)
 def revoke_agent(agent_id: int, data: RevokeIn, db: Session = Depends(get_db),
                  current_user: User = Depends(require_permission("agent", "write"))):
-    agent = _agent_or_404(db, agent_id)
-    require_asset_in_scope(db, current_user, agent.asset_id)
+    agent = _agent_in_scope(db, current_user, agent_id)
     AgentService.revoke(db, agent, current_user.id, data.reason)
     db.refresh(agent)
     return AgentOut.model_validate(agent)
@@ -191,8 +192,7 @@ def revoke_agent(agent_id: int, data: RevokeIn, db: Session = Depends(get_db),
 @router.delete("/agents/{agent_id}", status_code=204)
 def delete_agent(agent_id: int, db: Session = Depends(get_db),
                  current_user: User = Depends(require_permission("agent", "delete"))):
-    agent = _agent_or_404(db, agent_id)
-    require_asset_in_scope(db, current_user, agent.asset_id)
+    agent = _agent_in_scope(db, current_user, agent_id)
     AgentService.delete(db, agent)
 
 
@@ -200,8 +200,9 @@ def delete_agent(agent_id: int, db: Session = Depends(get_db),
 def link_agent(agent_id: int, data: LinkIn, db: Session = Depends(get_db),
                current_user: User = Depends(require_permission("agent", "write"))):
     """Point an agent at an asset by hand, for a machine the matching missed."""
-    agent = _agent_or_404(db, agent_id)
-    require_asset_in_scope(db, current_user, agent.asset_id)
+    agent = _agent_in_scope(db, current_user, agent_id)
+    if data.asset_id is None and is_limited(current_user):
+        raise HTTPException(status_code=403, detail="A limited operator cannot unlink an agent")
     require_asset_in_scope(db, current_user, data.asset_id)
     try:
         AgentService.link(db, agent, data.asset_id)
@@ -215,20 +216,21 @@ def link_agent(agent_id: int, data: LinkIn, db: Session = Depends(get_db),
 # Enrolment tokens
 # ==========================================
 
-@router.get("/tokens", response_model=List[TokenOut])
+# These tokens are not bound to an asset or network grant.
+@router.get("/tokens", response_model=List[TokenOut], dependencies=[Depends(require_unlimited)])
 def list_tokens(db: Session = Depends(get_db),
                 current_user: User = Depends(require_permission("agent", "write"))):
     return [TokenOut.model_validate(t) for t in AgentService.list_tokens(db)]
 
 
-@router.post("/tokens", response_model=TokenCreated, status_code=201)
+@router.post("/tokens", response_model=TokenCreated, status_code=201, dependencies=[Depends(require_unlimited)])
 def create_token(data: TokenIn, db: Session = Depends(get_db),
                  current_user: User = Depends(require_permission("agent", "write"))):
     """A token to hand to one installer. It is shown here and never again."""
     return TokenCreated(**AgentService.create_token(db, current_user.id, data.label, data.hours))
 
 
-@router.delete("/tokens/{token_id}", status_code=204)
+@router.delete("/tokens/{token_id}", status_code=204, dependencies=[Depends(require_unlimited)])
 def delete_token(token_id: int, db: Session = Depends(get_db),
                  current_user: User = Depends(require_permission("agent", "write"))):
     if not AgentService.delete_token(db, token_id):
@@ -253,13 +255,13 @@ def _settings_out(db: Session) -> SettingsOut:
     )
 
 
-@router.get("/settings", response_model=SettingsOut)
+@router.get("/settings", response_model=SettingsOut, dependencies=[Depends(require_unlimited)])
 def get_settings(db: Session = Depends(get_db),
                  current_user: User = Depends(require_permission("agent", "read"))):
     return _settings_out(db)
 
 
-@router.put("/settings", response_model=SettingsOut)
+@router.put("/settings", response_model=SettingsOut, dependencies=[Depends(require_unlimited)])
 def update_settings(data: SettingsIn, db: Session = Depends(get_db),
                     current_user: User = Depends(require_permission("agent", "write"))):
     try:

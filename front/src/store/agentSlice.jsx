@@ -28,6 +28,27 @@ export const fetchDownloads = createAsyncThunk(
     }
 );
 
+export const downloadAgent = createAsyncThunk(
+    "agent/downloadAgent",
+    async ({ platform, filename }, { rejectWithValue }) => {
+        try {
+            const { data } = await api.get(`/api/agent/download/${encodeURIComponent(platform)}`, {
+                responseType: "blob",
+            });
+            const url = URL.createObjectURL(data);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (err) {
+            return rejectWithValue(apiErrorDetail(err, t("Failed to check the agent downloads")));
+        }
+    }
+);
+
 export const fetchTokens = createAsyncThunk(
     "agent/fetchTokens",
     async (_arg, { rejectWithValue }) => {
@@ -69,8 +90,10 @@ export const fetchSettings = createAsyncThunk(
     "agent/fetchSettings",
     async (_arg, { rejectWithValue }) => {
         try {
-            return (await api.get("/api/agent/settings")).data;
+            return (await api.get("/api/agent/settings", { skipPermissionToast: true })).data;
         } catch (err) {
+            // Scoped operators can still see their machines, not organization-wide settings.
+            if (err.response?.status === 403) return null;
             return rejectWithValue(apiErrorDetail(err, t("Failed to load the agent settings")));
         }
     }
@@ -200,6 +223,7 @@ const agentSlice = createSlice({
             .addCase(fetchDownloads.fulfilled, (state, action) => {
                 state.downloads = action.payload?.platforms || [];
             })
+            .addCase(downloadAgent.rejected, (state, action) => { state.error = action.payload; })
 
             .addCase(linkAgent.fulfilled, (state) => {
                 state.successMessage = t("The agent is linked to the asset.");

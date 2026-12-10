@@ -15,6 +15,13 @@ import json
 
 JSON_LIMIT = 32 * 1024 * 1024
 MULTIPART_LIMIT = 64 * 1024 * 1024
+AGENT_BODY_LIMIT = 256 * 1024
+AGENT_PATHS = frozenset({
+    "/api/agent/enroll",
+    "/api/agent/enroll/check",
+    "/api/agent/report",
+    "/api/agent/ping",
+})
 STREAMED = frozenset({
     "/api/cve/db/packages",
     "/api/cve/advisories/import",
@@ -28,7 +35,10 @@ class BodySizeLimitMiddleware:
 
     @staticmethod
     def limit_for(path: str, content_type: str):
-        if path.rstrip("/") in STREAMED:
+        path = path.rstrip("/")
+        if path in AGENT_PATHS:
+            return AGENT_BODY_LIMIT
+        if path in STREAMED:
             return None
         return MULTIPART_LIMIT if content_type.startswith("multipart/") else JSON_LIMIT
 
@@ -75,7 +85,8 @@ class BodySizeLimitMiddleware:
 
     @staticmethod
     async def _refuse(send, limit: int):
-        body = json.dumps({"detail": f"Request body too large (max {limit // (1024 * 1024)} MB)"}).encode()
+        size = f"{limit // (1024 * 1024)} MB" if limit >= 1024 * 1024 else f"{limit // 1024} KiB"
+        body = json.dumps({"detail": f"Request body too large (max {size})"}).encode()
         await send({"type": "http.response.start", "status": 413,
                     "headers": [(b"content-type", b"application/json"),
                                 (b"content-length", str(len(body)).encode())]})

@@ -11,6 +11,7 @@ import json
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -348,7 +349,7 @@ def test_a_report_records_when_the_agent_was_last_seen(db, user):
 # The HTTP side: the signed dependency reads the raw body and the headers
 # ======================================================================
 
-def asgi_request(app, method: str, path: str, body: bytes = b"", headers=()):
+def asgi_request(app, method: str, path: str, body: bytes = b"", headers=(), *, chunks=None):
     """Send one request straight through the ASGI app.
 
     The same minimal driver test_security_headers.py uses: starlette's
@@ -369,13 +370,13 @@ def asgi_request(app, method: str, path: str, body: bytes = b"", headers=()):
         "headers": [(k.lower().encode(), v.encode()) for k, v in headers],
     }
     captured = {"body": b""}
-    sent = {"done": False}
+    pending = iter((body,) if chunks is None else chunks)
 
     async def receive():
-        if sent["done"]:
+        chunk = next(pending, None)
+        if chunk is None:
             return {"type": "http.disconnect"}
-        sent["done"] = True
-        return {"type": "http.request", "body": body, "more_body": False}
+        return {"type": "http.request", "body": chunk, "more_body": chunks is not None}
 
     async def send(message):
         if message["type"] == "http.response.start":
@@ -387,14 +388,16 @@ def asgi_request(app, method: str, path: str, body: bytes = b"", headers=()):
     return captured["status"], captured["body"]
 
 
-def _agent_app(monkeypatch, agent_service_cls):
+def _agent_app():
     """A tiny app with only the agent router, over a stub database."""
     from fastapi import FastAPI
 
     from app.core.database import get_db
+    from app.middleware.body_limit import BodySizeLimitMiddleware
     from app.modules.agent import router as agent_router
 
     app = FastAPI()
+    app.add_middleware(BodySizeLimitMiddleware)
     app.include_router(agent_router.router)
     app.dependency_overrides[get_db] = lambda: None
     return app
@@ -422,7 +425,7 @@ def test_the_signed_endpoint_needs_the_three_headers(monkeypatch):
                         staticmethod(lambda db, agent, report: {"asset_id": None, "linked": False,
                                                                 "ports": len(report.get("ports") or [])}))
 
-    app = _agent_app(monkeypatch, AgentService)
+    app = _agent_app()
 
     status, _body = asgi_request(app, "POST", "/api/agent/report", b'{"ports": []}',
                                  headers=[("Content-Type", "application/json")])
@@ -453,7 +456,7 @@ def test_enrollment_check_does_not_enroll(monkeypatch):
 
     monkeypatch.setattr(AgentService, "enrollment_token", staticmethod(validate))
     monkeypatch.setattr(AgentService, "enroll", staticmethod(unexpected))
-    app = _agent_app(None, None)
+    app = _agent_app()
     path = "/api/agent/enroll/check"
     body = json.dumps({"token": token}).encode()
     assert asgi_request(app, "POST", path, body) == (204, b"")
@@ -463,12 +466,104 @@ def test_enrollment_check_does_not_enroll(monkeypatch):
     assert asgi_request(app, "POST", path, b'{}')[0] == 400
 
 
-def test_a_report_bigger_than_any_report_is_refused():
-    app = _agent_app(None, None)
-    status, _body = asgi_request(app, "POST", "/api/agent/report", b"x" * (300 * 1024), headers=[
-        ("X-Agent-Id", "uid-1"), ("X-Agent-Timestamp", "123"), ("X-Agent-Signature", "sig"),
-        ("Content-Type", "application/json")])
-    assert status == 413
+@pytest.mark.parametrize("endpoint", ["enroll", "enroll/check", "report", "ping"])
+def test_agent_body_limit_applies_before_consuming_the_whole_request(endpoint):
+    from app.middleware.body_limit import AGENT_BODY_LIMIT
+
+    def chunks():
+        yield b"x" * (AGENT_BODY_LIMIT // 2)
+        yield b"x" * (AGENT_BODY_LIMIT // 2 + 1)
+        pytest.fail("over-limit body must not be read further")
+
+    app = _agent_app()
+    path = f"/api/agent/{endpoint}"
+    method = "GET" if endpoint == "ping" else "POST"
+    headers = [("X-Agent-Id", "uid-1"), ("X-Agent-Timestamp", "123"), ("X-Agent-Signature", "sig")]
+    status, body = asgi_request(app, method, path, headers=headers, chunks=chunks())
+    assert status == 413 and b"256 KiB" in body
+
+    def unread():
+        pytest.fail("a request with an over-limit length must be rejected before reading")
+        yield b""
+
+    headers.append(("Content-Length", str(AGENT_BODY_LIMIT + 1)))
+    assert asgi_request(app, method, path, headers=headers, chunks=unread())[0] == 413
+
+
+@pytest.fixture
+def scoped_agent_app():
+    from app.core.database import get_db
+    from app.core.dependencies import get_current_user
+
+    class PermitAgentModule:
+        def query(self, *_):
+            return self
+
+        def filter(self, *_):
+            return self
+
+        def first(self):
+            return SimpleNamespace(can_read=True, can_write=True, can_delete=True)
+
+    operator = SimpleNamespace(id=1, role=SimpleNamespace(value="manager"), asset_scope_mode="limited")
+    app = _agent_app()
+    app.dependency_overrides[get_current_user] = lambda: operator
+    app.dependency_overrides[get_db] = PermitAgentModule
+    return app
+
+
+@pytest.mark.parametrize(("method", "path", "data"), [
+    ("GET", "/tokens", None),
+    ("POST", "/tokens", {"hours": 24}),
+    ("DELETE", "/tokens/1", None),
+    ("GET", "/settings", None),
+    ("PUT", "/settings", {"auto_create_assets": False}),
+])
+def test_organization_agent_endpoints_require_full_asset_scope(scoped_agent_app, method, path, data):
+    status, body = asgi_request(scoped_agent_app, method, "/api/agent" + path, json.dumps(data).encode(),
+                                headers=[("Content-Type", "application/json")])
+    assert status == 403 and b"limited operator" in body
+
+
+@pytest.mark.parametrize(("method", "path", "data"), [
+    ("POST", "/revoke", {"reason": "retired"}),
+    ("DELETE", "", None),
+    ("POST", "/link", {"asset_id": 10}),
+])
+def test_agent_mutations_require_an_existing_in_scope_link(scoped_agent_app, monkeypatch, method, path, data):
+    from app.modules.asset_scope import enforcement
+
+    monkeypatch.setattr(enforcement.service, "effective_ids", lambda db, uid: [10])
+    for linked_asset in (None, 20):
+        agent = SimpleNamespace(id=1, asset_id=linked_asset)
+        monkeypatch.setattr(AgentService, "get_agent", lambda db, aid: agent)
+        status, body = asgi_request(scoped_agent_app, method, "/api/agent/agents/1" + path,
+                                    json.dumps(data).encode(), headers=[("Content-Type", "application/json")])
+        assert status == 404 and json.loads(body) == {"detail": "Agent not found"}
+
+
+def test_limited_operator_can_remove_an_agent_linked_in_scope(scoped_agent_app, monkeypatch):
+    from app.modules.asset_scope import enforcement
+
+    agent = SimpleNamespace(id=1, asset_id=10)
+    deleted = []
+    monkeypatch.setattr(enforcement.service, "effective_ids", lambda db, uid: [10])
+    monkeypatch.setattr(AgentService, "get_agent", lambda db, aid: agent)
+    monkeypatch.setattr(AgentService, "delete", lambda db, obj: deleted.append(obj.id))
+    status, _body = asgi_request(scoped_agent_app, "DELETE", "/api/agent/agents/1")
+    assert status == 204 and deleted == [1]
+
+
+def test_limited_operator_cannot_unlink_an_agent(scoped_agent_app, monkeypatch):
+    from app.modules.asset_scope import enforcement
+
+    agent = SimpleNamespace(id=1, asset_id=10)
+    monkeypatch.setattr(enforcement.service, "effective_ids", lambda db, uid: [10])
+    monkeypatch.setattr(AgentService, "get_agent", lambda db, aid: agent)
+    status, _body = asgi_request(scoped_agent_app, "POST", "/api/agent/agents/1/link", b'{"asset_id":null}',
+                                headers=[("Content-Type", "application/json")])
+    assert status == 403
+    assert agent.asset_id == 10
 
 
 # ======================================================================
