@@ -238,8 +238,19 @@ def test_a_control_that_needs_a_secret_or_a_decision_stays_manual():
     # These need a decision or a fact the product does not hold: which directory
     # to bind to, which certificate, which rules the firewall should have.
     for check_id in ("PFSENSE-2.2", "PFSENSE-3.4", "PFSENSE-4.1.1",
-                     "PFSENSE-5.4.3", "PFSENSE-6.1"):
+                     "PFSENSE-5.4.3"):
         assert TEMPLATES.get(check_id).manual_only, check_id
+
+
+def test_remote_logging_is_a_setting_the_product_writes():
+    """The server address is a value the operator holds; enabling it and
+    pointing it at that address is not a decision the product has to make."""
+    from app.modules.pfsense.hardening import TEMPLATES
+
+    template = TEMPLATES.get("PFSENSE-6.1")
+    assert not template.manual_only and template.verify_by_reaudit
+    statement = TEMPLATES.statements("PFSENSE-6.1", {"SYSLOG_SERVER": "10.0.0.20"})[0]
+    assert "remoteserver" in statement and "10.0.0.20" in statement
 
 
 def test_a_password_the_operator_supplies_is_set_and_never_kept():

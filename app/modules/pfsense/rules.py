@@ -254,8 +254,14 @@ def _vpn_trusted_cert(dump: str) -> bool:
 # ── 6 logging ──────────────────────────────────────────────────────────────
 
 def _syslog_remote(dump: str) -> bool:
+    """Remote logging is on and a server is named.
+
+    pfSense keeps the server in <remoteserver>; an older layout wrote it into
+    <ipaddress>, so both are read rather than failing a device that has it.
+    """
+    text = P.text(dump, "PFSENSE_SYSLOG")
     return _flag(dump, "PFSENSE_SYSLOG", "enable") and bool(
-        re.search(r"<ipaddress>[^<]+</ipaddress>", P.text(dump, "PFSENSE_SYSLOG")))
+        re.search(r"<(?:remoteserver|ipaddress)>[^<]+</(?:remoteserver|ipaddress)>", text))
 
 
 # ── the rule set ───────────────────────────────────────────────────────────

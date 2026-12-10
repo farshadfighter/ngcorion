@@ -69,6 +69,10 @@ TEMPLATES.param(ParamMeta(
     description="The password this account will have. It is never shown again.",
     required=True, validation=r"[^\x27\x5c]{8,128}"))
 TEMPLATES.param(ParamMeta(
+    name="SYSLOG_SERVER", input_type="text", label="Remote syslog server",
+    description="Where the firewall sends its logs.", required=True,
+    validation=r"[0-9A-Fa-f:.]{3,45}", placeholder="10.0.0.20"))
+TEMPLATES.param(ParamMeta(
     name="TRAP_SERVERS", input_type="text", label="SNMP trap receivers",
     description="Comma-separated addresses that receive the traps.", required=True,
     validation=r"[0-9A-Fa-f:.]{3,45}(,[0-9A-Fa-f:.]{3,45})*",
@@ -231,6 +235,16 @@ _add("5.5.1", "Use AES-GCM ciphers and a SHA-256 digest on every OpenVPN server"
              "not connect after this change.",
      params=["CONFIRM"], confirm=True, reload=True)
 
+_add("6.1", "Send the logs to a remote syslog server",
+     ["if (!is_array($config['syslog'])) { $config['syslog'] = array(); }",
+      "$config['syslog']['enable'] = '';",
+      "$config['syslog']['remoteserver'] = '{SYSLOG_SERVER}';",
+      "$config['syslog']['remoteserver2'] = '';",
+      "$config['syslog']['remoteserver3'] = '';"],
+     params=["SYSLOG_SERVER"], reload=True,
+     warning="The remote server receives every log pfSense writes, including the firewall and "
+             "authentication logs; the local log stays where it is.")
+
 
 # What cannot be done without a decision or a secret the product does not hold.
 _GUIDANCE = {
@@ -248,7 +262,6 @@ _GUIDANCE = {
     "5.4.1": "System > User Manager > Authentication Servers: authenticate VPN users against the directory.",
     "5.4.2": "VPN > OpenVPN: select a CA-signed certificate instead of the default one.",
     "5.4.3": "VPN > OpenVPN > Servers: enable TLS key and TLS crypt.",
-    "6.1": "Status > System Logs > Settings: enable remote logging and set the server.",
 }
 
 from . import rules as R  # noqa: E402 - the guidance follows the rule ids
