@@ -306,7 +306,7 @@ class TestPrivacy:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 49
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 50
 
     @pytest.mark.parametrize("rid", ["DKR-2.2", "DKR-2.4", "DKR-2.5", "DKR-2.10", "DKR-2.15"])
     def test_disruptive_changes_need_confirmation(self, rid):
@@ -560,3 +560,23 @@ class TestLive:
             if mode is not None:
                 default.chmod(mode)
             ct.unlink(missing_ok=True)
+
+
+class TestSwarmAutoLock:
+    """7.5 is a single command on a manager, and the one swarm control that can
+    be applied without a design decision - but it changes how the swarm starts."""
+
+    def test_the_fix_needs_a_confirmation_and_names_the_cost(self):
+        t = TEMPLATES.get("DKR-7.5")
+        assert not t.manual_only
+        assert TEMPLATES.missing("DKR-7.5", {}) == ["CONFIRM"]
+        assert "unlock" in t.warning and "vault" in t.warning
+
+    def test_the_fix_and_the_check_read_the_same_setting(self):
+        t = TEMPLATES.get("DKR-7.5")
+        assert "docker swarm update --autolock=true" in t.statements[0]
+        assert "Swarm.AutoLockManagers" in t.verify_statements[0]
+
+    def test_a_host_outside_a_swarm_passes(self):
+        assert "not part of a swarm" in TEMPLATES.get("DKR-7.5").statements[0]
+        assert "echo PASS" in TEMPLATES.get("DKR-7.5").verify_statements[0]

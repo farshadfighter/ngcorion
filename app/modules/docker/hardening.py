@@ -212,6 +212,23 @@ _GUIDANCE = {
     "5.1": "If the host is not meant to be in a swarm: docker swarm leave.",
 }
 _RUNTIME = "Recreate the container with the setting described in the finding (docker run / compose file)."
+
+# 7.5 is the one swarm setting that is a single command on the manager. The
+# encryption key of the raft log is locked at rest; after this the swarm has to be
+# unlocked with `docker swarm unlock` whenever the daemon starts, which is why the
+# fix needs a confirmation and says what losing the key costs.
+_add("7.5", "Lock the swarm's raft log at rest (auto-lock)",
+     ["docker info --format '{{.Swarm.LocalNodeState}}' 2>/dev/null | grep -q active || "
+      "{ echo 'this host is not part of a swarm: nothing to lock' >&2; exit 0; }; "
+      "docker swarm update --autolock=true"],
+     ["if ! docker info --format '{{.Swarm.LocalNodeState}}' 2>/dev/null | grep -q active; then echo PASS; "
+      "elif [ \"$(docker info --format '{{.Swarm.AutoLockManagers}}' 2>/dev/null)\" = true ]; then echo PASS; "
+      "else echo FAIL; fi"],
+     warning="Every manager must be unlocked with `docker swarm unlock` after its daemon restarts, or the "
+             "swarm stays down. Keep the unlock key in a vault: without it the swarm's state cannot be "
+             "recovered.",
+     confirm=True)
+
 for _r in R.all_rules():
     if _r.id not in TEMPLATES.templates:
         # The id carries the canonical key, so a control keeps its guidance when an
