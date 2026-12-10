@@ -123,6 +123,8 @@ GOOD = {
         JUNOS_SYSTEM="set system authentication-order radius\n"
                      "set system authentication-order password\n"
                      "set system diag-port-authentication encrypted-password <configured>\n"
+                     "set system pic-console-authentication encrypted-password <configured>\n"
+                     "set system encrypt-configuration-files\n"
                      "set system time-zone UTC\n"
                      "set system host-name edge-rtr-1\n"
                      "set system default-address-selection\n"
