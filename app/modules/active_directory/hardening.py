@@ -227,12 +227,12 @@ _PRIV_USERS = ("Get-ADUser -LDAPFilter '(&(adminCount=1)(!(userAccountControl:1.
 
 
 def _add(n, description, statements, verify, warning=None, confirm=False, irreversible=False,
-         reaudit=False):
+         reaudit=False, params=()):
     TEMPLATES.add(HardeningTemplate(
         check_id=f"AD-DOM-{n}", description=description,
         statements=[_guard(s) for s in statements], verify_statements=verify,
-        parameters=[_CONFIRM] if confirm else [], warning=warning, irreversible=irreversible,
-        verify_by_reaudit=reaudit))
+        parameters=list(params) + ([_CONFIRM] if confirm else []), warning=warning,
+        irreversible=irreversible, verify_by_reaudit=reaudit))
 
 
 _add("1.9", "Mark every privileged user account 'sensitive and cannot be delegated'",
@@ -423,23 +423,145 @@ TEMPLATES.add(HardeningTemplate(
     statements=[_reg_set(LSA, "DsrmAdminLogonBehavior", 0)],
     verify_statements=[_reg_ok(LSA, "DsrmAdminLogonBehavior", 0)]))
 
+# ── The directory objects the audit counts ─────────────────────────────────
+#
+# Every control below is decided by the audit from a query over the directory,
+# so the fix is a write to the same objects and is judged by re-running that
+# query: the statement and the check cannot drift apart. What each one destroys
+# is in its warning, and the ones with a side effect need an explicit
+# confirmation, so Harden All never runs them on defaults alone.
+
+TEMPLATES.param(ParamMeta(
+    name="DOMAIN_ADMIN_KEEP", input_type="text",
+    label="Accounts that stay in Domain Admins",
+    description="Comma-separated sAMAccountNames of the accounts that keep Domain Admins. Every other "
+                "direct member is removed.",
+    required=True, placeholder="admin-a,admin-b",
+    validation=r"[A-Za-z0-9_.$-]+(,[A-Za-z0-9_.$-]+)*"))
+
+# The accounts the domain treats as privileged: adminCount is set on every
+# account that has ever held a protected group, which is the set CIS means by
+# "privileged", and krbtgt is handled by its own control.
+_PRIV_ACCOUNTS = ("Get-ADUser -LDAPFilter '(&(adminCount=1)"
+                  "(!(userAccountControl:1.2.840.113556.1.4.803:=2))(!(sAMAccountName=krbtgt)))'")
+
+_add("1.3", "Remove every direct member of Domain Admins the operator does not keep",
+     ["$keep = @('{DOMAIN_ADMIN_KEEP}' -split ','); $g = Get-ADGroup -Identity 'Domain Admins' -Properties member; "
+      "foreach ($m in @($g.member)) { $o = Get-ADObject -Identity $m -Properties sAMAccountName "
+      "-ErrorAction SilentlyContinue; if ($o -and ($keep -notcontains $o.sAMAccountName)) { "
+      "Remove-ADGroupMember -Identity 'Domain Admins' -Members $m -Confirm:$false } }"],
+     [], params=["DOMAIN_ADMIN_KEEP"], confirm=True, reaudit=True,
+     warning="Every account not named loses Domain Admins at once. Delegate what it did to a group holding only "
+             "the rights the job needs first. A group nested inside Domain Admins is not changed here.")
+_add("1.8", "Rotate the password of every privileged account older than a year",
+     [f"{_PRIV_ACCOUNTS} -Properties pwdLastSet | Where-Object {{ "
+      "([DateTime]::FromFileTime([int64]$_.pwdLastSet)) -lt (Get-Date).AddDays(-365) } | "
+      "ForEach-Object { $b = New-Object byte[] 32; "
+      "[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); "
+      "$p = ConvertTo-SecureString ([Convert]::ToBase64String($b) + 'aA1!') -AsPlainText -Force; "
+      "Set-ADAccountPassword -Identity $_.DistinguishedName -Reset -NewPassword $p }"],
+     [], confirm=True, reaudit=True,
+     warning="Each of these accounts loses its current password immediately and has to be given the new one "
+             "out of band; the password is never shown here or recorded. An account also used as a service "
+             "stops until that service is updated.")
+_add("1.10", "Add every privileged user account to Protected Users",
+     ["$g = Get-ADGroup -Identity 'Protected Users' -Properties member -ErrorAction SilentlyContinue; "
+      "if (-not $g) { throw 'The Protected Users group does not exist: the domain functional level is below "
+      "Windows Server 2012 R2.' }; $sid = (Get-ADDomain).DomainSID.Value; "
+      f"{_PRIV_ACCOUNTS} -Properties memberOf | "
+      "Where-Object { $_.SID.Value -ne ($sid + '-500') -and $_.memberOf -notcontains $g.DistinguishedName } | "
+      "ForEach-Object { Add-ADGroupMember -Identity $g -Members $_ }"],
+     [], confirm=True, reaudit=True,
+     warning="Protected Users refuses NTLM, Digest and CredSSP for these accounts and drops RC4 and DES from "
+             "their Kerberos tickets. An account that signs in to a legacy system, or one that is used for "
+             "delegation, stops working there; test each account's logon before adding it.")
+_add("1.12", "Remove the service principal names from the privileged accounts",
+     [f"{_PRIV_ACCOUNTS} -Properties servicePrincipalName | Where-Object {{ $_.servicePrincipalName }} | "
+      "Set-ADUser -Clear servicePrincipalName"],
+     [], confirm=True, reaudit=True,
+     warning="Every service registered on these accounts stops authenticating. Move each one to a group "
+             "Managed Service Account and register the SPN there first.")
+_add("2.6", "Remove the service principal names from user accounts",
+     ["Get-ADUser -LDAPFilter '(&(objectCategory=person)(objectClass=user)"
+      "(!(userAccountControl:1.2.840.113556.1.4.803:=2))(servicePrincipalName=*)(!(sAMAccountName=krbtgt)))' "
+      "-Properties servicePrincipalName | Where-Object { $_.servicePrincipalName } | "
+      "Set-ADUser -Clear servicePrincipalName"],
+     [], confirm=True, reaudit=True,
+     warning="Every service registered on a user account stops Kerberos authentication. Move each one to a "
+             "group Managed Service Account, register the SPN there and confirm the service works before "
+             "running this.")
+_add("2.9", "Disable the enabled user accounts unused for 90 days",
+     ["$cut = (Get-Date).AddDays(-90); "
+      "Get-ADUser -Filter { Enabled -eq $true } -Properties lastLogonTimestamp,whenCreated | "
+      "Where-Object { if ($_.lastLogonTimestamp) { $_.lastLogonTimestamp -lt $cut } "
+      "else { $_.whenCreated -lt $cut } } | Disable-ADAccount"],
+     [], confirm=True, reaudit=True,
+     warning="Reversible with Enable-ADAccount, but an account used less often than every 90 days (a quarterly "
+             "job, a break-glass account) is disabled too. Read the audit's list before confirming.")
+_add("2.10", "Disable the enabled computer accounts unused for 90 days",
+     ["$cut = (Get-Date).AddDays(-90); "
+      "Get-ADComputer -Filter { Enabled -eq $true } -Properties lastLogonTimestamp,whenCreated | "
+      "Where-Object { $_.DistinguishedName -notmatch 'OU=Domain Controllers' -and "
+      "($(if ($_.lastLogonTimestamp) { $_.lastLogonTimestamp -lt $cut } else { $_.whenCreated -lt $cut })) } | "
+      "Disable-ADAccount"],
+     [], confirm=True, reaudit=True,
+     warning="A machine switched off for a quarter loses its domain trust and needs Enable-ADAccount, or a "
+             "rejoin, when it comes back.")
+_add("3.3", "Clear protocol transition from the accounts trusted for it",
+     ["Get-ADObject -LDAPFilter '(&(!(userAccountControl:1.2.840.113556.1.4.803:=2))"
+      "(userAccountControl:1.2.840.113556.1.4.803:=16777216))' | "
+      "ForEach-Object { Set-ADAccountControl -Identity $_ -TrustedToAuthForDelegation $false }"],
+     [], confirm=True, reaudit=True,
+     warning="An application that delegates a logon it received without Kerberos (a web front end using "
+             "S4U2Self) stops impersonating users. Constrained delegation that stays inside Kerberos keeps "
+             "working.")
+_add("4.7", "Extend the schema for Windows LAPS",
+     ["if (-not (Get-Command Update-LapsADSchema -ErrorAction SilentlyContinue)) { throw 'The Windows LAPS "
+      "PowerShell module is not installed on this domain controller.' }; Update-LapsADSchema -Confirm:$false"],
+     [_guard("$s = (Get-ADRootDSE).schemaNamingContext; "
+             "if (@(Get-ADObject -SearchBase $s "
+             "-LDAPFilter '(lDAPDisplayName=msLAPS-PasswordExpirationTime)').Count -gt 0) "
+             "{ 'PASS' } else { 'FAIL' }")],
+     confirm=True, irreversible=True,
+     warning="A schema extension cannot be undone and replicates to every domain controller in the forest. "
+             "Needs Schema Admin rights, and every domain controller must replicate before the LAPS policy "
+             "can be applied.")
+_add("4.9", "Remove the stored password from the Group Policy Preferences files in SYSVOL",
+     ["$dom = (Get-ADDomain).DNSRoot; "
+      "$base = Join-Path (Get-SmbShare -Name SYSVOL).Path ($dom + '\\Policies'); "
+      "$files = @(Get-ChildItem -Path $base -Recurse -File -ErrorAction SilentlyContinue "
+      "-Include Groups.xml,Services.xml,ScheduledTasks.xml,DataSources.xml,Printers.xml,Drives.xml | "
+      "Select-String -Pattern 'cpassword=\"[^\"]+\"' -List | ForEach-Object { $_.Path }); "
+      "foreach ($f in $files) { $x = [xml](Get-Content -LiteralPath $f -Raw); "
+      "$n = @($x.SelectNodes('//*[@cpassword]')); "
+      "if ($n.Count -gt 0) { foreach ($i in $n) { $i.RemoveAttribute('cpassword') }; $x.Save($f) } }"],
+     [], confirm=True, reaudit=True,
+     warning="This removes the credential from the policy, not from history: cpassword decrypts with a "
+             "published key, so anyone who could read SYSVOL already knows that password. Change it as well, "
+             "and set the local account password again on the machines that relied on the preference item.")
+_add("4.10", "Turn on SID filtering for every external trust",
+     ["$d = (Get-ADDomain).DNSRoot; "
+      "@(Get-ADTrust -Filter * | Where-Object { -not $_.IntraForest -and -not $_.ForestTransitive "
+      "-and -not $_.SIDFilteringQuarantined }) | "
+      "ForEach-Object { netdom trust $d /domain:$($_.Name) /quarantine:yes }"],
+     [], confirm=True, reaudit=True,
+     warning="SIDs from the trusted domain that fall outside its own domain SID are dropped; an application "
+             "that authorises a migrated SID across that trust stops working.")
+_add("4.11", "Stop forest trusts from forwarding TGTs",
+     ["$d = (Get-ADDomain).DNSRoot; "
+      "@(Get-ADTrust -Filter * | Where-Object { $_.ForestTransitive -and $_.TGTDelegation }) | "
+      "ForEach-Object { netdom trust $d /domain:$($_.Name) /EnableTGTDelegation:No }"],
+     [], confirm=True, reaudit=True,
+     warning="A resource in the trusted forest that relies on the forwarded TGT (resource-based constrained "
+             "delegation across the trust) stops impersonating users.")
+
+# What no statement can decide: a version to replace, and a coverage the
+# directory only reaches after every machine has refreshed policy and rotated.
 _MANUAL = {
-    "1.3": "Reduce Domain Admins to the accounts that administer domain controllers.",
-    "1.8": "Change privileged account passwords.",
-    "1.10": "Add privileged user accounts to Protected Users after testing their logons.",
-    "1.12": "Move SPNs off privileged accounts onto gMSAs.",
-    "2.6": "Move services to group Managed Service Accounts.",
-    "2.9": "Disable the inactive user accounts after confirming with their owners.",
-    "2.10": "Disable the inactive computer accounts.",
     "2.11": "Upgrade or retire computers on unsupported Windows.",
-    "3.3": "Review constrained delegation with protocol transition.",
     "4.3": "Replace domain controllers older than Windows Server 2016.",
-    "4.7": "Run Update-LapsADSchema and deploy Windows LAPS.",
-    "4.8": "Apply the Windows LAPS policy to every computer OU.",
-    "4.9": "Delete the Group Policy Preferences items that store passwords, then change those passwords.",
-    "4.10": "Enable SID filtering: netdom trust ... /quarantine:yes (needs the trusted domain's credentials).",
-    "4.11": "Disable TGT delegation: netdom trust ... /EnableTGTDelegation:No (needs the trusted domain's "
-            "credentials).",
+    "4.8": "Apply the Windows LAPS policy to every computer OU; coverage is what the machines report back, "
+           "not a value written here.",
 }
 for _n, _desc in _MANUAL.items():
     TEMPLATES.manual(f"AD-DOM-{_n}", _desc)

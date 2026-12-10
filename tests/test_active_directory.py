@@ -269,9 +269,14 @@ class TestTemplates:
     def test_every_automated_fix_verifies(self):
         for cid, t in TEMPLATES.templates.items():
             if not t.manual_only:
-                assert t.statements and t.verify_statements, cid
+                assert t.statements, cid
+                # A fix whose remediation is a change to the directory is judged by
+                # running the audit's own query again; one that writes a value is
+                # judged by reading that value back.
+                assert t.verify_statements or t.verify_by_reaudit, cid
                 joined = " ".join(t.verify_statements)
-                assert "PASS" in joined and "FAIL" in joined, cid
+                if t.verify_statements:
+                    assert "PASS" in joined and "FAIL" in joined, cid
 
     def test_krbtgt_reset_never_prints_the_password(self):
         stmt = TEMPLATES.statements("AD-DOM-2.1", {"CONFIRM": "yes"})[0]
@@ -279,6 +284,74 @@ class TestTemplates:
         assert "Write-Output" not in stmt
         assert not re.search(r";\s*\$p\s*(;|$)", stmt), "the generated password must not be emitted"
 
+
+class TestDirectoryObjectFixes:
+    """The controls the audit decides with a query over the directory. Each fix
+    writes to the objects that query reads and is judged by running it again, so
+    the statement and the check cannot drift apart."""
+
+    FIXED = ("1.3", "1.8", "1.10", "1.12", "2.6", "2.9", "2.10", "3.3", "4.7", "4.9", "4.10", "4.11")
+    # 4.7 is read back from the schema, which is cheaper than a second audit and
+    # says exactly the same thing; the other eleven are counted by a query.
+    REAUDIT = ("1.3", "1.8", "1.10", "1.12", "2.6", "2.9", "2.10", "3.3", "4.9", "4.10", "4.11")
+
+    def test_every_scored_domain_rule_has_a_fix_or_is_documented(self):
+        from app.modules.active_directory import hardening as H
+        gaps = {r.section for r in R.all_rules()
+                if r.id.startswith("AD-DOM-") and not TEMPLATES.has_fix(r.id)}
+        assert gaps == set(H._MANUAL)
+
+    @pytest.mark.parametrize("n", FIXED)
+    def test_the_fix_writes_to_the_directory_and_verifies(self, n):
+        t = TEMPLATES.get(f"AD-DOM-{n}")
+        assert t.statements and not t.manual_only, n
+        assert t.verify_by_reaudit or t.verify_statements, n
+        assert t.warning, n
+        assert t.statements[0].startswith("Import-Module ActiveDirectory; "), n
+
+    @pytest.mark.parametrize("n", REAUDIT)
+    def test_the_fix_is_judged_by_running_the_audits_query_again(self, n):
+        t = TEMPLATES.get(f"AD-DOM-{n}")
+        assert t.verify_by_reaudit and not t.verify_statements, n
+
+    @pytest.mark.parametrize("n", FIXED)
+    def test_a_fix_with_a_side_effect_needs_a_confirmation(self, n):
+        check_id = f"AD-DOM-{n}"
+        assert not TEMPLATES.auto_fixable(check_id), n
+        assert "CONFIRM" in TEMPLATES.missing(check_id, {}), n
+        assert TEMPLATES.categorize([check_id])["needs_params"] == [check_id], n
+
+    def test_the_operator_names_the_accounts_that_keep_domain_admins(self):
+        check_id = "AD-DOM-1.3"
+        assert TEMPLATES.missing(check_id, {}) == ["DOMAIN_ADMIN_KEEP", "CONFIRM"]
+        stmt = TEMPLATES.statements(check_id, {"DOMAIN_ADMIN_KEEP": "admin-a,admin-b", "CONFIRM": "yes"})[0]
+        assert "@('admin-a,admin-b' -split ',')" in stmt
+        # a name that could leave the quoted literal is refused before it reaches the DC
+        with pytest.raises(ParameterSecurityError):
+            TEMPLATES.statements(check_id, {"DOMAIN_ADMIN_KEEP": "admin'; Remove-ADUser x; '", "CONFIRM": "yes"})
+
+    def test_the_password_rotation_never_emits_the_new_password(self):
+        stmt = TEMPLATES.statements("AD-DOM-1.8", {"CONFIRM": "yes"})[0]
+        assert "Set-ADAccountPassword" in stmt and "RandomNumberGenerator" in stmt
+        assert "Write-Output" not in stmt
+        assert "$p }" in stmt, "the generated password must be consumed by the reset, not emitted"
+
+    def test_the_laps_schema_change_is_marked_irreversible(self):
+        t = TEMPLATES.get("AD-DOM-4.7")
+        assert t.irreversible
+        assert "Update-LapsADSchema" in t.statements[0]
+        assert "PASS" in " ".join(t.verify_statements)
+
+    def test_the_gpp_fix_removes_the_attribute_and_says_the_password_is_known(self):
+        stmt = TEMPLATES.statements("AD-DOM-4.9", {"CONFIRM": "yes"})[0]
+        assert "RemoveAttribute('cpassword')" in stmt
+        assert "cpassword decrypts with a published key" in TEMPLATES.get("AD-DOM-4.9").warning
+
+    def test_the_trust_fixes_name_the_trust_they_change(self):
+        for n, flag in (("4.10", "/quarantine:yes"), ("4.11", "/EnableTGTDelegation:No")):
+            stmt = TEMPLATES.statements(f"AD-DOM-{n}", {"CONFIRM": "yes"})[0]
+            assert "Get-ADTrust -Filter *" in stmt and flag in stmt, n
+            assert "/domain:$($_.Name)" in stmt, n
 
 # ── end to end through the engine, against a simulated DC ─────────────────
 
@@ -442,9 +515,9 @@ class TestIntegration:
         from app.modules.hardening.harden_all.families import get_family
         fam = get_family(DeviceType.ACTIVE_DIRECTORY)
         assert fam.label == "Active Directory" and fam.capabilities.backup
-        assert fam.categorize(["AD-CIS-2.3.5.3", "AD-DOM-2.1", "AD-DOM-4.11"]) == {
+        assert fam.categorize(["AD-CIS-2.3.5.3", "AD-DOM-2.1", "AD-DOM-2.11"]) == {
             "auto_fixable": ["AD-CIS-2.3.5.3"], "needs_params": ["AD-DOM-2.1"],
-            "not_supported": ["AD-DOM-4.11"]}
+            "not_supported": ["AD-DOM-2.11"]}
         assert "CONFIRM" in fam.aggregate(["AD-DOM-2.1"])
 
     def test_scheduling_knows_the_technology(self):
