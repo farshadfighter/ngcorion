@@ -126,11 +126,30 @@ _add("DN-1", "Register DNS records with the dedicated account the operator names
      warning="Records the server registered with its computer account stay owned by that account until they "
              "expire; the new account can only change records it created.")
 
+# A nearly exhausted scope is enlarged to the end address the operator names.
+# The address has to be inside the scope's own subnet: the cmdlet refuses one
+# that is not, and the run then reports the refusal instead of a change.
+TEMPLATES.param(ParamMeta(
+    name="SCOPE_ID", input_type="text", label="Scope to enlarge",
+    description="The address that identifies the scope, as Get-DhcpServerv4Scope prints its ScopeId.",
+    required=True, validation=r"\d{1,3}(\.\d{1,3}){3}", placeholder="10.0.10.0"))
+TEMPLATES.param(ParamMeta(
+    name="END_RANGE", input_type="text", label="New last address",
+    description="The new last address of that scope. It must lie in the scope's subnet and outside any "
+                "exclusion range, or the server refuses it.",
+    required=True, validation=r"\d{1,3}(\.\d{1,3}){3}", placeholder="10.0.10.200"))
+
+_add("AV-3", "Enlarge the scope the operator names to the last address given",
+     "Set-DhcpServerv4Scope -ScopeId '{SCOPE_ID}' -EndRange '{END_RANGE}'",
+     "", params=["SCOPE_ID", "END_RANGE"], confirm=True, reaudit=True,
+     warning="Every address between the old and the new end starts being leased at once, so this is only "
+             "safe when that part of the subnet is free. A scope that sits inside a failover relationship "
+             "has to be changed on the partner too, or the two servers hand out overlapping ranges.")
+
 for _rid, _desc in {
     "AC-3": "Move the DHCP role off the domain controller; removing a role needs a restart and a decision about "
             "where the scopes go.",
     "AC-4": "Move the DHCP role to Windows Server 2016 or later.",
-    "AV-3": "Enlarge the nearly exhausted scopes or shorten their leases.",
 }.items():
     TEMPLATES.manual(f"DHCP-{_rid}", _desc)
 for _n in range(1, 6):

@@ -62,6 +62,22 @@ _cmds("2.7", "Restrict SSH to the management network",
       ["set ssh server allowed-client {MGMT_PREFIX}"], params=["MGMT_PREFIX"],
       warning="A prefix that does not include this session's source ends it.")
 _cmds("3.3", "Time out idle sessions", ["set session timeout 10"])
+# 3.2: the audit reads the password-controls lines, so the fix writes them. The
+# length is the operator's decision; the rest are the values the benchmark asks
+# for and do not depend on this site.
+TEMPLATES.param(ParamMeta(
+    name="MIN_PASSWORD_LENGTH", input_type="number", label="Minimum password length",
+    description="Characters an administrator password needs at least (8-64). Individual users' "
+                "existing passwords keep working until they are changed.",
+    min_value=8, max_value=64, default="12"))
+_cmds("3.2", "Configure the administrator password policy",
+      ["set password-controls length {MIN_PASSWORD_LENGTH}",
+       "set password-controls complexity 4",
+       "set password-controls history 5"],
+      params=["MIN_PASSWORD_LENGTH"],
+      warning="Applies when a password is set or changed. Older Gaia builds name these "
+              "sub-commands differently and reject them; the policy then stays as it was and the "
+              "control reports that it did not land.")
 _cmds("3.4", "Authenticate administrators against TACACS+",
       ["set aaa tacacs-servers priority 1 {TACACS_SERVER}"], params=["TACACS_SERVER"])
 _cmds("4.1", "Send audit logs to a remote server",
@@ -84,7 +100,6 @@ TEMPLATES.manual("GAIA-1.2", "Change the default admin password and remove unuse
 TEMPLATES.manual("GAIA-2.4", "Restrict management access to the management prefixes in the "
                              "firewall policy.")
 TEMPLATES.manual("GAIA-3.1", "Give every account a password.")
-TEMPLATES.manual("GAIA-3.2", "Configure the password policy (length, history, complexity).")
 TEMPLATES.manual("GAIA-3.5", "Give each administrator their own account and remove generic ones.")
 TEMPLATES.manual("GAIA-3.6", "Assign the adminRole or a narrower role.")
 TEMPLATES.manual("GAIA-3.7", "Require MFA for every administrator through the AAA server.")

@@ -28,6 +28,12 @@ TEMPLATES.param(ParamMeta(
     description="Characters an administrator password needs at least (12-20).", required=True,
     min_value=12, max_value=20, placeholder="14"))
 
+TEMPLATES.param(ParamMeta(
+    name="HOSTNAME", input_type="text", label="Device host name",
+    description="The name this firewall answers to, which says what it does rather than shipping with the "
+                "default. A single DNS label or a fully qualified name.",
+    required=True, validation=r"[A-Za-z0-9]([A-Za-z0-9.-]{0,61}[A-Za-z0-9])?", placeholder="edge-fw-01"))
+
 WAN = "SFOS:zone type=WAN "
 _ACCESS_WARNING = ("Applies to the WAN zone. If this server reaches the firewall's API through the WAN, the API "
                    "connection is cut too - make sure it comes from a LAN or management zone, or through a VPN.")
@@ -66,6 +72,14 @@ _add("3.7", "Log traffic on every allow rule", ["SFOS:rules-log"],
      warning="Log volume grows with the traffic those rules allow.")
 _add("4.1", "Turn on Advanced Threat Protection", ["SFOS:set ATP - ThreatProtectionStatus=Enable"])
 
+# 1.1.10 is the name the device reports; the audit rejects the shipped default,
+# so the operator supplies the name the firewall should carry.
+_add("1.1.10", "Name the firewall",
+     ["SFOS:set AdminSettings HostnameSettings/HostName={HOSTNAME}"],
+     params=["HOSTNAME"],
+     warning="The appliance reports the new name in its logs, notifications, VPN and certificate requests; "
+             "a monitoring system that finds it by the old name has to be told the new one.")
+
 _GUIDANCE = {
     "1.1.3": "Administration > Time: synchronise with at least two NTP servers.",
     "1.1.4": "Remote access > SSL VPN: select a CA-signed certificate, not the appliance default.",
@@ -76,7 +90,6 @@ _GUIDANCE = {
     "1.1.8": "Authentication > One-time password: enable OTP for web admin and SSL VPN after issuing tokens to "
              "every administrator.",
     "1.1.9": "Give the built-in admin account a token, or disable it and use named accounts with MFA.",
-    "1.1.10": "Admin and user settings: set a host name that describes the device's role.",
     "1.2.1": "Administration > SNMP: remove v1/v2c communities; add SNMPv3 users with SHA and AES.",
     "1.2.2": "Administration > Notification settings: configure the mail server and administrator address.",
     "2.1": "Rules and policies: put a user or group match on the rules that grant access to sensitive networks.",

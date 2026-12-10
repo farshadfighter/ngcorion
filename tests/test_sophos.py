@@ -38,7 +38,8 @@ import sophos_sample as S  # noqa: E402
 from fake_sophos import FakeSophos  # noqa: E402
 
 DUMP = (Path(__file__).parent / "mock_data" / "sophos" / "sfos20_fw01_sample_dump.txt").read_text()
-PARAMS = {"CONFIRM": "yes", "LOCKOUT_ATTEMPTS": "5", "MIN_PASSWORD_LENGTH": "14"}
+PARAMS = {"CONFIRM": "yes", "LOCKOUT_ATTEMPTS": "5", "MIN_PASSWORD_LENGTH": "14",
+          "HOSTNAME": "fw01.corp.example.com"}
 
 
 @pytest.fixture
@@ -287,9 +288,9 @@ class TestTemplates:
         assert set(TEMPLATES.templates) == expected
         v22 = [cid for cid, t in TEMPLATES.templates.items()
                if not t.manual_only and cid in {r.id for r in R.build_rules()}]
-        assert len(v22) == 8
+        assert len(v22) == 9
         assert all(TEMPLATES.templates[c].verify_statements == [f"SFOS:check {c}"] for c in v22)
-        for rid in ("SOPHOS-1.1.8", "SOPHOS-1.2.1", "SOPHOS-5.4", "SOPHOS-1.1.10"):
+        for rid in ("SOPHOS-1.1.8", "SOPHOS-1.2.1", "SOPHOS-5.4"):
             assert TEMPLATES.templates[rid].manual_only
 
     def test_parameters(self):

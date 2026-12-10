@@ -243,6 +243,32 @@ _add("5.5.1", "Use AES-GCM ciphers and a SHA-256 digest on every OpenVPN server"
              "not connect after this change.",
      params=["CONFIRM"], confirm=True, reload=True)
 
+# 5.4.3: the audit looks for a TLS key on every OpenVPN server, so the fix has to
+# put a real key there - a tls_type without a key makes the tunnel fail to start.
+# The key is generated on the device, kept base64-encoded in config.xml the way
+# pfSense stores it, and every client's configuration has to carry the same key.
+_add("5.4.3", "Give every OpenVPN server a TLS key",
+     ["if (empty($config['openvpn']['openvpn-server'])) {",
+      "  fwrite(STDERR, 'this device has no OpenVPN server to change'); exit(1);",
+      "}",
+      "$n = 0;",
+      "foreach ($config['openvpn']['openvpn-server'] as $i => $s) {",
+      "  if (!empty($s['tls']) || !empty($s['tls_type'])) { continue; }",
+      "  $f = tempnam('/tmp', 'ngcorion-tls');",
+      "  exec('/usr/local/sbin/openvpn --genkey secret ' . escapeshellarg($f) . ' 2>&1', $out, $rc);",
+      "  if ($rc !== 0 || !is_readable($f) || filesize($f) < 100) {",
+      "    @unlink($f); fwrite(STDERR, 'openvpn --genkey failed: ' . implode(' ', $out)); exit(1);",
+      "  }",
+      "  $config['openvpn']['openvpn-server'][$i]['tls'] = base64_encode(file_get_contents($f));",
+      "  $config['openvpn']['openvpn-server'][$i]['tls_type'] = 'auth';",
+      "  unlink($f); $n++;",
+      "}",
+      "if ($n === 0) { echo 'every OpenVPN server already carries a TLS key'; }"],
+     warning="Every client's configuration has to carry the same key, or its tunnel stops connecting "
+             "as soon as this reloads. The key is stored in config.xml, so every backup of the "
+             "configuration now holds a secret.",
+     confirm=True, reload=True)
+
 _add("6.1", "Send the logs to a remote syslog server",
      ["if (!is_array($config['syslog'])) { $config['syslog'] = array(); }",
       "$config['syslog']['enable'] = '';",
@@ -269,7 +295,6 @@ _GUIDANCE = {
     "5.1.3": "Install NET-SNMP and configure SNMPv3 users; remove every v1/v2c community.",
     "5.4.1": "System > User Manager > Authentication Servers: authenticate VPN users against the directory.",
     "5.4.2": "VPN > OpenVPN: select a CA-signed certificate instead of the default one.",
-    "5.4.3": "VPN > OpenVPN > Servers: enable TLS key and TLS crypt.",
 }
 
 from . import rules as R  # noqa: E402 - the guidance follows the rule ids

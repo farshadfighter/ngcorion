@@ -237,9 +237,24 @@ def test_a_control_that_needs_a_secret_or_a_decision_stays_manual():
 
     # These need a decision or a fact the product does not hold: which directory
     # to bind to, which certificate, which rules the firewall should have.
-    for check_id in ("PFSENSE-2.2", "PFSENSE-3.4", "PFSENSE-4.1.1",
-                     "PFSENSE-5.4.3"):
+    for check_id in ("PFSENSE-2.2", "PFSENSE-3.4", "PFSENSE-4.1.1"):
         assert TEMPLATES.get(check_id).manual_only, check_id
+
+
+def test_the_openvpn_tls_key_is_minted_on_the_device():
+    """5.4.3 asks for a TLS key on every OpenVPN server. The key is not a secret
+    the operator holds - the device generates it - so the fix mints it there and
+    stores it the way pfSense stores one. Every client has to be given the same
+    key, which is why the fix asks for a confirmation and says so."""
+    from app.modules.pfsense.hardening import TEMPLATES
+
+    template = TEMPLATES.get("PFSENSE-5.4.3")
+    assert not template.manual_only and template.verify_by_reaudit
+    assert template.parameters == ["CONFIRM"]
+    statement = template.statements[0]
+    assert "openvpn --genkey" in statement
+    assert "base64_encode" in statement
+    assert template.warning and "client" in template.warning.lower()
 
 
 def test_remote_logging_is_a_setting_the_product_writes():
