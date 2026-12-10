@@ -52,6 +52,7 @@ DOCS = [
     ("docs/SECURITY_TARGET.md", "NGCorion-Security-Target-fa.pdf", "NGC-ASE-ST"),
     ("docs/fa/PRODUCT_OVERVIEW.md", "NGCorion-Product-Overview-fa.pdf", "NGC-INT-OVR"),
     ("docs/fa/TRAINING_GUIDE.md", "NGCorion-Training-Course-fa.pdf", "NGC-INT-TRN"),
+    ("docs/fa/CHANGES_2.5_TO_2.9.md", "NGCorion-Changes-2.5-to-2.9-fa.pdf", "NGC-INT-CHG"),
 ]
 
 
