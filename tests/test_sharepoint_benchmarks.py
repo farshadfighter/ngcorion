@@ -157,3 +157,68 @@ def test_a_missing_section_is_not_read_as_compliant():
         if rule.manual:
             continue
         assert rule.check_fn(empty) is False, rule.id
+
+
+# ── the fixes ────────────────────────────────────────────────────────────────
+
+# control key -> a fragment the fix must carry because that is what the audit reads
+_FIX_READS = {
+    "1.1": "ISAPI\\SharePointEmailws.asmx",
+    "1.2": "AddSslCertificate",
+    "1.3": "system.webServer/security/ipSecurity",
+    "1.4": "anonymousAuthentication",
+    "2.2": "WSS_ADMIN_WPG",
+    "3.7": "system.webServer/serverRuntime",
+    "3.8": "MySiteHostLocation",
+    "4.3": "windowsAuthentication/providers",
+    "6.2": "AddSslCertificate",
+    "6.3": "FormDigestSettings.Expires",
+    "7.1": "MaxZoneParts",
+    "7.3": "PageParserPaths",
+    "7.4": "AllowPageLevelTrace",
+}
+
+
+def test_every_scored_control_the_dump_decides_has_a_fix():
+    """A control the audit scores has to be fixable from the product. What stays
+    manual is what needs a decision the dump cannot make.
+    """
+    from app.modules.sharepoint.hardening import TEMPLATES
+
+    for rule in R.all_rules():
+        if rule.manual:
+            continue
+        template = TEMPLATES.get(rule.id)
+        assert not template.manual_only, rule.id
+        assert template.verify_by_reaudit, rule.id
+
+
+def test_a_fix_writes_the_setting_the_audit_reads():
+    from app.modules.sharepoint.hardening import TEMPLATES
+
+    params = {"CERT_THUMBPRINT": "A" * 40, "CA_ALLOWED_RANGES": "10.0.0.0/24",
+              "CONNECTION_TIMEOUT_SECONDS": "120", "MAX_BANDWIDTH": "10485760",
+              "MAX_CONNECTIONS": "1000"}
+    for gate in ("2016", "2019"):
+        for sec, fragment in _FIX_READS.items():
+            check_id = f"SP-{gate}-{sec}"
+            statements = TEMPLATES.statements(check_id, params)
+            assert statements, check_id
+            assert fragment in statements[0], (check_id, fragment)
+
+
+def test_a_fix_that_needs_a_value_refuses_a_bad_one():
+    from app.modules.sharepoint.hardening import TEMPLATES
+
+    assert TEMPLATES.validate("SP-2019-6.2", {"CERT_THUMBPRINT": "not-a-thumbprint"})
+    assert TEMPLATES.validate("SP-2019-6.2", {"CERT_THUMBPRINT": "A" * 40}) is None
+    # A value that is not an address cannot become an IP restriction entry.
+    assert TEMPLATES.validate("SP-2019-1.3", {"CA_ALLOWED_RANGES": "all"})
+    assert TEMPLATES.validate("SP-2019-1.3", {"CA_ALLOWED_RANGES": "10.0.0.0/24,10.1.1.5"}) is None
+
+
+def test_a_destructive_fix_says_what_it_costs():
+    from app.modules.sharepoint.hardening import TEMPLATES
+
+    for sec in ("1.1", "1.3", "4.3", "6.2", "7.1", "7.3"):
+        assert TEMPLATES.get(f"SP-2019-{sec}").warning, sec

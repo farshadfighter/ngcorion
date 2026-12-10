@@ -91,7 +91,12 @@ Get-SPProfileServiceApplication -ErrorAction SilentlyContinue |
 
 _LOCALGROUPS = _SP + """
 $acct = (Get-SPFarm).DefaultServiceAccount.Name
-Get-LocalGroup -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'WSS_*' } |
+# The WSS_* groups the farm account belongs to, and the privileged local groups it
+# must not belong to: "minimum privileges" is decided by both.
+$priv = @('Administrators', 'Backup Operators', 'Remote Desktop Users', 'Power Users',
+          'Hyper-V Administrators', 'Distributed COM Users')
+Get-LocalGroup -ErrorAction SilentlyContinue |
+Where-Object { $_.Name -like 'WSS_*' -or $priv -contains $_.Name } |
 ForEach-Object {
   $g = $_.Name
   try {
