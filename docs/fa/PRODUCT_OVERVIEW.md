@@ -207,23 +207,41 @@ IP، سیستم‌عامل، مکان یا ناحیهٔ ریسک)، پوشش م�
 
 | دسته | فناوری | نسخه‌ها | اتصال | معیار مرجع |
 |---|---|---|---|---|
-| شبکه و امنیت | Cisco IOS | — | SSH | CIS Cisco IOS 15 Benchmark |
-| شبکه و امنیت | FortiGate (با پشتیبانی از VDOM) | — | SSH | CIS FortiGate Benchmark |
-| شبکه و امنیت | Sophos Firewall | — | HTTPS API | راهنمای مقاوم‌سازی Sophos |
-| سرور و سیستم‌عامل | Windows Server | 2016، 2022، 2025 | WinRM | CIS Microsoft Windows Server |
-| سرور و سیستم‌عامل | Linux | Ubuntu 20.04/22.04/24.04 LTS؛ Red Hat 8/9/10؛ Rocky Linux 8/9/10 | SSH | CIS برای هر توزیع |
+| شبکه و امنیت | Cisco IOS / IOS XE | IOS 15؛ IOS XE 16.x و 17.x | SSH | CIS Cisco IOS 15 v4.1.1، IOS XE 16.x v2.2.0، IOS XE 17.x v2.2.2 |
+| شبکه و امنیت | Cisco NX-OS | — | SSH | CIS Cisco NX-OS v1.2.1 |
+| شبکه و امنیت | Cisco IOS XR | 7.x | SSH | CIS Cisco IOS XR 7.x v1.0.1 |
+| شبکه و امنیت | Juniper Junos | — | SSH | CIS Juniper OS v2.1.0 |
+| شبکه و امنیت | Palo Alto PAN-OS | 10، 11 | SSH | CIS PAN-OS 10 v1.3.0، PAN-OS 11 v1.2.1 |
+| شبکه و امنیت | FortiGate (با پشتیبانی از VDOM) | — | SSH | CIS FortiGate Benchmark (۵۳ توصیه) |
+| شبکه و امنیت | Sophos Firewall | 21، 22 | HTTPS API | CIS Sophos Firewall v21 v1.0.0، v22 v1.0.0 |
+| شبکه و امنیت | F5 BIG-IP | — | SSH | CIS F5 BIG-IP v1.0.0 |
+| شبکه و امنیت | Check Point Gaia | — | SSH | CIS Check Point Firewall Benchmark |
+| شبکه و امنیت | Huawei VRP | — | SSH | CIS Huawei VRP Benchmark |
+| شبکه و امنیت | H3C Comware | — | SSH | CIS H3C Comware Benchmark |
+| شبکه و امنیت | MikroTik RouterOS | — | SSH | CIS MikroTik RouterOS Benchmark |
+| شبکه و امنیت | pfSense | — | SSH | CIS pfSense v1.1.1 |
+| سرور و سیستم‌عامل | Windows Server | 2008 R2، 2012، 2012 R2، 2016، 2019، 2022، 2025 | WinRM | CIS Microsoft Windows Server، نسخهٔ خود دستگاه |
+| سرور و سیستم‌عامل | Linux | Ubuntu 20.04/22.04/24.04/26.04 LTS؛ Red Hat 8/9/10؛ Rocky Linux 8/9/10؛ Oracle Linux 8/9 | SSH | CIS برای هر توزیع، به‌علاوهٔ STIG برای RHEL 8/9 |
+| سرور و سیستم‌عامل | VMware ESXi | 6.7، 7.0، 8.0، 9.0 | SSH | CIS VMware ESXi 6.7 v1.3.0 تا 9.0 v1.0.0 |
+| مجازی‌سازی | VMware vCenter | — | SSH | CIS VMware vCenter (پیکربندی appliance) |
 | ماشین مجازی | ماشین مجازی ویندوز | همان نسخه‌های Windows Server | WinRM | همان بنچمارک CIS ویندوز سرور |
 | ماشین مجازی | ماشین مجازی لینوکس | همان نسخه‌های Linux | SSH | همان بنچمارک CIS لینوکس |
-| پایگاه داده | SQL Server | 2016، 2019، 2022 | ورود SQL Server | CIS Microsoft SQL Server |
-| پایگاه داده | MongoDB | — | SSH و ورود MongoDB | CIS MongoDB |
-| پایگاه داده | MySQL 8 | — | SSH و ورود MySQL | CIS Oracle MySQL Community Server 8.0 |
-| وب | Apache | — | SSH | CIS Apache HTTP Server 2.2/2.4 |
-| وب | NGINX | — | SSH | CIS NGINX |
-| وب | IIS 10 | — | WinRM | CIS Microsoft IIS 10 |
-| کانتینر و مجازی‌سازی | Docker | — | SSH | CIS Docker |
-| کانتینر و مجازی‌سازی | Kubernetes | — | SSH | CIS Kubernetes |
-| کانتینر و مجازی‌سازی | VMware ESXi | — | SSH | CIS VMware ESXi 6.7-9.0 |
+| پایگاه داده | SQL Server | 2016، 2017، 2019، 2022، 2025 | ورود SQL Server | CIS Microsoft SQL Server 2022 v1.2.1 و نسخه‌های پیرامونش |
+| پایگاه داده | Oracle Database | 11g R2، 12c، 18c، 19c، 23ai، 26ai | SSH و ورود Oracle | CIS Oracle Database برای هر نسخه |
+| پایگاه داده | PostgreSQL | 15، 16، 17، 18 | SSH و ورود PostgreSQL | CIS PostgreSQL 15 v1.2.0 تا 18 v1.0.1 |
+| پایگاه داده | MySQL | 5.6، 5.7، 8.0، 8.4، 9.7 | SSH و ورود MySQL | CIS Oracle MySQL Enterprise Edition |
+| پایگاه داده | MariaDB | 10.6، 10.11 | SSH و ورود MariaDB | CIS MariaDB 10.6 v1.1.0، 10.11 v1.0.0 |
+| پایگاه داده | MongoDB | 6، 7، 8 | SSH و ورود MongoDB | CIS MongoDB 8 v2.0.0 (و 6 و 7) |
+| پایگاه داده | Redis | 7.0، 7.2، 7.4 | SSH و ورود Redis | CIS Redis برای هر نسخه |
+| وب | Apache HTTP Server | 2.2، 2.4 | SSH | CIS Apache 2.2 v3.6.0، Apache 2.4 v2.4.0 |
+| وب | NGINX | — | SSH | CIS NGINX v3.1.0 |
+| وب | Apache Tomcat | 7، 8، 9، 10، 10.1 | SSH | CIS Apache Tomcat v1.1.0 (10.1: v1.0.0) |
+| وب | Microsoft IIS | 10 | WinRM | CIS Microsoft IIS 10 |
+| کانتینر | Docker | — | SSH | CIS Docker v1.9.0 |
+| کانتینر | Kubernetes | کنترل‌های 1.29، چیدمان kubeadm | SSH | CIS Kubernetes v1.9.0 |
 | دایرکتوری و سرویس‌ها | Active Directory | — | WinRM | CIS Windows Server (پروفایل کنترل‌کنندهٔ دامنه) و کنترل‌های دامنه |
+| دایرکتوری و سرویس‌ها | Microsoft Exchange Server | 2019 | WinRM | CIS Microsoft Exchange Server 2019 v1.0.1 |
+| دایرکتوری و سرویس‌ها | Microsoft SharePoint Server | 2019 | WinRM | CIS Microsoft SharePoint Server 2019 |
 | دایرکتوری و سرویس‌ها | Windows DNS Server | — | WinRM | DISA STIG برای DNS ویندوز و راهنمای Microsoft |
 | دایرکتوری و سرویس‌ها | Windows DHCP Server | — | WinRM | راهنمای امنیت و استقرار Microsoft |
 
