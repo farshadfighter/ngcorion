@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import reducer, { cancelMfa, loginMfa, loginUser, sessionReplaced } from "./authSlice";
+import reducer, { cancelMfa, loginMfa, loginUser, logoutUser, sessionReplaced } from "./authSlice";
+import api from "../config/api";
 import { asciiDigits } from "../utils/digits";
 
 const session = {
@@ -38,6 +39,22 @@ describe("two-step sign-in in the auth slice", () => {
         expect(s.mfaEnrolmentDue).toBe(false);
         expect(s.token).toBe("new");
     });
+});
+
+it("starts a fresh login document even if the server is unreachable at sign-out", async () => {
+    const dispatch = vi.fn();
+    const replace = vi.fn();
+    const post = vi.spyOn(api, "post").mockRejectedValue(new Error("offline"));
+    vi.stubGlobal("window", { location: { replace } });
+    try {
+        await logoutUser()(dispatch, () => ({}), undefined);
+        expect(post).toHaveBeenCalledWith("/auth/logout", null, { timeout: 5000 });
+        expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "auth/logout" }));
+        expect(replace).toHaveBeenCalledWith("/");
+    } finally {
+        vi.unstubAllGlobals();
+        post.mockRestore();
+    }
 });
 
 describe("digits typed on a Persian keyboard", () => {

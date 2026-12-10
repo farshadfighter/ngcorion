@@ -8,7 +8,6 @@
  */
 import { useEffect } from "react";
 import { useDispatch } from "react-redux";
-import { useNavigate } from "react-router-dom";
 import { logoutUser } from "../store/authSlice";
 import { IDLE_NOTICE_KEY, idleMinutes } from "../utils/idle";
 
@@ -16,16 +15,14 @@ const EVENTS = ["mousedown", "keydown", "wheel", "touchstart"];
 
 export const IdleLogout = () => {
     const dispatch = useDispatch();
-    const navigate = useNavigate();
 
     useEffect(() => {
         let timer;
         const arm = () => {
             clearTimeout(timer);
-            timer = setTimeout(async () => {
+            timer = setTimeout(() => {
                 sessionStorage.setItem(IDLE_NOTICE_KEY, "1");
-                await dispatch(logoutUser());
-                navigate("/");
+                dispatch(logoutUser());
             }, idleMinutes() * 60 * 1000);
         };
         arm();
@@ -34,7 +31,7 @@ export const IdleLogout = () => {
             clearTimeout(timer);
             EVENTS.forEach((ev) => window.removeEventListener(ev, arm));
         };
-    }, [dispatch, navigate]);
+    }, [dispatch]);
 
     return null;
 };

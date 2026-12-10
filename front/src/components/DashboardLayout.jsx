@@ -7,7 +7,7 @@ import React, { Suspense } from 'react';
 import { useSelector, useDispatch } from "react-redux";
 import { logoutUser, mfaEnrolmentRequired, recoveryWarningSeen } from "../store/authSlice";
 import { getLicenseStatusThunk } from "../store/licenseSlice";
-import { useNavigate, useLocation, Outlet } from "react-router-dom";
+import { useLocation, Outlet } from "react-router-dom";
 import { useState, useEffect, useRef } from "react";
 import LicenseBadge from './License/LicenseBadge';
 import { HelpButton } from './HelpPanel';
@@ -30,7 +30,6 @@ import { menuFromPath } from "./sidebarMenu";
 export const DashboardLayout = () => {
     const { username, role, permissions } = useSelector((state) => state.auth);
     const dispatch = useDispatch();
-    const navigate = useNavigate();
     const { pathname } = useLocation();
     const activeMenu = menuFromPath(pathname);
 
@@ -116,10 +115,7 @@ export const DashboardLayout = () => {
     };
     const currentModule = menuToModule[activeMenu] || "";
 
-    const handleLogout = async () => {
-        await dispatch(logoutUser());
-        navigate("/");
-    };
+    const handleLogout = () => dispatch(logoutUser());
 
     const pageTitles = {
         "dashboard":           t("Dashboard"),

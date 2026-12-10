@@ -84,6 +84,9 @@ export const logoutUser = createAsyncThunk("auth/logoutUser", async (_, { dispat
         // already invalid or unreachable: nothing more to revoke
     }
     dispatch(authSlice.actions.logout());
+    // The store holds data from the signed-in user, and pending requests can still complete.
+    // Begin sign-in in a fresh document rather than reusing either across accounts.
+    window.location.replace("/");
 });
 
 export const verifyToken = createAsyncThunk(
