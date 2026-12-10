@@ -45,6 +45,10 @@ TEMPLATES.param(ParamMeta(
     description="The group the account is moved to.", default="read",
     options=["read", "write", "full"]))
 TEMPLATES.param(ParamMeta(
+    name="SCHEDULER", input_type="text", label="Scheduled entry",
+    description="The scheduler entry the finding names.",
+    placeholder="backup-nightly", validation=r"[A-Za-z0-9_.-]{1,64}"))
+TEMPLATES.param(ParamMeta(
     name="DISCOVERY_LIST", input_type="text", label="Discovery interface list",
     description="The interface list neighbour discovery is limited to.", default="LAN",
     validation=r"[A-Za-z0-9_-]{1,64}"))
@@ -123,11 +127,23 @@ _cmds("8.1", "Drop input by default and accept management from the management pr
       warning="The accept rule is added after any existing rules; a drop above it would end "
               "this session. Review the input chain first.")
 
+# ── 3. accounts ───────────────────────────────────────────────────────────
+_cmds("3.3", "Remove an account every administrator shares",
+      ["/user remove {USER}"], params=["USER"],
+      warning="The account and everything it owns disappear from the device. Create the individual accounts "
+             "the administrators will use first, and check that this is not the account this run is using: "
+             "removing it ends the session.")
+
+# ── 8. scheduled scripts ──────────────────────────────────────────────────
+_cmds("8.2", "Stop a scheduled entry from running unattended",
+      ["/system scheduler disable {SCHEDULER}"], params=["SCHEDULER"],
+      warning="The task stops running until it is enabled again. Disabling keeps the script and its schedule "
+             "so it can be reviewed, which removing them would not.")
+
 # ── beyond a command ──────────────────────────────────────────────────────
 TEMPLATES.manual("MIKROTIK-1.1", "Upgrade to a supported RouterOS release (7.x or newer).")
 TEMPLATES.manual("MIKROTIK-1.2", "Set a strong password for admin at first login.")
 TEMPLATES.manual("MIKROTIK-3.1", "Give operators the read or write group instead of full.")
-TEMPLATES.manual("MIKROTIK-3.3", "Give each administrator their own account and remove generic ones.")
 TEMPLATES.manual("MIKROTIK-3.5", "Configure the remote authentication server.")
 TEMPLATES.manual("MIKROTIK-5.2", "Enable SNMPv3 with SHA authentication and AES encryption.")
 TEMPLATES.manual("MIKROTIK-7.1", "Limit neighbour discovery to the trusted interfaces.")

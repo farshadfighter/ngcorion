@@ -136,8 +136,6 @@ TEMPLATES.manual("REDIS-1.3", "Run Redis under a dedicated account so a compromi
 TEMPLATES.manual("REDIS-2.3", "Firewall the Redis port to the application hosts only.")
 TEMPLATES.manual("REDIS-2.4", "Set unixsocket /run/redis/redis.sock and unixsocketperm 700 so local "
                               "clients need no TCP listener.")
-TEMPLATES.manual("REDIS-3.4", "Replace '~* &* +@all' in each ACL user with the key patterns and "
-                              "commands that user needs.")
 TEMPLATES.manual("REDIS-4.4", "Grant SCAN instead of KEYS; KEYS blocks the server on a large keyspace.")
 TEMPLATES.manual("REDIS-5.2", "Set logfile (or run under systemd and read the journal).")
 TEMPLATES.manual("REDIS-5.3", "Decide persistence on purpose: appendonly yes for durability, or no "
@@ -182,6 +180,29 @@ TEMPLATES.add(HardeningTemplate(
     parameters=["REDIS_MIN_REPLICAS"],
     warning="A master with no healthy replica stops accepting writes once this is 1 or more. "
             "A standalone instance must keep it at 0.",
+))
+
+# ── ACL users ────────────────────────────────────────────────────────────
+
+for _name, _label, _description, _example, _pattern in (
+        ("ACL_USER", "ACL user", "The ACL user the finding names.", "app", r"[A-Za-z0-9_.-]{1,64}"),
+        ("ACL_KEY_PATTERN", "Key pattern",
+         "The keys this user is allowed to touch; everything else is refused.", "app:*",
+         r"[A-Za-z0-9_.:*?-]{1,200}")):
+    TEMPLATES.param(ParamMeta(
+        name=_name, input_type="text", label=_label, description=_description,
+        required=True, validation=_pattern, placeholder=_example))
+
+TEMPLATES.add(HardeningTemplate(
+    check_id="REDIS-3.4",
+    description="Give an ACL user its own key pattern instead of every key",
+    statements=["REDIS:ACL SETUSER {ACL_USER} resetkeys ~{ACL_KEY_PATTERN}"],
+    verify_statements=["REDIS:ACL GETUSER {ACL_USER}"],
+    verify_absent="~*",
+    parameters=["ACL_USER", "ACL_KEY_PATTERN"],
+    warning="The user loses every key outside the pattern named here, so a client that reads or writes "
+            "another key starts failing. The change is live in memory; it survives a restart only when "
+            "the server reads an ACL file and 'ACL SAVE' is run against it.",
 ))
 
 # ── the default user's password ──────────────────────────────────────────

@@ -246,4 +246,6 @@ def test_every_automatic_fix_verifies_with_a_pass_or_fail_signal():
         # check prefixes turns the setting (or the ACL) into that signal.
         assert any(prefix in joined for prefix in
                    ("REDIS_CHECK:", "REDIS_ACLCHECK:")) or (
-            "PASS" in joined and "FAIL" in joined), template.check_id
+            "PASS" in joined and "FAIL" in joined) or (
+            # a raw command whose output is judged by what it must not contain
+            template.verify_absent is not None), template.check_id

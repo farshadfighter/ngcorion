@@ -164,7 +164,9 @@ _add("8.1", "Limit VTY access with an ACL",
 TEMPLATES.manual("H3C-1.1", "Upgrade to a supported Comware release (7.x or newer).")
 TEMPLATES.manual("H3C-1.2", "Remove the factory account and set an administrative password.")
 TEMPLATES.manual("H3C-3.4", "Give operators level 1-14 instead of network-admin.")
-TEMPLATES.manual("H3C-3.6", "Give each administrator their own account and remove generic ones.")
+_add("3.6", "Remove an account every administrator shares",
+     "undo local-user {USER}", params=["USER"],
+     warning="The account is deleted from the device, with everything it owns. Create the individual accounts the administrators will use first, and check that this is not the account this run is using: removing it ends the session.")
 TEMPLATES.manual("H3C-7.2", "Shut down every interface that is not in use.")
 TEMPLATES.manual("H3C-8.2", "Export the configuration to the management server nightly.")
 TEMPLATES.manual("H3C-8.3", "Track H3C's security advisories for the installed release.")

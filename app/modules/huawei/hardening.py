@@ -167,7 +167,9 @@ _add("8.1", "Limit VTY access with an ACL",
 TEMPLATES.manual("HUAWEI-1.1", "Upgrade to a supported VRP release.")
 TEMPLATES.manual("HUAWEI-1.2", "Remove the factory account and set an administrative password.")
 TEMPLATES.manual("HUAWEI-3.4", "Give operators privilege level 1-14 instead of 15.")
-TEMPLATES.manual("HUAWEI-3.6", "Give each administrator their own account and remove generic ones.")
+_add("3.6", "Remove an account every administrator shares",
+     "undo local-user {USER}", params=["USER"],
+     warning="The account is deleted from the device, with everything it owns. Create the individual accounts the administrators will use first, and check that this is not the account this run is using: removing it ends the session.")
 TEMPLATES.manual("HUAWEI-7.2", "Shut down every interface that is not in use.")
 TEMPLATES.manual("HUAWEI-8.2", "Export the configuration to the management server nightly.")
 TEMPLATES.manual("HUAWEI-8.3", "Track Huawei's security advisories for the installed release.")

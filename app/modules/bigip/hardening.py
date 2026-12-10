@@ -75,7 +75,11 @@ _cmds("5.4", "Turn off the module the device does not use",
 
 TEMPLATES.manual("BIGIP-0.1", "Upgrade to a supported BIG-IP release (16.x or newer).")
 TEMPLATES.manual("BIGIP-1.1.2", "Set a unique admin password from User Administration.")
-TEMPLATES.manual("BIGIP-2.1", "Select Remote - RADIUS for authentication only.")
+_cmds("2.1", "Authenticate administrators against RADIUS",
+      ["tmsh modify auth source type radius"],
+      warning="The RADIUS servers have to be configured before this is committed, or the next login fails: "
+             "set them first (the finding for redundant servers names them). Keep a local account open in "
+             "another session until a RADIUS login has been confirmed.")
 TEMPLATES.manual("BIGIP-2.2", "Configure at least two RADIUS servers.")
 TEMPLATES.manual("BIGIP-2.3", "Clear Fallback to Local in the remote authentication settings.")
 TEMPLATES.manual("BIGIP-4.1", "Set the GUI pre-login banner text.")
