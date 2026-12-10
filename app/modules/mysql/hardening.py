@@ -229,11 +229,6 @@ _GUIDANCE = {
                    "character-class counts (1 each).",
     "5X-SQL-MODE": "Add NO_AUTO_CREATE_USER to sql_mode in [mysqld] and restart.",
     "5X-LOG-WARNINGS": "Set log_warnings=2 in [mysqld] and restart.",
-    "5X-AUDIT-CONN": "SET PERSIST audit_log_connection_policy='ERRORS' (or ALL).",
-    "5X-AUDIT-EXCLUDE": "SET PERSIST audit_log_exclude_accounts=NULL.",
-    "5X-AUDIT-INCLUDE": "SET PERSIST audit_log_include_accounts=NULL.",
-    "5X-AUDIT-POLICY": "SET PERSIST audit_log_policy='LOGINS' (or ALL).",
-    "5X-AUDIT-ALL": "SET PERSIST audit_log_policy='ALL' so both connections and statements are audited.",
     "5X-OLD-PASSWORDS": "Set old_passwords=0 in [mysqld] and restart.",
     "5X-SECURE-AUTH": "Set secure_auth=ON in [mysqld]; accounts still on the old hash cannot log in, so rotate "
                       "their passwords first.",
@@ -421,6 +416,38 @@ _drop("MYSQL-5X-OLD-PASSWORDS", "old_passwords",
       "Stop forcing the old password hash (old_passwords=0 is the default)")
 _option("MYSQL-5X-LOG-WARNINGS", "log_warnings", "2",
         "Log aborted connections and access-denied errors")
+
+# ── the audit plugin's own settings ──────────────────────────────────────
+# The audit_log variables exist only while the plugin is loaded. Without it the
+# statement is refused, which the run reports as a failed fix rather than as a
+# setting that took.
+_add("MYSQL-5X-AUDIT-CONN", "Log every connection the audit plugin sees",
+     [sql("SET PERSIST audit_log_connection_policy = 'ALL'")],
+     [check("@@global.audit_log_connection_policy = 'ALL'")],
+     warning="Every connection attempt is written to the audit log from now on, including the "
+             "ones that fail. The log grows faster and its rotation has to keep up.")
+_add("MYSQL-5X-AUDIT-EXCLUDE", "Remove the audit log's account exclusions",
+     [sql("SET PERSIST audit_log_exclude_accounts = NULL")],
+     [check("@@global.audit_log_exclude_accounts IS NULL")])
+_add("MYSQL-5X-AUDIT-INCLUDE", "Remove the audit log's account include list",
+     [sql("SET PERSIST audit_log_include_accounts = NULL")],
+     [check("@@global.audit_log_include_accounts IS NULL")])
+_add("MYSQL-5X-AUDIT-POLICY", "Audit logins",
+     [sql("SET PERSIST audit_log_policy = 'LOGINS'")],
+     [check("@@global.audit_log_policy = 'LOGINS'")])
+_add("MYSQL-5X-AUDIT-ALL", "Audit statements as well as connections",
+     [sql("SET PERSIST audit_log_policy = 'ALL'")],
+     [check("@@global.audit_log_policy = 'ALL'")],
+     warning="Every statement is written to the audit log, not just the logins: the volume is much "
+             "larger and the log has to be rotated on a schedule.")
+_add("MYSQL-6.6", "Log every event with an audit filter bound to all users",
+     [sql("SELECT audit_log_filter_set_filter('log_all', '{ \"filter\": { \"log\": true } }')"),
+      sql("SELECT audit_log_filter_set_user('%', 'log_all')")],
+     [check("(SELECT COUNT(*) FROM mysql.audit_log_filter WHERE NAME = 'log_all') = 1 "
+            "AND (SELECT COUNT(*) FROM mysql.audit_log_user "
+            "WHERE USER = '%' AND FILTERNAME = 'log_all') = 1")],
+     warning="The filter logs every event for every account, so the audit log grows with all the "
+             "traffic the server sees.")
 
 
 for _r in R.all_rules():

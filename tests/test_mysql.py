@@ -286,7 +286,7 @@ class TestPasswordChannel:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 52
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 58
 
     def test_parameters(self):
         for rid in ("MYSQL-2.7", "MYSQL-4.2", "MYSQL-4.4", "MYSQL-4.8", "MYSQL-4.9-SQL-MODE",
@@ -299,6 +299,27 @@ class TestTemplates:
     def test_settings_use_set_persist(self):
         for rid in ("MYSQL-2.7", "MYSQL-4.4", "MYSQL-6.3", "MYSQL-7.4", "MYSQL-8.1", "MYSQL-2.15"):
             assert "SET PERSIST" in TEMPLATES.templates[rid].statements[0]
+
+    def test_the_audit_plugin_settings_are_a_statement_not_a_sentence(self):
+        """Each of these controls carried only a line of guidance, so the product
+        could audit the setting but never apply it. The value the audit reads is
+        the value the fix persists."""
+        for rid, variable in (("MYSQL-5X-AUDIT-CONN", "audit_log_connection_policy"),
+                              ("MYSQL-5X-AUDIT-EXCLUDE", "audit_log_exclude_accounts"),
+                              ("MYSQL-5X-AUDIT-INCLUDE", "audit_log_include_accounts"),
+                              ("MYSQL-5X-AUDIT-POLICY", "audit_log_policy"),
+                              ("MYSQL-5X-AUDIT-ALL", "audit_log_policy")):
+            template = TEMPLATES.get(rid)
+            assert not template.manual_only, rid
+            assert f"SET PERSIST {variable}" in TEMPLATES.statements(rid, {})[0], rid
+            assert variable in TEMPLATES.verify_statements(rid, {})[0], rid
+
+    def test_the_audit_filter_fix_binds_the_filter_the_audit_reads(self):
+        statements = TEMPLATES.statements("MYSQL-6.6", {})
+        assert "audit_log_filter_set_filter" in statements[0]
+        assert "audit_log_filter_set_user" in statements[1]
+        verify = TEMPLATES.verify_statements("MYSQL-6.6", {})[0]
+        assert "mysql.audit_log_filter" in verify and "mysql.audit_log_user" in verify
 
 
 @pytest.fixture
