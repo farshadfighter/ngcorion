@@ -8,6 +8,8 @@ secret, scope sizes, group membership) stay manual.
 
 from app.modules.benchmark.templates import HardeningTemplate, ParamMeta, TemplateSet
 
+from .rules import MAX_LEASE_DAYS
+
 TEMPLATES = TemplateSet()
 TEMPLATES.param(ParamMeta(
     name="CONFIRM", input_type="select", label="Confirm the change",
@@ -56,7 +58,6 @@ for _rid, _desc in {
     "AV-1": "Add the scopes to a failover relationship with a second DHCP server.",
     "AV-2": "Set a shared secret on each failover relationship (Set-DhcpServerv4Failover -SharedSecret).",
     "AV-3": "Enlarge the nearly exhausted scopes or shorten their leases.",
-    "AV-4": "Shorten long leases (Set-DhcpServerv4Scope -LeaseDuration 8.00:00:00).",
     "AC-1": "Remove broad groups from DHCP Administrators.",
     "AC-2": "Remove broad groups from DHCP Users.",
     "AC-3": "Move the DHCP role off the domain controller.",
@@ -65,3 +66,14 @@ for _rid, _desc in {
     TEMPLATES.manual(f"DHCP-{_rid}", _desc)
 for _n in range(1, 6):
     TEMPLATES.manual(f"DHCP-PR-{_n}", "Procedural requirement: verify and document it; nothing to change on the server.")
+
+# A lease longer than the benchmark allows is shortened on every scope that has
+# one; a scope already inside the limit is left alone.
+_add("AV-4", f"Shorten every scope lease to {MAX_LEASE_DAYS} days or less",
+     f"$limit = New-TimeSpan -Days {MAX_LEASE_DAYS}; "
+     "Get-DhcpServerv4Scope | Where-Object { $_.LeaseDuration -gt $limit } | "
+     "ForEach-Object { Set-DhcpServerv4Scope -ScopeId $_.ScopeId -LeaseDuration $limit }",
+     f"$limit = New-TimeSpan -Days {MAX_LEASE_DAYS}; "
+     "-not @(Get-DhcpServerv4Scope | Where-Object { $_.LeaseDuration -gt $limit })",
+     warning="A device that is away longer than the new lease loses its address and may get a "
+             "different one when it returns.")
