@@ -270,9 +270,10 @@ class TomcatAuditService:
                 .filter(AuditSession.device_type == DeviceType.TOMCAT).count())
 
     @staticmethod
-    def get_asset_tomcat_history(db: Session, asset_id: int, limit: int = 10) -> List[AuditSession]:
+    def get_asset_tomcat_history(db: Session, asset_id: int, limit: int = 10,
+                                 owner_id: Optional[int] = None) -> List[AuditSession]:
         return (
-            db.query(AuditSession)
+            owned_sessions(db.query(AuditSession), owner_id)
             .filter(AuditSession.asset_id == asset_id,
                     AuditSession.device_type == DeviceType.TOMCAT)
             .order_by(AuditSession.started_at.desc()).limit(limit).all()

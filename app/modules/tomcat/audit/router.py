@@ -19,6 +19,7 @@ from app.core.dependencies import (
     owner_scope,
     require_permission,
 )
+from app.modules.asset_scope.enforcement import require_asset_in_scope
 from app.core.ssh_exceptions import SSHConnectionError
 from app.models import User, log_action
 from app.models.audit import CheckStatus
@@ -254,7 +255,11 @@ def get_asset_tomcat_history(
     if not db.query(Asset).filter(Asset.id == asset_id).first():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                             detail=f"Asset {asset_id} not found")
-    sessions = TomcatAuditService.get_asset_tomcat_history(db, asset_id, limit)
+    # A limited operator must not learn that an asset outside their scope has audit
+    # history; the owner filter alone would still show them their own sessions on it.
+    require_asset_in_scope(db, current_user, asset_id)
+    sessions = TomcatAuditService.get_asset_tomcat_history(
+        db, asset_id, limit, owner_id=owner_scope(current_user))
     return [s for s in (TomcatAuditService.get_session_summary(db, x.id) for x in sessions) if s]
 
 

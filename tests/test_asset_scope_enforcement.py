@@ -158,6 +158,8 @@ COVERED = {
     ('/api/audit/nginx/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
     ('/api/audit/oracle/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
     ('/api/audit/postgresql/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
+    ('/api/audit/sharepoint/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
+    ('/api/audit/tomcat/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
     ('/api/audit/redis/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
     ('/api/audit/windows/asset/{asset_id}/history', 'GET'): 'session owner filter (assert_session_access)',
     ('/api/audit/vcenter/asset/{asset_id}/history', 'GET'): 'require_asset_in_scope + session owner filter',
