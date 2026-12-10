@@ -214,6 +214,29 @@ TEMPLATES.param(ParamMeta(
     name="REST_ADDRESS", input_type="text", label="REST service address",
     description="The out-of-band management address the REST API binds to.",
     placeholder="10.10.0.5", validation=_HOST))
+TEMPLATES.param(ParamMeta(
+    name="PLAIN_ARCHIVE_SITE", input_type="text", label="Plain-text archive site",
+    description="The ftp, file, tftp or http archive site the finding names.",
+    placeholder="ftp://backup@10.10.0.50/config", validation=(
+        r"(ftp|file|tftp|http)://[A-Za-z0-9._@:/-]{1,200}")))
+TEMPLATES.param(ParamMeta(
+    name="MGMT_INTERFACE", input_type="text", label="Out-of-band interface",
+    description="The management interface the web UI is reachable on (fxp0, em0, me0 or vme).",
+    placeholder="fxp0", validation=r"(fxp|em|me|mgmt|vme)[0-9]{1,2}"))
+TEMPLATES.param(ParamMeta(
+    name="BFD_PATH", input_type="text", label="BFD configuration path",
+    description="The configuration path the finding names, without the bfd-liveness-detection part.",
+    placeholder="protocols bgp group EBGP neighbor 10.0.0.1",
+    validation=r"[A-Za-z0-9 ._:/@-]{1,200}"))
+TEMPLATES.param(ParamMeta(
+    name="BFD_KEYCHAIN", input_type="text", label="BFD key chain",
+    description="The key chain the BFD session authenticates with.", placeholder="BFD-KEYS",
+    validation=r"[A-Za-z0-9_.-]{1,64}"))
+TEMPLATES.param(ParamMeta(
+    name="BFD_ALGORITHM", input_type="select", label="BFD algorithm",
+    description="The authentication algorithm the BFD session uses.",
+    default="hmac-sha-256", options=["hmac-sha-256", "hmac-sha-1", "aes-128-cmac-96",
+                                     "keyed-md5", "keyed-sha-1"]))
 
 
 def _add(sec, description, lines, params=(), warning=None):
@@ -347,7 +370,11 @@ _add("6.2.1", "Archive the configuration on every commit",
 _add("6.2.2", "Archive to an SCP site",
      ["set system archival configuration archive-sites \"{ARCHIVE_SITE}\""],
      params=["ARCHIVE_SITE"])
-TEMPLATES.manual("JUNOS-6.2.3", "Remove every plain-text (ftp, file, tftp, http) archive site.")
+_add("6.2.3", "Remove a plain-text archive site",
+     ['delete system archival configuration archive-sites "{PLAIN_ARCHIVE_SITE}"'],
+     params=["PLAIN_ARCHIVE_SITE"],
+     warning="The site named here stops receiving configuration archives, which it received in clear text. Run "
+             "the fix once for each plain-text site the finding names.")
 
 # ── 6.3 external AAA ──────────────────────────────────────────────────────
 _add("6.3.1", "Authenticate against the external AAA server first",
@@ -562,31 +589,21 @@ TEMPLATES.manual("JUNOS-0.1", "Upgrade to a supported Junos release (15.1 or new
 TEMPLATES.manual("JUNOS-3.3", "Disable every interface that carries no traffic.")
 TEMPLATES.manual("JUNOS-3.6", "Disable IPv4 ICMP redirects on every untrusted interface.")
 TEMPLATES.manual("JUNOS-3.7", "Disable IPv6 ICMP redirects on every untrusted interface.")
-TEMPLATES.manual("JUNOS-3.9", "Keep a single primary address on lo0.")
 TEMPLATES.manual("JUNOS-4.1.2", "Use an IPsec SA for BGP peer authentication where supported.")
 TEMPLATES.manual("JUNOS-4.1.4", "Apply a bogon filter inbound on every EBGP peer.")
 TEMPLATES.manual("JUNOS-4.1.5", "Apply an ingress filter to every EBGP peer.")
 TEMPLATES.manual("JUNOS-4.1.6", "Configure RPKI and validate origin on every EBGP peer.")
-TEMPLATES.manual("JUNOS-4.6.1", "Add an authentication key chain to every BFD liveness block.")
-TEMPLATES.manual("JUNOS-4.6.2", "Remove the loose-check option from BFD authentication.")
 TEMPLATES.manual("JUNOS-4.12.1", "Disable LLDP where discovery is not needed.")
 TEMPLATES.manual("JUNOS-4.12.2", "Disable LLDP-MED where media discovery is not needed.")
 TEMPLATES.manual("JUNOS-5.2", "Set read-only authorization on every SNMPv1/v2 community.")
 TEMPLATES.manual("JUNOS-5.5", "Remove every SNMP read-write authorization and write-view.")
 TEMPLATES.manual("JUNOS-6.4.2", "Confirm the diagnostic port password meets the complexity policy.")
-TEMPLATES.manual("JUNOS-6.6.6", "Give every user a custom login class.")
-TEMPLATES.manual("JUNOS-6.6.7", "Create a login class for remote AAA users.")
-TEMPLATES.manual("JUNOS-6.6.13", "Remove key-based login from local users where MFA is required.")
 TEMPLATES.manual("JUNOS-6.6.14", "Require a second factor through the external AAA server.")
-TEMPLATES.manual("JUNOS-6.7.6", "Give every NTP server its own authentication key ID.")
 TEMPLATES.manual("JUNOS-6.8.3", "Give every external AAA server its own shared secret.")
 TEMPLATES.manual("JUNOS-6.9.2", "Use a root password that is not used anywhere else.")
 TEMPLATES.manual("JUNOS-6.10.1.1", "Confirm remote CLI is required and SSH is the only method.")
 TEMPLATES.manual("JUNOS-6.10.1.13", "Disable key-based login where the policy requires MFA.")
-TEMPLATES.manual("JUNOS-6.10.2.7", "Restrict web-management to the out-of-band interface.")
 TEMPLATES.manual("JUNOS-6.10.5.5", "Set the REST HTTPS cipher list explicitly.")
-TEMPLATES.manual("JUNOS-6.10.5.6", "Restrict the REST cipher list to the Suite B set.")
-TEMPLATES.manual("JUNOS-6.14", "Set a configuration encryption key (request system set-encryption-key).")
 
 # ── settings the running configuration holds ──────────────────────────────
 
@@ -607,6 +624,78 @@ for _rest_sec in ("6.10.5.10", "6.10.5.11"):
          ["set system services rest address {REST_ADDRESS}"], params=["REST_ADDRESS"],
          warning="The REST API answers only on this address; a client that reaches the device on "
                  "another one loses access.")
+# ── the remaining settings the benchmark names ────────────────────────────
+# Each is a real configuration statement; where the control covers several
+# objects, the operator names the one the finding lists and runs the fix again
+# until the audit is clean.
+
+_add("3.9", "Keep a single address on the loopback",
+     ["delete interfaces lo0 unit 0 family inet address",
+      "delete interfaces lo0 unit 0 family inet6 address",
+      "set interfaces lo0 unit 0 family inet address {LOOPBACK_ADDR}/32"],
+     params=["LOOPBACK_ADDR"],
+     warning="Every other address on lo0 is removed, IPv6 included: a second address a protocol uses as a "
+             "router ID, or an IPv6 loopback, stops working. The address given here is the one kept.")
+
+_add("4.6.1", "Authenticate the BFD session",
+     ["set {BFD_PATH} bfd-liveness-detection authentication key-chain {BFD_KEYCHAIN} "
+      "algorithm {BFD_ALGORITHM}"],
+     params=["BFD_PATH", "BFD_KEYCHAIN", "BFD_ALGORITHM"],
+     warning="The key chain has to exist and hold a key of the algorithm chosen here; a session whose peer is "
+             "not configured with the same key chain stops coming up. Run the fix once for each BFD session the "
+             "finding names.")
+_add("4.6.2", "Stop the BFD session from accepting an unauthenticated peer",
+     ["delete {BFD_PATH} bfd-liveness-detection authentication loose-check"],
+     params=["BFD_PATH"],
+     warning="A peer that does not authenticate is no longer accepted, so the session goes down until the peer "
+             "is configured with the same key chain. Run the fix once for each BFD session the finding names.")
+
+_add("6.6.6", "Move a local account off a predefined login class",
+     ["set system login class {LOGIN_CLASS} permissions view",
+      "set system login user {LOGIN_USER} class {LOGIN_CLASS}"],
+     params=["LOGIN_USER", "LOGIN_CLASS"],
+     warning="The class named here is created, or narrowed, to the view permission, and the account is moved "
+             "into it: what that account could do through superuser or operator it can no longer do. Run the "
+             "fix once for each account the finding names.")
+_add("6.6.7", "Give a remote account its own login class",
+     ["set system login class {LOGIN_CLASS} permissions view",
+      "set system login user {LOGIN_USER} class {LOGIN_CLASS}"],
+     params=["LOGIN_USER", "LOGIN_CLASS"],
+     warning="The class named here is created, or narrowed, to the view permission, and the account is moved "
+             "into it. Run the fix once for each account the finding names.")
+_add("6.6.13", "Take the SSH key out of a local account",
+     ["delete system login user {LOGIN_USER} authentication ssh-rsa",
+      "delete system login user {LOGIN_USER} authentication ssh-dsa",
+      "delete system login user {LOGIN_USER} authentication ssh-ed25519"],
+     params=["LOGIN_USER"],
+     warning="The account can no longer log in with a key: make sure its password, or the external AAA server, "
+             "still lets the operator in. Run the fix once for each account the finding names.")
+_add("6.7.6", "Give an NTP server its own authentication key",
+     ["set system ntp server {NTP_SERVER_1} key {NTP_KEY_ID}"],
+     params=["NTP_SERVER_1", "NTP_KEY_ID"],
+     warning="The key ID has to be one no other NTP server uses, and the key itself has to be configured and "
+             "known to the server. Run the fix once for each server the finding names.")
+
+_add("6.10.2.7", "Reach the web UI only on the out-of-band interface",
+     ["delete system services web-management https interface",
+      "set system services web-management https interface {MGMT_INTERFACE}"],
+     params=["MGMT_INTERFACE"],
+     warning="The web UI stops answering on every other interface, including the one an operator may be using "
+             "right now.")
+_add("6.10.5.6", "Offer only the Suite B ciphers on the REST API",
+     ["set system services rest https cipher-list [ ecdhe-ecdsa-with-aes-128-gcm-sha256 "
+      "ecdhe-ecdsa-with-aes-256-gcm-sha384 ecdhe-rsa-with-aes-128-gcm-sha256 "
+      "ecdhe-rsa-with-aes-256-gcm-sha384 ]"],
+     warning="A client that only speaks a cipher outside this list can no longer reach the REST API.")
+_add("6.14", "Encrypt the configuration file",
+     ["set system encrypt-configuration-files"],
+     warning="The commit fails until the encryption key is set on the device: run 'request system "
+             "set-encryption-key' in operational mode first. From then on the committed configuration is "
+             "unreadable without that key, so record it where the site keeps its recovery secrets.")
+
+# A release is not a setting: it is replaced by upgrading, not by a command.
+NOT_A_SETTING = frozenset({"JUNOS-0.1"})
+
 # ── 1 device lifecycle and 2 protect-RE ───────────────────────────────────
 # These are not a setting on the device: a release choice, a physical control, a
 # backup policy, or a firewall design that depends on which interfaces exist and
