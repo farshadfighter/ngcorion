@@ -332,18 +332,30 @@ _add("1.5", "Remove every member of DnsAdmins",
      [_empty_group("DnsAdmins", False)], [_empty_ok("DnsAdmins", False)],
      warning="DnsAdmins can load a DLL into the DNS service on a domain controller; members lose that "
              "ability.", confirm=True)
+_PRIV_GROUPS = ("'Domain Admins','Enterprise Admins','Schema Admins','Administrators',"
+                "'Account Operators','Server Operators','Print Operators','Backup Operators',"
+                "'Key Admins','Enterprise Key Admins'")
 _add("1.6", "Remove disabled and inactive accounts from the privileged groups",
      [f"$cut = (Get-Date).AddDays(-90); "
-      "foreach ($g in 'Domain Admins','Enterprise Admins','Schema Admins','Administrators','Account Operators',"
-      "'Server Operators','Print Operators','Backup Operators','Key Admins','Enterprise Key Admins') { "
+      f"foreach ($g in {_PRIV_GROUPS}) {{ "
       "$grp = Get-ADGroup -Identity $g -Properties member -ErrorAction SilentlyContinue; if (-not $grp) { continue }; "
       "foreach ($m in @($grp.member)) { $o = Get-ADObject -Identity $m -Properties objectSid -ErrorAction SilentlyContinue; "
       "if (-not $o) { continue }; $u = Get-ADUser -Identity $m -Properties LastLogonDate,Enabled -ErrorAction SilentlyContinue; "
       "if (-not $u) { continue }; "
       "if ((-not $u.Enabled) -or (-not $u.LastLogonDate) -or ($u.LastLogonDate -lt $cut)) { "
       "Remove-ADGroupMember -Identity $g -Members $m -Confirm:$false -ErrorAction SilentlyContinue } } }"],
-     [], warning="A stale or disabled account that still needs its access must be re-enabled and added "
-                 "back deliberately.", confirm=True, reaudit=True)
+     # The same reading the audit makes: no disabled or stale account is left in a
+     # privileged group.
+     [_guard(f"$cut = (Get-Date).AddDays(-90); "
+             f"$bad = @(foreach ($g in {_PRIV_GROUPS}) {{ "
+             "$grp = Get-ADGroup -Identity $g -Properties member -ErrorAction SilentlyContinue; "
+             "if (-not $grp) { continue }; foreach ($m in @($grp.member)) { "
+             "$u = Get-ADUser -Identity $m -Properties LastLogonDate,Enabled -ErrorAction SilentlyContinue; "
+             "if (-not $u) { continue }; "
+             "if ((-not $u.Enabled) -or (-not $u.LastLogonDate) -or ($u.LastLogonDate -lt $cut)) { $g } } }); "
+             "if ($bad.Count -eq 0) { 'PASS' } else { 'FAIL' }")],
+     warning="A stale or disabled account that still needs its access must be re-enabled and added "
+             "back deliberately.", confirm=True, reaudit=True)
 _PRIV_PW = ("Get-ADUser -LDAPFilter '(&(adminCount=1)(!(userAccountControl:1.2.840.113556.1.4.803:=2))"
             "(!(sAMAccountName=krbtgt)))' -Properties PasswordNeverExpires")
 _add("1.7", "Clear 'Password never expires' on the privileged accounts",
@@ -431,3 +443,13 @@ _MANUAL = {
 }
 for _n, _desc in _MANUAL.items():
     TEMPLATES.manual(f"AD-DOM-{_n}", _desc)
+
+# The CIS controls this module fixes with a registry value of its own instead of
+# the Windows module's template. On a domain controller the audit reads the local
+# registry, and these are the values it reads there, so the wording differs from
+# the member-server template by design.
+AD_SPECIFIC_FIXES = frozenset({
+    "AD-CIS-2.3.5.1", "AD-CIS-2.3.5.2", "AD-CIS-2.3.7.9", "AD-CIS-2.3.10.6",
+    "AD-CIS-2.3.10.8", "AD-CIS-2.3.10.9", "AD-CIS-2.3.10.12", "AD-CIS-18.9.19.5",
+    "AD-CIS-5.1",
+})

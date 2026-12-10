@@ -21,7 +21,7 @@ from app.models.asset_types import AssetType
 from app.models.audit import CheckStatus, DeviceType
 from app.modules.active_directory import rules as R
 from app.modules.active_directory.collect import ad_commands
-from app.modules.active_directory.hardening import TEMPLATES
+from app.modules.active_directory.hardening import AD_SPECIFIC_FIXES, TEMPLATES
 from app.modules.active_directory.spec import SPEC
 from app.modules.benchmark import connectors
 from app.modules.benchmark.audit_service import BenchmarkAuditService
@@ -233,14 +233,27 @@ class TestTemplates:
                 continue
             if cid.removeprefix("AD-CIS-") in R._REPLACED:
                 continue          # the DC profile checks these with AD-specific data
+            if "GPO_NAME" in t.parameters:
+                continue          # account policy lives in a domain GPO, not in local policy
+            if cid in AD_SPECIFIC_FIXES:
+                continue          # the module writes the registry value the DC audit reads
             w = WINDOWS_HARDENING_TEMPLATES.get("WIN-2025-" + cid.removeprefix("AD-CIS-"))
             if w is not None:
                 assert t.statements == w.statements and t.verify_statements == w.verify_statements, cid
 
-    def test_account_policy_is_manual_on_a_dc(self):
+    def test_account_policy_is_fixed_in_the_named_gpo(self):
+        """Account policy has no effect set locally on a domain controller: it is
+        written into the domain GPO, and the operator names which one.
+        """
         for sec in ("1.1.1", "1.1.4", "1.2.1"):
-            t = TEMPLATES.get(f"AD-CIS-{sec}")
-            assert t.manual_only and "Default Domain Policy" in t.description
+            check_id = f"AD-CIS-{sec}"
+            t = TEMPLATES.get(check_id)
+            assert not t.manual_only, check_id
+            assert "GPO_NAME" in t.parameters, check_id
+            assert t.verify_statements, check_id
+            statement = TEMPLATES.statements(
+                check_id, {"GPO_NAME": "Default Domain Policy", "CONFIRM": "yes"})[0]
+            assert "Default Domain Policy" in statement, check_id
 
     @pytest.mark.parametrize("check_id", ["AD-DOM-2.1", "AD-DOM-4.4", "AD-DOM-1.13", "AD-DOM-3.4", "AD-DOM-1.9"])
     def test_side_effects_need_confirmation(self, check_id):
@@ -429,8 +442,9 @@ class TestIntegration:
         from app.modules.hardening.harden_all.families import get_family
         fam = get_family(DeviceType.ACTIVE_DIRECTORY)
         assert fam.label == "Active Directory" and fam.capabilities.backup
-        assert fam.categorize(["AD-CIS-2.3.5.3", "AD-DOM-2.1", "AD-DOM-1.1"]) == {
-            "auto_fixable": ["AD-CIS-2.3.5.3"], "needs_params": ["AD-DOM-2.1"], "not_supported": ["AD-DOM-1.1"]}
+        assert fam.categorize(["AD-CIS-2.3.5.3", "AD-DOM-2.1", "AD-DOM-4.11"]) == {
+            "auto_fixable": ["AD-CIS-2.3.5.3"], "needs_params": ["AD-DOM-2.1"],
+            "not_supported": ["AD-DOM-4.11"]}
         assert "CONFIRM" in fam.aggregate(["AD-DOM-2.1"])
 
     def test_scheduling_knows_the_technology(self):
