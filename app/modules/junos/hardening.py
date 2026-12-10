@@ -206,6 +206,14 @@ TEMPLATES.param(ParamMeta(
 TEMPLATES.param(ParamMeta(
     name="PIC_PASSWORD", input_type="text", label="PIC console password",
     description="Password for the PIC console authentication.", validation=_KEY))
+TEMPLATES.param(ParamMeta(
+    name="SNMP_COMMUNITY", input_type="text", label="SNMP community",
+    description="The v1/v2 community the fix changes. Run the fix once per community the device has.",
+    placeholder="monitoring", validation=r"[A-Za-z0-9_.-]{1,32}"))
+TEMPLATES.param(ParamMeta(
+    name="REST_ADDRESS", input_type="text", label="REST service address",
+    description="The out-of-band management address the REST API binds to.",
+    placeholder="10.10.0.5", validation=_HOST))
 
 
 def _add(sec, description, lines, params=(), warning=None):
@@ -578,10 +586,27 @@ TEMPLATES.manual("JUNOS-6.10.1.13", "Disable key-based login where the policy re
 TEMPLATES.manual("JUNOS-6.10.2.7", "Restrict web-management to the out-of-band interface.")
 TEMPLATES.manual("JUNOS-6.10.5.5", "Set the REST HTTPS cipher list explicitly.")
 TEMPLATES.manual("JUNOS-6.10.5.6", "Restrict the REST cipher list to the Suite B set.")
-TEMPLATES.manual("JUNOS-6.10.5.10", "Bind the REST service to the management address.")
-TEMPLATES.manual("JUNOS-6.10.5.11", "Bind the REST service to the out-of-band address only.")
 TEMPLATES.manual("JUNOS-6.14", "Set a configuration encryption key (request system set-encryption-key).")
 
+# ── settings the running configuration holds ──────────────────────────────
+
+_add("5.2", "Make every SNMPv1/v2 community read-only",
+     ["set snmp community {SNMP_COMMUNITY} authorization read-only"],
+     params=["SNMP_COMMUNITY"],
+     warning="A management station that writes through this community loses that ability.")
+_add("5.5", "Remove write access from the SNMP community",
+     ["delete snmp community {SNMP_COMMUNITY} authorization read-write"],
+     params=["SNMP_COMMUNITY"])
+_add("6.10.5.5", "Set the REST HTTPS cipher list",
+     ["set system services rest https cipher-list [ ecdhe-rsa-with-aes-256-gcm-sha384 "
+      "ecdhe-ecdsa-with-aes-256-gcm-sha384 ecdhe-rsa-with-aes-128-gcm-sha256 "
+      "ecdhe-ecdsa-with-aes-128-gcm-sha256 ]"],
+     warning="A client that cannot negotiate one of these suites can no longer reach the REST API.")
+for _rest_sec in ("6.10.5.10", "6.10.5.11"):
+    _add(_rest_sec, "Bind the REST service to the out-of-band management address",
+         ["set system services rest address {REST_ADDRESS}"], params=["REST_ADDRESS"],
+         warning="The REST API answers only on this address; a client that reaches the device on "
+                 "another one loses access.")
 # ── 1 device lifecycle and 2 protect-RE ───────────────────────────────────
 # These are not a setting on the device: a release choice, a physical control, a
 # backup policy, or a firewall design that depends on which interfaces exist and

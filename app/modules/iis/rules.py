@@ -147,7 +147,11 @@ def _spec(key, severity, check, evidence, remediation, sections=(), unavailable=
 
 
 def _manual(key, severity, guidance):
+    """A control the audit cannot decide. It is reported for review, not scored
+    as a failure: `check` never runs, and the manual flag is what keeps the
+    report honest about a server that may well be compliant."""
     _spec(key, severity, lambda d: False, lambda d: f"Manual verification: {guidance}", guidance)
+    SPECS[key]["manual"] = True
 
 
 def _server_value(key, severity, field, ok, remediation, unavailable=True):
@@ -386,7 +390,8 @@ def build_rules(edition: str = NEWEST) -> List[BenchmarkRule]:
         rules.append(BenchmarkRule(
             id=f"IIS-{key}", section=sec, title=title, severity=spec["severity"],
             level=f"L{level}", check_fn=spec["check"], evidence_fn=spec["evidence"],
-            remediation=spec["remediation"], description=title, manual=manual,
+            remediation=spec["remediation"], description=title,
+            manual=manual or bool(spec.get("manual")),
             data_sections=list(spec["sections"]), source="CIS",
             unavailable_fn=spec["unavailable"]))
     return rules

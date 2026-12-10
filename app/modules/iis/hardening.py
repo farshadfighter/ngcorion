@@ -217,6 +217,38 @@ _schannel("7.11T3", "Disable the Triple DES 168 cipher", "Ciphers\\Triple DES 16
           "$k.GetValue('Enabled') -eq 0",
           warning="Clients that only offer 3DES can no longer connect. Takes effect after a restart.", confirm=True)
 
+# ── the SSL cipher suite order ───────────────────────────────────────────
+# The policy holds one ordered, comma-separated string. The list below puts the
+# ECDHE suites with AES-GCM first and keeps no NULL, RC4, 3DES or DES suite.
+
+_SUITES = ",".join((
+    "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384",
+    "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
+    "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
+    "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+    "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384",
+    "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256",
+    "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384",
+    "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256",
+    "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384",
+    "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256",
+))
+_SUITE_KEY = r"SOFTWARE\Policies\Microsoft\Cryptography\Configuration\SSL\00010002"
+for _sec in ("7.12", "7.14A", "7.15A"):
+    TEMPLATES.add(HardeningTemplate(
+        check_id=f"IIS-{_sec}",
+        description="Order the TLS cipher suites with ECDHE and AES-GCM first",
+        statements=[f"if (-not (Test-Path -LiteralPath 'HKLM:{_SUITE_KEY}')) {{ "
+                    f"New-Item -Path 'HKLM:{_SUITE_KEY}' -Force | Out-Null }}; "
+                    f"Set-ItemProperty -LiteralPath 'HKLM:{_SUITE_KEY}' -Name 'Functions' "
+                    f"-Value '{_SUITES}' -Type String -Force"],
+        verify_statements=[f"$v = (Get-ItemProperty -LiteralPath 'HKLM:{_SUITE_KEY}' -Name 'Functions' "
+                           "-ErrorAction SilentlyContinue).'Functions'; "
+                           "if ($v -and ($v -split ',')[0] -like 'TLS_ECDHE_*GCM*') { 'PASS' } else { 'FAIL' }"],
+        warning="The list replaces whatever order the machine had; a client that only offers a suite "
+                "not in it can no longer connect. Takes effect after a restart.",
+        parameters=["CONFIRM"]))
+
 for _sec, _desc in {
     "1.1": "Move site content to a non-system volume and update the sites' physical paths.",
     "1.2": "Add host names to the bindings that have none.",
@@ -225,14 +257,23 @@ for _sec, _desc in {
     "2.2": "Require authentication on sensitive application paths.",
     "2.7": "Hash or remove credentials stored in web.config.",
     "2.8": "Move users out of <credentials> into a membership store.",
-    "3.10": "Lower the .NET trust level where applications allow it.",
-    "4.7": "List the extensions each application serves, then deny unlisted ones.",
     "5.1": "Move the default log directory to a non-system volume (siteDefaults/logFile directory).",
     "5.2": "Add the log fields incident response needs.",
-    "7.12": "Configure the SSL Cipher Suite Order policy.",
-    "7.14A": "Configure the SSL Cipher Suite Order policy for IIS 7.0 (Group Policy).",
-    "7.15A": "Configure the SSL Cipher Suite Order policy for IIS 7.5 (Group Policy).",
     "3.11enc": "Revoke IIS_IUSRS on the iisWasKey: run aspnet_regiis.exe -pr iisWasKey IIS_IUSRS for every "
                ".NET Framework version installed (Framework and Framework64).",
 }.items():
     TEMPLATES.manual(f"IIS-{_sec}", _desc)
+
+# ── the .NET trust level and the unlisted file extensions ────────────────
+
+_add("3.10", "Set the .NET trust level to Medium",
+     [_set(A, "system.web/trust", "level", "'Medium'")],
+     f"'{_get(A, 'system.web/trust', 'level')}' -in 'Full','High','Medium' -and "
+     f"'{_get(A, 'system.web/trust', 'level')}' -ne 'Full'",
+     warning="An application that needs Full trust (unsafe code, reflection over other assemblies) "
+             "stops working.", confirm=True)
+_add("4.7", "Refuse file extensions that are not listed",
+     [_set(A, "system.webServer/security/requestFiltering", "fileExtensions.allowUnlisted", "$false")],
+     f"{_get(A, 'system.webServer/security/requestFiltering', 'fileExtensions.allowUnlisted')} -eq $false",
+     warning="A request for an extension the application serves but that is not listed now returns 404; "
+             "add each application's extensions first.", confirm=True)
