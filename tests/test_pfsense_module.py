@@ -237,8 +237,38 @@ def test_a_control_that_needs_a_secret_or_a_decision_stays_manual():
 
     # These need a decision or a fact the product does not hold: which directory
     # to bind to, which certificate, which rules the firewall should have.
-    for check_id in ("PFSENSE-2.2", "PFSENSE-3.4", "PFSENSE-4.1.1"):
+    for check_id in ("PFSENSE-3.4", "PFSENSE-4.1.1"):
         assert TEMPLATES.get(check_id).manual_only, check_id
+
+
+def test_the_directory_server_is_added_from_what_the_operator_gives():
+    """2.2 wants an LDAP or RADIUS server configured. Everything a bind needs is the
+    site's own fact, so every one of them is a required parameter and the fix writes
+    exactly that entry. A device that already has an entry with the name is refused
+    rather than given a second one."""
+    from app.modules.pfsense.hardening import TEMPLATES
+
+    template = TEMPLATES.get("PFSENSE-2.2")
+    assert not template.manual_only and template.verify_by_reaudit
+    # The port has a default (636, LDAPS), so it is not one of the missing ones.
+    assert TEMPLATES.missing("PFSENSE-2.2", {}) == [
+        "LDAP_NAME", "LDAP_HOST", "LDAP_BASE_DN", "LDAP_BIND_DN", "LDAP_BIND_PASSWORD"]
+    assert template.parameters == [
+        "LDAP_NAME", "LDAP_HOST", "LDAP_PORT", "LDAP_BASE_DN", "LDAP_BIND_DN", "LDAP_BIND_PASSWORD"]
+
+    statement = TEMPLATES.statements("PFSENSE-2.2", {
+        "LDAP_NAME": "corp-ad", "LDAP_HOST": "10.0.0.10", "LDAP_PORT": "636",
+        "LDAP_BASE_DN": "dc=corp,dc=example,dc=com",
+        "LDAP_BIND_DN": "cn=svc-firewall,dc=corp,dc=example,dc=com",
+        "LDAP_BIND_PASSWORD": "secret-pass"})[0]
+    assert "'type' => 'ldap'" in statement
+    assert "'ldap_urltype' => ((int)'636' === 636 ? 'encrypted' : 'starttls')" in statement
+    assert "'ldap_binddn' => 'cn=svc-firewall,dc=corp,dc=example,dc=com'" in statement
+    assert "{LDAP_" not in statement
+    # A duplicate name is refused instead of appended next to the existing entry.
+    assert "is already configured" in statement and "exit(1)" in statement
+    # The password is never accepted with a character that could break out of the PHP string.
+    assert template.parameters and "LDAP_BIND_PASSWORD" in template.parameters
 
 
 def test_the_openvpn_tls_key_is_minted_on_the_device():

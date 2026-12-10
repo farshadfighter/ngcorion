@@ -293,6 +293,69 @@ _add("5.4.2", "Present the CA-signed certificate the operator names on every Ope
              "that pinned the old one refuses to connect until it is updated. The certificate's key "
              "must match the CA the clients trust.")
 
+# 2.2: the device has to bind to a directory, and everything a bind needs -
+# the host, the base DN, the service account and its password - is the site's
+# own fact, so each is a required parameter. The fix refuses to add a second
+# entry with the same name; a device that already has one is left alone.
+_SAFE = r"[A-Za-z0-9 .,=+_@:/-]{1,200}"
+TEMPLATES.param(ParamMeta(
+    name="LDAP_NAME", input_type="text", label="Name for this directory",
+    description="How the directory appears in the device's list of authentication servers.",
+    required=True, validation=r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}", placeholder="corp-ad"))
+TEMPLATES.param(ParamMeta(
+    name="LDAP_HOST", input_type="text", label="Directory server address",
+    description="The LDAP server's address as the firewall reaches it.",
+    required=True, validation=r"[A-Za-z0-9.:-]{3,253}", placeholder="10.0.0.10"))
+TEMPLATES.param(ParamMeta(
+    name="LDAP_PORT", input_type="number", label="Directory server port",
+    description="636 for LDAPS and 389 for StartTLS. The fix never configures a plaintext "
+                "connection: 389 is used with StartTLS.",
+    required=True, min_value=389, max_value=636, default="636"))
+TEMPLATES.param(ParamMeta(
+    name="LDAP_BASE_DN", input_type="text", label="Base DN",
+    description="The distinguished name the search starts from.", required=True,
+    validation=_SAFE, placeholder="dc=corp,dc=example,dc=com"))
+TEMPLATES.param(ParamMeta(
+    name="LDAP_BIND_DN", input_type="text", label="Bind account",
+    description="The distinguished name of the account the firewall binds as. Leave the "
+                "password empty only when the directory allows anonymous bind.",
+    required=True, validation=_SAFE, placeholder="cn=svc-firewall,dc=corp,dc=example,dc=com"))
+TEMPLATES.param(ParamMeta(
+    name="LDAP_BIND_PASSWORD", input_type="password", label="Bind account password",
+    description="The password of that account. It is written to config.xml and never shown again.",
+    required=True, validation=r"[^\x27\x5c{}<>&]{1,128}"))
+
+_add("2.2", "Add the LDAP directory the operator names as an authentication server",
+     ["if (!isset($config['system']['authserver'])) { $config['system']['authserver'] = array(); }",
+      "if (isset($config['system']['authserver']['type'])) {",
+      "  $config['system']['authserver'] = array($config['system']['authserver']);",
+      "}",
+      "foreach ($config['system']['authserver'] as $a) {",
+      "  if (isset($a['name']) && $a['name'] === '{LDAP_NAME}') {",
+      "    fwrite(STDERR, 'an authentication server named {LDAP_NAME} is already configured'); exit(1);",
+      "  }",
+      "}",
+      "$config['system']['authserver'][] = array(",
+      "  'refid' => substr(md5(uniqid('', true)), 0, 12),",
+      "  'type' => 'ldap',",
+      "  'name' => '{LDAP_NAME}',",
+      "  'host' => '{LDAP_HOST}',",
+      "  'ldap_port' => '{LDAP_PORT}',",
+      "  'ldap_urltype' => ((int)'{LDAP_PORT}' === 636 ? 'encrypted' : 'starttls'),",
+      "  'ldap_protver' => '3',",
+      "  'ldap_scope' => 'subtree',",
+      "  'ldap_basedn' => '{LDAP_BASE_DN}',",
+      "  'ldap_authcn' => '{LDAP_BASE_DN}',",
+      "  'ldap_binddn' => '{LDAP_BIND_DN}',",
+      "  'ldap_bindpw' => '{LDAP_BIND_PASSWORD}',",
+      ");"],
+     params=["LDAP_NAME", "LDAP_HOST", "LDAP_PORT", "LDAP_BASE_DN", "LDAP_BIND_DN",
+             "LDAP_BIND_PASSWORD"],
+     warning="This adds an authentication server; it does not move anyone onto it. The bind "
+             "account's password is stored in config.xml, so every backup of the configuration "
+             "now holds it. Test the bind from System > User Manager > Authentication Servers "
+             "before switching administrator logins to it.")
+
 _add("6.1", "Send the logs to a remote syslog server",
      ["if (!is_array($config['syslog'])) { $config['syslog'] = array(); }",
       "$config['syslog']['enable'] = '';",
@@ -309,7 +372,6 @@ _GUIDANCE = {
     "0.1": "Upgrade to a supported pfSense release (2.5 or newer).",
     "1.2": "Services > Auto Config Backup: enable it and register the device (needs the ACB account).",
     "1.6": "System > Advanced > Networking: disable IPv6 where the network does not use it.",
-    "2.2": "System > User Manager > Authentication Servers: add the LDAP or RADIUS server and its bind account.",
     "3.4": "Change the admin password from the default (admin/pfsense).",
     "4.1.1": "Firewall > Rules: replace Any in the destination with the networks the rule needs.",
     "4.1.2": "Firewall > Rules: replace Any in the source with the networks the rule needs.",
