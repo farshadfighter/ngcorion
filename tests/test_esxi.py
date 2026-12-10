@@ -232,10 +232,28 @@ class TestPrivacy:
 class TestTemplates:
     def test_every_rule_has_a_template(self):
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 100
-        for rid in ("ESXI-3.1", "ESXI-3.20", "ESXI-8.1", "ESXI-5.10",
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 104
+        for rid in ("ESXI-3.1", "ESXI-3.20", "ESXI-8.1",
                 "ESXI-2.1", "ESXI-1.4", "ESXI-6.2.2"):
             assert TEMPLATES.templates[rid].manual_only, rid
+
+    def test_the_vlan_and_account_controls_take_their_value_from_the_operator(self):
+        """5.9 and 5.10 act on a port group the host names, and the VLAN it
+        belongs on is the operator's decision; NON-ROOT-ADMIN creates the
+        account the operator wants, with the password they give."""
+        assert TEMPLATES.missing("ESXI-5.9", {}) == ["PORTGROUP", "VLAN_ID"]
+        assert TEMPLATES.missing("ESXI-5.10", {}) == ["PORTGROUP", "VLAN_ID"]
+        stmt = TEMPLATES.statements("ESXI-5.10", {"PORTGROUP": "VM Network", "VLAN_ID": "110"})[0]
+        assert "portgroup set -p 'VM Network' -v 110" in stmt
+        assert TEMPLATES.missing("ESXI-NON-ROOT-ADMIN", {}) == ["ADMIN_USER", "ADMIN_PASSWORD"]
+        assert not TEMPLATES.auto_fixable("ESXI-NON-ROOT-ADMIN")
+
+    def test_a_nonpersistent_disk_becomes_persistent(self):
+        template = TEMPLATES.get("ESXI-VM-NONPERSISTENT")
+        assert not template.manual_only
+        assert "nonpersistent" in template.statements[0]
+        assert "persistent" in template.statements[0]
+        assert "PASS" in template.verify_statements[0]
 
     def test_parameters(self):
         for rid in ("ESXI-2.4", "ESXI-3.9", "ESXI-5.6", "ESXI-5.7", "ESXI-5.8"):

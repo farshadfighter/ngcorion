@@ -396,6 +396,57 @@ _add("COREDUMP-NETWORK", "Send host core dumps to a collector",
              "from the dump interface before a crash needs it.",
      params=["DUMP_VMK", "DUMP_SERVER", "DUMP_PORT"])
 
+# ── Controls whose value only the operator knows ─────────────────────────
+
+TEMPLATES.param(ParamMeta(
+    name="PORTGROUP", input_type="text", label="Port group",
+    description="The standard-switch port group the audit names, exactly as esxcli lists it.",
+    required=True, validation=r"[A-Za-z0-9 ._-]{1,64}", placeholder="VM Network"))
+TEMPLATES.param(ParamMeta(
+    name="VLAN_ID", input_type="number", label="VLAN ID",
+    description="The VLAN that port group belongs on (1-4094). It must not be the native VLAN and "
+                "must not be 4095, which means the guest tags its own traffic.",
+    required=True, min_value=2, max_value=4094, placeholder="110"))
+TEMPLATES.param(ParamMeta(
+    name="ADMIN_USER", input_type="text", label="Administrator account name",
+    description="A named account for day-to-day administration, leaving root for emergencies.",
+    required=True, validation=r"[A-Za-z][A-Za-z0-9._-]{2,31}", placeholder="esxadmin"))
+TEMPLATES.param(ParamMeta(
+    name="ADMIN_PASSWORD", input_type="password", label="Administrator password",
+    description="The password of that account. It has to meet the host's length policy and is never "
+                "shown again.", required=True))
+
+
+def _vlan(sec: str, description: str, vlan_hint: str) -> None:
+    _add(sec, description,
+         ["esxcli network vswitch standard portgroup set -p '{PORTGROUP}' -v {VLAN_ID}"],
+         [], warning="Every virtual machine on that port group moves to the new VLAN at once: its "
+                     "address and gateway have to exist there, or it loses the network. "
+                     + vlan_hint,
+         params=["PORTGROUP", "VLAN_ID"], reaudit=True)
+
+
+_vlan("5.9", "Move the port group the operator names off the native VLAN",
+      "A guest that expects untagged traffic on the native VLAN stops working until it is moved.")
+_vlan("5.10", "Give the port group the operator names its own VLAN instead of VGT",
+      "The guests on it have to stop tagging their own VLANs; each one gets the VLAN set here.")
+
+_add("NON-ROOT-ADMIN", "Create the named administrator account the operator supplies",
+     ["esxcli system account add -i '{ADMIN_USER}' -p '{ADMIN_PASSWORD}' -c '{ADMIN_PASSWORD}' "
+      "-d 'CIS administrator' && esxcli system permission set -i '{ADMIN_USER}' -r Admin"],
+     [], warning="The account is created with the Administrator role at the root of the inventory and "
+                 "receives the password given. The host's password policy still applies at the next "
+                 "change.",
+     params=["ADMIN_USER", "ADMIN_PASSWORD"], reaudit=True)
+
+TEMPLATES.add(HardeningTemplate(
+    check_id="ESXI-VM-NONPERSISTENT",
+    description="Turn every nonpersistent disk into a persistent one",
+    statements=[vmx.set_disks_persistent()], verify_statements=[vmx.check_disks_persistent()],
+    warning="A nonpersistent disk throws away everything the guest writes when it powers off; a VM "
+            "that relies on that today starts keeping its changes. Power the VMs off first: a running "
+            "VM rewrites its .vmx when it powers off, and the fix names those it could not reach."))
+
 # Guidance only
 _GUIDANCE = {
     "2.2": "Patch the host with vSphere Lifecycle Manager or esxcli software profile update.",
@@ -407,8 +458,6 @@ _GUIDANCE = {
            "(This module connects over SSH, so it does not turn SSH off itself.)",
     "3.20": "Enable lockdown mode from vCenter (Configure > System > Security Profile > Lockdown Mode).",
     "6.3.1": "Configure mutual CHAP on each iSCSI adapter and target.",
-    "5.10": "Move port groups off VLAN 4095 unless the guests tag VLANs themselves.",
-    "5.9": "Move port groups off the native VLAN.",
     # Controls only the ESXi 6.7 and 7.0 documents carry.
     "VLAN-VGT-0": "Move port groups off VLAN 4095 and 0 unless the guests tag VLANs themselves.",
     "SSH-AUTHORIZED-KEYS": "Empty /etc/ssh/keys-root/authorized_keys (ESXi keeps root's keys outside the home "

@@ -105,3 +105,38 @@ def check_present_false(family: str) -> str:
         f"r=PASS; for f in {_FILES}; do [ -f \"$f\" ] || continue; "
         f"grep -qiE {_sh('^' + on)} \"$f\" && r=FAIL; done; echo $r"
     )
+
+
+# A disk's mode is per disk: scsi0:0.mode, scsi1:2.mode, ... The number differs
+# per VM, so the line is matched by its shape, not by a key the caller names.
+_NONPERSISTENT = r'^[[:space:]]*scsi[0-9]+:[0-9]+\.mode[[:space:]]*=[[:space:]]*"nonpersistent"'
+
+
+def set_disks_persistent() -> str:
+    """Turn every nonpersistent disk of every VM into a persistent one.
+
+    A guest that was started with a nonpersistent disk loses everything it
+    wrote when it powers off; the disk stays as it was at power-on. That is
+    sometimes deliberate (a demo, a test rig), which is why the fix has to be
+    asked for.
+    """
+    return (
+        f"n=0; for f in {_FILES}; do [ -f \"$f\" ] || continue; "
+        f"c=$(grep -ciE {_sh(_NONPERSISTENT)} \"$f\"); [ \"$c\" -gt 0 ] || continue; "
+        f"sed -i -E {_sh(_NONPERSISTENT + ' s/\"nonpersistent\"/\"persistent\"/I')} \"$f\"; "
+        "n=$((n+c)); done; "
+        "on=''; "
+        f"for row in $({_VMS}); do "
+        "id=${row%%|*}; rest=${row#*|}; ds=${rest%%|*}; path=${rest#*|}; "
+        f"grep -qiE {_sh(_NONPERSISTENT)} \"/vmfs/volumes/$ds/$path\" 2>/dev/null || continue; "
+        "vim-cmd vmsvc/power.getstate \"$id\" 2>/dev/null | tail -1 | grep -q 'Powered on' || continue; "
+        "on=\"$on $path\"; done; "
+        "echo \"APPLIED $n disk(s); powered on, so left for the next power-off:$on\""
+    )
+
+
+def check_disks_persistent() -> str:
+    return (
+        f"r=PASS; for f in {_FILES}; do [ -f \"$f\" ] || continue; "
+        f"grep -qiE {_sh(_NONPERSISTENT)} \"$f\" && r=FAIL; done; echo $r"
+    )
