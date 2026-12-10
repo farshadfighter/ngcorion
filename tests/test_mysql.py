@@ -288,7 +288,7 @@ class TestTemplates:
         assert set(TEMPLATES.templates) == {r.id for r in R.all_rules()}
         # The eleven section-5 controls that name a grant are fixes too: the
         # operator names the account and the statement removes it.
-        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 79
+        assert len([t for t in TEMPLATES.templates.values() if not t.manual_only]) == 80
 
     def test_parameters(self):
         for rid in ("MYSQL-2.7", "MYSQL-4.2", "MYSQL-4.4", "MYSQL-4.8", "MYSQL-4.9-SQL-MODE",

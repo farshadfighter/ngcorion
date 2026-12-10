@@ -358,6 +358,18 @@ TEMPLATES.manual("MDB-4.9", "Create /etc/mysql/encryption/keyfile and keyfile.ke
 _ACCOUNT_WHERE = "User = '{ACCOUNT_USER}' AND Host = '{ACCOUNT_HOST}'"
 _ACCOUNT = "'{ACCOUNT_USER}'@'{ACCOUNT_HOST}'"
 
+# 2.7: which account is no longer used is the operator's knowledge, so the fix
+# locks the one they name - run it once per account. Grants and password stay, so
+# unlocking it later loses nothing.
+TEMPLATES.add(HardeningTemplate(
+    check_id="MDB-2.7", description="Lock the account the operator says is not in use",
+    statements=[SQL_PREFIX + "ALTER USER " + _ACCOUNT + " ACCOUNT LOCK"],
+    verify_statements=[SQL_PREFIX + f"SELECT IF((SELECT COUNT(*) FROM mysql.user "
+                       f"WHERE {_ACCOUNT_WHERE} AND account_locked = 'Y') = 1, 'PASS', 'FAIL')"],
+    parameters=["ACCOUNT_USER", "ACCOUNT_HOST"],
+    warning="The account can no longer log in until it is unlocked. A service still using it fails at "
+            "its next connection."))
+
 
 def _revoke(sec: str, privilege: str, column: str, description: str, warning: str) -> None:
     """Take one global privilege away from the named account, then read the

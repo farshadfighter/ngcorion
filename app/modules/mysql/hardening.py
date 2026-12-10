@@ -653,6 +653,16 @@ _add("MYSQL-5.12", "Turn allow_nonexistent_definer off",
      warning="A dump that names a definer which does not exist can no longer be restored; create the "
              "definer account first.")
 
+# 2.11: which account is no longer used is the operator's knowledge, so the fix
+# locks the one they name - run it once per account. The account keeps its grants
+# and its password, so unlocking it later loses nothing.
+_add("MYSQL-2.11", "Lock the account the operator says is not in use",
+     [SQL_PREFIX + "ALTER USER " + _ACCOUNT + " ACCOUNT LOCK"],
+     [check(f"(SELECT COUNT(*) FROM mysql.user WHERE {_ACCOUNT_WHERE} AND account_locked = 'Y') = 1")],
+     warning="The account can no longer log in until it is unlocked. A service still using it fails at its "
+             "next connection.",
+     params=["ACCOUNT_USER", "ACCOUNT_HOST"])
+
 # 7.9 and 8.3 are settings like any other: the first is a switch the benchmark
 # names outright, the second takes two numbers the operator gives. Neither has a
 # value the product could pick.
