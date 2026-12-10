@@ -59,10 +59,23 @@ def _tag(dump: str, name: str, tag: str, default: str = "") -> str:
     return P.first_value(dump, name, rf"<{re.escape(tag)}>([^<]*)</{re.escape(tag)}>") or default
 
 
+def _element_true(text: str, tag: str) -> bool:
+    """A pfSense XML boolean, read the way pfSense writes it.
+
+    A checked box is stored as an empty element - ``<enablesshd/>``,
+    ``<trapenable/>``, ``<disabled/>`` - not as the word "on". An element that
+    is absent is off; one that carries a value is off when the value says so.
+    """
+    match = re.search(rf"<{re.escape(tag)}\s*/>", text) or re.search(
+        rf"<{re.escape(tag)}>([^<]*)</{re.escape(tag)}>", text)
+    if not match:
+        return False
+    value = (match.group(1) if match.lastindex else "").strip().lower()
+    return value not in ("0", "off", "false", "no", "disabled")
+
+
 def _flag(dump: str, name: str, tag: str) -> bool:
-    """A pfSense XML boolean: the element exists and is not empty/0/off."""
-    value = _tag(dump, name, tag).strip().lower()
-    return value not in ("", "0", "off", "false", "no", "disabled")
+    return _element_true(P.text(dump, name), tag)
 
 
 # ── 1 device setup ─────────────────────────────────────────────────────────
@@ -90,8 +103,9 @@ def _webgui_https(dump: str) -> bool:
     protocol = _tag(dump, "PFSENSE_WEBGUI", "protocol").strip().lower()
     if protocol:
         return protocol == "https"
-    return not _flag(dump, "PFSENSE_WEBGUI", "enablesshd") and not _flag(
-        dump, "PFSENSE_WEBGUI", "disablehttpredirect") is False
+    # The key is absent on a default 2.5+ install, where HTTPS is the default and
+    # HTTP is redirected to it; disabling the redirect is what lets plain HTTP in.
+    return not _flag(dump, "PFSENSE_WEBGUI", "disablehttpredirect")
 
 
 def _session_timeout(dump: str) -> bool:
@@ -128,9 +142,8 @@ def _default_accounts_safe(dump: str) -> bool:
         name = re.search(r"<name>([^<]*)</name>", block)
         if not name or name.group(1).lower() not in DEFAULT_ACCOUNTS:
             continue
-        disabled = re.search(r"<disabled>\s*(1|true|yes)\s*</disabled>", block, re.I)
         has_password = re.search(r"<(password|bcrypt_hash|passwordhash)>", block)
-        if not disabled and not has_password:
+        if not _element_true(block, "disabled") and not has_password:
             return False
     return True
 
@@ -139,8 +152,7 @@ def _local_accounts_disabled(dump: str) -> bool:
     """Every account other than the named administrators must be disabled."""
     for block in _users(dump):
         scope = re.search(r"<scope>([^<]*)</scope>", block)
-        disabled = re.search(r"<disabled>\s*(1|true|yes)\s*</disabled>", block, re.I)
-        if scope and scope.group(1) == "user" and not disabled:
+        if scope and scope.group(1) == "user" and not _element_true(block, "disabled"):
             return False
     return True
 
@@ -226,8 +238,10 @@ def _vpn_strong_crypto(dump: str) -> bool:
     for cipher in WEAK_VPN_CIPHERS:
         if re.search(rf"<data_ciphers[^>]*>[^<]*\b{re.escape(cipher)}\b", text, re.I):
             return False
+    # pfSense stores the digest as <digest>; older exports of the benchmark call it
+    # <auth-digest>. Either one that names a weak algorithm fails the control.
     for digest in WEAK_VPN_DIGESTS:
-        if re.search(rf"<auth-digest[^>]*>\s*{digest}\s*<", text, re.I):
+        if re.search(rf"<(?:auth-)?digest[^>]*>\s*{digest}\s*<", text, re.I):
             return False
     return True
 

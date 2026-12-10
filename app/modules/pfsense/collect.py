@@ -43,8 +43,10 @@ COMMANDS: Dict[str, str] = {
 # element is the element itself; a longer path is that element's children.
 SECTION_PATHS: Dict[str, Iterable[str]] = {
     "PFSENSE_SYSTEM": ("system",),
-    "PFSENSE_WEBGUI": ("system",),
-    "PFSENSE_SSH": ("system",),
+    # Each of these is one child of <system>; slicing the child keeps a control
+    # from reading a same-named element that belongs to another screen.
+    "PFSENSE_WEBGUI": ("system", "webgui"),
+    "PFSENSE_SSH": ("system", "ssh"),
     "PFSENSE_USERS": ("system",),
     "PFSENSE_AUTH": ("system",),
     "PFSENSE_RULES": ("filter",),
@@ -53,7 +55,7 @@ SECTION_PATHS: Dict[str, Iterable[str]] = {
     "PFSENSE_DNS": ("unbound",),
     "PFSENSE_VPN": ("openvpn",),
     "PFSENSE_HA": ("hasync",),
-    "PFSENSE_BACKUP": ("system",),
+    "PFSENSE_BACKUP": ("system", "acb"),
 }
 
 _SECRET_TAGS = frozenset({

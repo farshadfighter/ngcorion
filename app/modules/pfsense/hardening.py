@@ -56,6 +56,23 @@ TEMPLATES.param(ParamMeta(
     name="LOGIN_BLOCKTIME", input_type="number", label="Block time (seconds)",
     description="How long a blocked address stays blocked (300-86400).",
     required=True, min_value=300, max_value=86400, default="600"))
+TEMPLATES.param(ParamMeta(
+    name="SYNC_PEER", input_type="text", label="High-availability peer address",
+    description="The address of the other node in the pair, as this node reaches it.",
+    required=True, validation=r"[0-9A-Fa-f:.]{3,45}", placeholder="10.0.0.2"))
+TEMPLATES.param(ParamMeta(
+    name="ACCOUNT", input_type="text", label="Local account",
+    description="The account whose password is being set.", required=True,
+    validation=r"[A-Za-z0-9][A-Za-z0-9._@-]{0,31}", placeholder="admin"))
+TEMPLATES.param(ParamMeta(
+    name="NEW_PASSWORD", input_type="password", label="New password",
+    description="The password this account will have. It is never shown again.",
+    required=True, validation=r"[^\x27\x5c]{8,128}"))
+TEMPLATES.param(ParamMeta(
+    name="TRAP_SERVERS", input_type="text", label="SNMP trap receivers",
+    description="Comma-separated addresses that receive the traps.", required=True,
+    validation=r"[0-9A-Fa-f:.]{3,45}(,[0-9A-Fa-f:.]{3,45})*",
+    placeholder="10.0.0.20,10.0.0.21"))
 
 
 def _php(lines, description: str, reload: bool = False) -> str:
@@ -144,30 +161,93 @@ _add("5.3.1", "Enable DNSSEC validation in the DNS resolver",
      ["$config['unbound']['dnssec'] = 'on';"],
      reload=True)
 
+_add("1.7", "Turn off the DNS rebind check",
+     ["unset($config['system']['dnsrebindcheck']);",
+      "unset($config['system']['dnslocalhost']);"],
+     warning="The resolver will then accept answers that point at private addresses. Only do this "
+             "where a local DNS server legitimately answers for internal names: the rebind check "
+             "is what stops a public name from resolving to an address inside your network.",
+     params=["CONFIRM"], confirm=True, reload=True)
+
+_add("1.9", "Point this node at its high-availability peer",
+     ["if (!is_array($config['hasync'])) { $config['hasync'] = array(); }",
+      "$config['hasync']['synctoip'] = '{SYNC_PEER}';"],
+     warning="This sets the peer address only. The pfsync interface, the state synchronisation and "
+             "the failover addresses have to be in place on both nodes already, or the two will "
+             "not form a pair.",
+     params=["SYNC_PEER"], reload=True)
+
+_add("2.4", "Set a password on a local account that has none",
+     ["$pw = '{NEW_PASSWORD}';",
+      "$found = false;",
+      "foreach ($config['system']['user'] as &$u) {",
+      "  if ($u['name'] === '{ACCOUNT}') {",
+      "    $u['bcrypt_hash'] = password_hash($pw, PASSWORD_BCRYPT);",
+      "    unset($u['password']);",
+      "    $found = true;",
+      "  }",
+      "}",
+      "unset($u);",
+      "if (!$found) { fwrite(STDERR, 'no local account is named {ACCOUNT}'); exit(1); }"],
+     params=["ACCOUNT", "NEW_PASSWORD"])
+
+_add("3.1", "Disable every local account that is not an administrator",
+     ["$n = 0;",
+      "foreach ($config['system']['user'] as &$u) {",
+      "  if (isset($u['scope']) && $u['scope'] === 'user' && empty($u['disabled'])) {",
+      "    $u['disabled'] = true; $n++;",
+      "  }",
+      "}",
+      "unset($u);",
+      "if ($n === 0) { fwrite(STDERR, 'no enabled local account with user scope was found'); exit(1); }"],
+     warning="A local account with user scope loses its access, including VPN logins that use it. "
+             "Check the account list before confirming.",
+     params=["CONFIRM"], confirm=True)
+
+_add("5.1.1", "Send SNMP traps to the named receivers",
+     ["if (!is_array($config['snmpd'])) { $config['snmpd'] = array(); }",
+      "$config['snmpd']['trap'] = explode(',', '{TRAP_SERVERS}');"],
+     params=["TRAP_SERVERS"], reload=True)
+
+_add("5.1.2", "Turn the SNMP trap sender on",
+     ["if (!is_array($config['snmpd'])) { $config['snmpd'] = array(); }",
+      "$config['snmpd']['enable'] = true;",
+      "$config['snmpd']['trapenable'] = true;"],
+     warning="This starts the SNMP service. Without an SNMPv3 user it answers with whatever "
+             "community is configured, so set the users first (control 5.1.3).",
+     params=["CONFIRM"], confirm=True, reload=True)
+
+_add("5.5.1", "Use AES-GCM ciphers and a SHA-256 digest on every OpenVPN server",
+     ["if (empty($config['openvpn']['openvpn-server'])) {",
+      "  fwrite(STDERR, 'this device has no OpenVPN server to change'); exit(1);",
+      "}",
+      "foreach ($config['openvpn']['openvpn-server'] as &$s) {",
+      "  $s['data_ciphers'] = 'AES-256-GCM:AES-128-GCM';",
+      "  $s['data_ciphers_fallback'] = 'AES-256-GCM';",
+      "  $s['digest'] = 'SHA256';",
+      "}",
+      "unset($s);"],
+     warning="Every client must offer these ciphers too. A client still on AES-CBC or SHA-1 will "
+             "not connect after this change.",
+     params=["CONFIRM"], confirm=True, reload=True)
+
 
 # What cannot be done without a decision or a secret the product does not hold.
 _GUIDANCE = {
     "0.1": "Upgrade to a supported pfSense release (2.5 or newer).",
     "1.2": "Services > Auto Config Backup: enable it and register the device (needs the ACB account).",
     "1.6": "System > Advanced > Networking: disable IPv6 where the network does not use it.",
-    "1.7": "System > Advanced > Admin Access: clear DNS Rebind Check when a private resolver needs it.",
-    "1.9": "System > High Avail. Sync: configure the peer address.",
     "2.2": "System > User Manager > Authentication Servers: add the LDAP or RADIUS server and its bind account.",
-    "2.4": "System > User Manager: set strong passwords on the default accounts, or disable them.",
-    "3.1": "System > User Manager: disable every account that is not an active administrator.",
     "3.4": "Change the admin password from the default (admin/pfsense).",
     "4.1.1": "Firewall > Rules: replace Any in the destination with the networks the rule needs.",
     "4.1.2": "Firewall > Rules: replace Any in the source with the networks the rule needs.",
     "4.1.3": "Firewall > Rules: replace Any in the destination port with the ports the rule needs.",
     "4.1.4": "Review every rule's state counters and delete the rules that carry no traffic.",
     "4.1.6": "Restrict the ICMP rules to the sources that need them and rate-limit echo requests.",
-    "5.1.1": "Services > SNMP: add the trap receivers.",
-    "5.1.2": "Services > SNMP: enable the trap sender.",
     "5.1.3": "Install NET-SNMP and configure SNMPv3 users; remove every v1/v2c community.",
     "5.4.1": "System > User Manager > Authentication Servers: authenticate VPN users against the directory.",
     "5.4.2": "VPN > OpenVPN: select a CA-signed certificate instead of the default one.",
     "5.4.3": "VPN > OpenVPN > Servers: enable TLS key and TLS crypt.",
-    "5.5.1": "VPN > OpenVPN > Servers: use AES-GCM ciphers and SHA-256 or stronger digests.",
     "6.1": "Status > System Logs > Settings: enable remote logging and set the server.",
 }
 

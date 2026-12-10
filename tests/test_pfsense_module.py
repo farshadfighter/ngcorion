@@ -235,10 +235,77 @@ def test_the_configuration_controls_are_fixed_by_editing_config_xml():
 def test_a_control_that_needs_a_secret_or_a_decision_stays_manual():
     from app.modules.pfsense.hardening import TEMPLATES
 
-    # These need an account, a key or a design decision the product does not hold.
-    for check_id in ("PFSENSE-2.2", "PFSENSE-2.4", "PFSENSE-3.4", "PFSENSE-4.1.1",
+    # These need a decision or a fact the product does not hold: which directory
+    # to bind to, which certificate, which rules the firewall should have.
+    for check_id in ("PFSENSE-2.2", "PFSENSE-3.4", "PFSENSE-4.1.1",
                      "PFSENSE-5.4.3", "PFSENSE-6.1"):
         assert TEMPLATES.get(check_id).manual_only, check_id
+
+
+def test_a_password_the_operator_supplies_is_set_and_never_kept():
+    from app.modules.pfsense.hardening import TEMPLATES
+
+    template = TEMPLATES.get("PFSENSE-2.4")
+    assert not template.manual_only and template.verify_by_reaudit
+    params = {"ACCOUNT": "admin", "NEW_PASSWORD": "Correct-Horse-9"}
+    statement = TEMPLATES.statements("PFSENSE-2.4", params)[0]
+    assert "$u['bcrypt_hash'] = password_hash($pw, PASSWORD_BCRYPT);" in statement
+    assert "Correct-Horse-9" in statement
+    # What is stored, displayed or recorded never carries the password.
+    assert "Correct-Horse-9" not in TEMPLATES.redact("PFSENSE-2.4", params, statement)
+    assert TEMPLATES.secret_values("PFSENSE-2.4", params) == ["Correct-Horse-9"]
+    # A quote would end the PHP literal the password sits in.
+    assert TEMPLATES.validate("PFSENSE-2.4", {"ACCOUNT": "admin", "NEW_PASSWORD": "has'quote"})
+    assert TEMPLATES.validate("PFSENSE-2.4", {"ACCOUNT": "admin", "NEW_PASSWORD": "back\\slash"})
+
+
+def test_the_booleans_pfsense_writes_are_read_as_they_are_stored():
+    """pfSense stores a checked box as an empty element, not as the word "on".
+
+    Reading `<disabled/>` as off reported a disabled account as enabled and an
+    enabled trap sender as off, so a compliant device failed and a change that
+    worked looked like it had not landed.
+    """
+    dump = _dump(
+        users="<user><name>admin</name><scope>system</scope><bcrypt_hash>x</bcrypt_hash></user>"
+              "<user><name>auditor</name><scope>user</scope><disabled/></user>",
+        snmpd="<snmpd><enable/><trapenable/><trap>10.0.0.5</trap><v3>user</v3></snmpd>")
+    findings = _findings(dump)
+    assert findings["PFSENSE-3.1"]["status"] == "pass"
+    assert findings["PFSENSE-5.1.2"]["status"] == "pass"
+    assert findings["PFSENSE-2.4"]["status"] == "pass"
+    # An element that says off is still off.
+    off = _dump(snmpd="<snmpd><enable>off</enable><trapenable>0</trapenable></snmpd>")
+    assert _findings(off)["PFSENSE-5.1.2"]["status"] == "fail"
+
+
+def test_the_snmp_traps_and_the_openvpn_ciphers_are_set_where_the_audit_reads_them():
+    from app.modules.pfsense.hardening import TEMPLATES
+
+    traps = TEMPLATES.statements("PFSENSE-5.1.1", {"TRAP_SERVERS": "10.0.0.20,10.0.0.21"})[0]
+    assert "$config['snmpd']['trap'] = explode(',', '10.0.0.20,10.0.0.21');" in traps
+
+    enabled = TEMPLATES.statements("PFSENSE-5.1.2", {})[0]
+    assert "$config['snmpd']['trapenable'] = true;" in enabled
+
+    ciphers = TEMPLATES.statements("PFSENSE-5.5.1", {})[0]
+    assert "$s['data_ciphers'] = 'AES-256-GCM:AES-128-GCM';" in ciphers
+    assert "$s['digest'] = 'SHA256';" in ciphers
+    # With no server there is nothing to change, and the run says so instead of
+    # writing a configuration that leaves the audit passing for the wrong reason.
+    assert "exit(1)" in ciphers
+
+
+def test_the_rebind_check_and_the_peer_address_are_written_to_config_xml():
+    from app.modules.pfsense.hardening import TEMPLATES
+
+    rebind = TEMPLATES.statements("PFSENSE-1.7", {})[0]
+    assert "unset($config['system']['dnsrebindcheck']);" in rebind
+    assert "unset($config['system']['dnslocalhost']);" in rebind
+    assert TEMPLATES.get("PFSENSE-1.7").warning
+
+    peer = TEMPLATES.statements("PFSENSE-1.9", {"SYNC_PEER": "10.0.0.2"})[0]
+    assert "$config['hasync']['synctoip'] = '10.0.0.2';" in peer
 
 
 def test_the_session_timeout_reads_the_key_pfsense_actually_writes():
