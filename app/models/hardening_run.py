@@ -57,7 +57,7 @@ class HardeningRun(Base):
     status = Column(String(20), nullable=False, default="queued", index=True)
     revert_minutes = Column(Integer, nullable=False, default=10)
     guard = Column(String(20), nullable=False, default=GUARD_UNAVAILABLE)
-    guard_method = Column(String(80), nullable=True)     # what the device does on its own
+    guard_method = Column(String(255), nullable=True)    # what the device does on its own
 
     pre_backup_id = Column(
         Integer, ForeignKey("device_backups.id", ondelete="SET NULL"), nullable=True,

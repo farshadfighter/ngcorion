@@ -554,6 +554,17 @@ class WindowsGuard(BaseGuard):
             + self._restore_extra()
         )
 
+    @staticmethod
+    def _run_raw(executor, ps: str) -> str:
+        """Run raw PowerShell on the run's connection.
+
+        The Windows module hands the guard its own executor (``_execute``); a benchmark module
+        (Active Directory, DNS, DHCP, IIS) hands it the WinRM connection, whose ``execute`` is the
+        same call. Without this the rollback could not be armed on those families at all.
+        """
+        run = getattr(executor, "_execute", None) or executor.execute
+        return run(ps)
+
     def arm(self, executor, minutes: int) -> None:
         """Export the policy to the host and start the process that will put it back."""
         if executor is None:
@@ -576,12 +587,13 @@ class WindowsGuard(BaseGuard):
             "'-File', (Join-Path $d 'revert.ps1'))\n"
             "Start-Process powershell -ArgumentList $args -WindowStyle Hidden\n"
         )
-        executor._execute(ps)
+        self._run_raw(executor, ps)
 
     def confirm(self) -> None:
         """Keep the change: leave the marker the revert process looks for."""
         with self._open() as executor:
-            executor._execute(
+            self._run_raw(
+                executor,
                 f"New-Item -ItemType File -Force -Path (Join-Path '{self.workdir}' 'keep') | Out-Null"
             )
 
@@ -589,7 +601,8 @@ class WindowsGuard(BaseGuard):
         try:
             with self._open() as executor:
                 d = self.workdir
-                executor._execute(
+                self._run_raw(
+                    executor,
                     f"$d = '{d}'\n"
                     "if (Test-Path (Join-Path $d 'policy.cfg')) {\n"
                     "  secedit /configure /db (Join-Path $d 'local.sdb') "

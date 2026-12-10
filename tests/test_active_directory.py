@@ -397,6 +397,18 @@ def fake_dc(monkeypatch):
             yield dc
 
     monkeypatch.setitem(connectors.CONNECTORS, "winrm", _Connector())
+
+    # The rollback guard opens its own WinRM session to the host to arm, probe and confirm.
+    # In this test the host is the fake, so that session is the fake too; a real executor here
+    # would try to reach 10.10.0.10.
+    from app.modules.hardening_runs.guards import WindowsGuard
+
+    @contextmanager
+    def _open(_self):
+        yield dc
+
+    monkeypatch.setattr(WindowsGuard, "_open", _open)
+    monkeypatch.setattr(WindowsGuard, "probe_access", lambda _self: True)
     return dc
 
 
@@ -475,15 +487,15 @@ class TestEndToEnd:
         db.refresh(session)
         assert session.compliance_pct > before
 
-        # a gated fix without its confirmation is refused before anything runs
-        n = len(fake_dc.executed)
+        # a gated fix without its confirmation is refused before the fix runs (the run's own
+        # rollback arming happens either way; what must not happen is the change itself)
         result = svc.execute_single(db, asset.id, dict(CREDS), "AD-DOM-2.1", session_id=session.id,
                                 allow_without_auto_revert=True)
         assert result["success"] is False and "CONFIRM" in result["error_message"]
-        assert len(fake_dc.executed) == n
+        assert "AD-DOM-2.1" not in fake_dc.applied
 
         # manual checks are never run
-        result = svc.execute_single(db, asset.id, dict(CREDS), "AD-DOM-1.2",
+        result = svc.execute_single(db, asset.id, dict(CREDS), "AD-DOM-2.11",
                                 allow_without_auto_revert=True)
         assert result["success"] is False and result["manual_only"] is True
 
