@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.9.2 — 2026-12-11
+
+### Fixed
+
+- **Windows and Linux inventory agents now have a verified installer flow.** The installer collects the appliance origin, enrollment token and optional CA, checks the connection before changing the machine, enrolls the host, and configures automatic startup without requiring an interactive login.
+- **Agent enrollment and reporting are more tightly bounded.** Enrollment tokens are checked before installation, real enrollment consumes them atomically, signed reports use the enrolled identity, and agent request bodies are limited to 256 KiB.
+- **Delegated operators cannot manage agents or organization-wide settings outside their permitted scope.** Out-of-scope agent mutations return not found, while organization-wide management requires the appropriate administrator permission.
+- **Authenticated installer downloads no longer rely on direct browser links.** The web client obtains the server-listed binary through the authenticated API.
+- **Validation errors no longer echo submitted objects.** Error responses retain safe field and message information without returning raw submitted values.
+- **Licensed administration routes now enforce the active session policy.** Mandatory password changes and MFA enrollment restrictions are applied to license administration after initial setup.
+- **Sign-out clears browser application state even when the server is unreachable.** The next sign-in starts in a fresh document rather than retaining the previous user's in-memory state.
+- **Security regression coverage was expanded.** API authentication-boundary checks cover all registered routes and the agent, session, scope and validation changes have dedicated tests.
+
 ## 2.9.1 — 2026-12-10
 
 ### Fixed
