@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.9.3 — 2026-12-11
+
+### Fixed
+
+- **Removed the unused `json-server` frontend development dependency.** This removes the transitive `@tinyhttp` dependency chain that caused the frontend dependency audit to fail.
+
+This replacement includes the verified Windows and Linux inventory-agent installers and the security fixes listed under 2.9.2 below. Upgrade the appliance before deploying these installers; they require the new enrollment precheck endpoint.
+
 ## 2.9.2 — 2026-12-11
 
 ### Fixed
