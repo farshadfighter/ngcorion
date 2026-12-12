@@ -43,6 +43,7 @@ Tags are never moved or deleted once pushed; a fix gets a new number.
 | `v2.9.1` | the "Version 2.9.1" commit | 2026-12-10; 2.9.0's changes with its defects fixed: the 64 missing Persian labels of the eighteen new CIS families and the custom benchmark page, the lint errors the new modules carried, and the shared service component split so an edit no longer drops the page's state; the release customers get |
 | `v2.9.2` | the "Version 2.9.2" commit | 2026-12-11; verified Windows and Linux inventory-agent installers, bounded agent requests, delegated-agent scope enforcement, authenticated installer downloads, safe validation errors, session-policy enforcement on licensed administration, fresh-document sign-out, and expanded authentication-boundary regression coverage; its dependency audit failed, so use 2.9.3 for release instead |
 | `v2.9.3` | the "Prepare NGCorion 2.9.3 release" commit | 2026-12-11; replacement for 2.9.2 with the unused frontend development dependency `json-server` and its `@tinyhttp` dependency chain removed |
+| `v2.9.4` | the "Prepare NGCorion 2.9.4 release" commit | 2026-12-12; the VMware approval queue opens again (the snapshot a sync stores as JSON text was validated as an object, so the list answered 500 while its count stayed right), and a port typed into the vCenter address is separated from the host instead of silently skipping certificate trust-on-first-use |
 
 ## Making a release
 

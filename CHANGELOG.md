@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.9.4 — 2026-12-12
+
+### Fixed
+
+- **The VMware approval queue no longer answers 500 after a sync.** Each queued machine is stored with the collector's snapshot as JSON text, but the queue's response shape asked for it as an object, so validating any row a real sync had written raised and the whole list failed — with the count beside it still correct, which is what made it look like a queue that had loaded. The snapshot is now parsed on the field, and a row whose text cannot be read shows no snapshot instead of taking the queue down.
+- **A port typed into the vCenter address no longer silently disables certificate trust-on-first-use.** `172.16.200.150:443` in the address field (the port has a field of its own) was accepted by the VMware client, but the certificate probe looked up a host literally named `172.16.200.150:443`, found nothing, and skipped the first-use certificate check without saying so. The port is now separated from the host, and the same split covers `:8443` and leaves an IPv6 literal alone.
+
 ## 2.9.3 — 2026-12-11
 
 ### Fixed
