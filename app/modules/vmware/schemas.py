@@ -1,10 +1,11 @@
 """
 Request and response shapes of the VMware inventory sync.
 """
+import json
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class ConnectionIn(BaseModel):
@@ -125,6 +126,19 @@ class PendingVmOut(BaseModel):
     data: Optional[Dict[str, Any]] = None
 
     model_config = {"from_attributes": True}
+
+    @field_validator("data", mode="before")
+    @classmethod
+    def _snapshot_is_text(cls, value):
+        """The column holds the collector's JSON snapshot as text; the queue shows
+        it as an object. A row written before this parser existed, or by hand,
+        must not take the whole queue down with it."""
+        if isinstance(value, (str, bytes, bytearray)):
+            try:
+                return json.loads(value)
+            except ValueError:
+                return None
+        return value
 
 
 class ApprovalIn(BaseModel):

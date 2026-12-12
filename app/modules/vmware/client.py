@@ -96,6 +96,22 @@ def fingerprint_of(der: Optional[bytes]) -> Optional[str]:
     return hashlib.sha256(der).hexdigest() if der else None
 
 
+def split_address(address: str, port: int) -> Tuple[str, int]:
+    """Separate a port typed into the address field from the host.
+
+    "10.0.0.5:443" in the address is a common slip, and the port has its own
+    field. pyVmomi tolerates it, but the certificate probe below did not: it
+    looked up a host literally named "10.0.0.5:443", found nothing, and skipped
+    trust-on-first-use without saying so.
+    """
+    host = (address or "").strip()
+    if host.count(":") == 1:
+        name, _, tail = host.partition(":")
+        if name and tail.isdigit() and 0 < int(tail) <= 65535:
+            return name, int(tail)
+    return host, int(port or 443)
+
+
 def probe_fingerprint(host: str, port: int, timeout: int = CONNECT_TIMEOUT_SECONDS) -> Optional[str]:
     """The certificate the server presents, without validating it.
 
@@ -104,6 +120,7 @@ def probe_fingerprint(host: str, port: int, timeout: int = CONNECT_TIMEOUT_SECON
     confirms. Returns None when the server cannot be reached that way; the
     connection itself then reports the real error.
     """
+    host, port = split_address(host, port)
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
@@ -139,10 +156,9 @@ def connect(connection, password: str):
     """
     from pyVim.connect import SmartConnect
 
-    address = (connection.address or "").strip()
+    address, port = split_address(connection.address, int(connection.port or 443))
     if not address:
         raise VmwareError("The connection has no address")
-    port = int(connection.port or 443)
 
     observed = probe_fingerprint(address, port)
     if observed and connection.tls_fingerprint and observed != connection.tls_fingerprint:

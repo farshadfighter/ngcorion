@@ -10,7 +10,6 @@ on the connection is the progress, so the screen can follow it whichever worker
 the request lands on.
 """
 import asyncio
-import json
 import logging
 from typing import Optional
 
@@ -261,7 +260,6 @@ def list_pending(status: str = Query("pending", pattern="^(pending|gone|rejected
         item = PendingVmOut.model_validate(row)
         item.connection_name = names.get(row.connection_id)
         item.host_asset_name = host_names.get(row.host_asset_id)
-        item.data = json.loads(row.data) if row.data else None
         out.append(item)
     return out
 

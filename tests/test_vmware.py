@@ -27,6 +27,7 @@ from app.models.user import User
 from app.models.vmware import VmwareConnection, VmwarePendingVm, VmwareVmLink
 from app.modules.vmware import client
 from app.modules.vmware.client import Inventory, VmInfo
+from app.modules.vmware.schemas import PendingVmOut
 from app.modules.vmware.service import SyncBlocked, VmwareService
 
 
@@ -498,3 +499,46 @@ def test_a_new_machine_carries_its_folder_and_cluster_into_the_queue(db):
     assert row.cluster_name == "Cluster-A"
     assert row.datacenter == "DC-1"
     assert row.folder_path == "DC-1/vm/Prod/Web"
+
+
+# ======================================================================
+# The queue's response shape
+# ======================================================================
+
+def test_a_queued_machine_serialises_with_its_snapshot(db):
+    """`data` is stored as JSON text, but the queue's shape wants an object.
+
+    Every row a real sync writes carries that text, so validating it as a dict
+    made the whole queue answer 500 while the count beside it stayed right -
+    exactly the way it looked on a live vCenter. Rows in the tests never set
+    `data`, which is why this was not seen before.
+    """
+    connection = _connection(db)
+    VmwareService._apply(db, connection,
+                         Inventory(vms=[_vm(moid="vm-d1", bios_uuid="uuid-d1")], hosts=[]), None)
+    row = db.query(VmwarePendingVm).filter(VmwarePendingVm.vm_moid == "vm-d1").first()
+    assert row.data and isinstance(row.data, str)
+
+    out = PendingVmOut.model_validate(row)
+    assert out.name == "app-01"
+    assert isinstance(out.data, dict)
+    assert out.data["ips"] == ["10.20.30.40"]
+
+
+def test_a_row_with_unreadable_snapshot_text_still_opens_the_queue(db):
+    connection = _connection(db)
+    row = VmwarePendingVm(connection_id=connection.id, vm_moid="vm-b1", name="broken",
+                          status="pending", data="{not json")
+    db.add(row)
+    db.flush()
+
+    assert PendingVmOut.model_validate(row).data is None
+
+
+def test_a_port_typed_into_the_address_is_separated():
+    assert client.split_address("10.0.0.5:443", 443) == ("10.0.0.5", 443)
+    assert client.split_address("10.0.0.5:8443", 443) == ("10.0.0.5", 8443)
+    assert client.split_address("vcenter.corp.local", 443) == ("vcenter.corp.local", 443)
+    # An IPv6 literal is a host, not a host and a port.
+    assert client.split_address("fd00::10", 443) == ("fd00::10", 443)
+    assert client.split_address(" 10.0.0.5:443 ", 443) == ("10.0.0.5", 443)
