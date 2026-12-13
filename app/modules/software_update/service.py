@@ -54,6 +54,9 @@ CHECK_EVERY = 23 * 3600
 MAX_UPLOAD = 8 * 1024 ** 3
 _NAME = re.compile(r"^ngcorion-\d{1,4}\.\d{1,4}\.\d{1,4}\.ngcupd$")
 _HOST = re.compile(r"^https://git\.ngcorion\.com/")
+# Gitea writes download links from its own configured address (ROOT_URL), which is http here while
+# the site itself answers on https; the same path over https is what is fetched.
+_PLAIN_ASSET = re.compile(r"^http://(git\.ngcorion\.com)(?::80)?(/.*)$", re.I)
 
 # Only git.ngcorion.com is fetched without checking its certificate (_get); only its warnings are silenced.
 warnings.filterwarnings("ignore", category=InsecureRequestWarning,
@@ -212,7 +215,14 @@ def receive_upload(tmp: Path) -> Dict:
 
 # ── the release server (online appliances) ───────────────────────────────
 
+def _https(url: str) -> str:
+    """The same release file over https, when the server named it with http."""
+    m = _PLAIN_ASSET.match(url or "")
+    return f"https://{m.group(1)}{m.group(2)}" if m else url
+
+
 def _get(url: str, **kw) -> requests.Response:
+    url = _https(url)
     if not _HOST.match(url):
         raise UpdateError("Releases come only from git.ngcorion.com.")
     timeout = kw.pop("timeout", 30)
@@ -224,7 +234,7 @@ def _get(url: str, **kw) -> requests.Response:
         if not location:
             return r
         r.close()
-        url = urljoin(url, location)
+        url = _https(urljoin(url, location))
         if not _HOST.match(url):
             raise UpdateError("Releases come only from git.ngcorion.com.")
     raise UpdateError("The release server redirected too many times.")
@@ -266,7 +276,7 @@ def check_online(db, current: Optional[str] = None) -> Dict:
     for rel in releases if isinstance(releases, list) else []:
         if rel.get("draft") or rel.get("prerelease"):
             continue
-        assets = {a.get("name"): a.get("browser_download_url") for a in rel.get("assets") or []}
+        assets = {a.get("name"): _https(a.get("browser_download_url")) for a in rel.get("assets") or []}
         pkg = next((n for n in assets if n and _NAME.match(n)), None)
         if not pkg:
             continue
