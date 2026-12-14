@@ -181,6 +181,12 @@ def test_a_body_over_the_limit_is_refused():
     assert BodySizeLimitMiddleware.limit_for("/api/assets/import/excel", "multipart/form-data; boundary=x") \
         == MULTIPART_LIMIT
     assert BodySizeLimitMiddleware.limit_for("/api/system-backup/upload", "application/octet-stream") is None
+    # Every route that streams its body to disk holds its own, larger limit while
+    # reading. One left out of the set is refused at the JSON limit, which is what
+    # an update package of a few hundred megabytes met.
+    for path in ("/api/cve/db/packages", "/api/cve/advisories/import",
+                 "/api/software-update/upload"):
+        assert BodySizeLimitMiddleware.limit_for(path, "application/octet-stream") is None, path
 
 
 # ── imported end-of-life links ────────────────────────────────────────────
