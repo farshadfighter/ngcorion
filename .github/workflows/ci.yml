@@ -255,12 +255,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-      - name: Chromium for printing
-        run: uv run --no-project --with playwright==1.63.0 python -m playwright install --with-deps chromium
-      - name: User and admin guides, architecture, Security Target, product overview and training course as PDF
+        with:
+          python-version: "3.13"
+      - name: Install PDF libraries and fallback fonts
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu
+      - name: Generate and verify all Persian PDFs
         run: >-
-          uv run --no-project --with markdown==3.5.2 --with playwright==1.63.0 --with pypdf==5.4.0
-          python scripts/docs_pdf.py
+          uv run --no-project --with-requirements scripts/requirements-docs.txt
+          python -I scripts/docs_pdf.py
       - uses: actions/upload-artifact@v4
         with:
           name: ngcorion-docs-fa-pdf

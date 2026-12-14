@@ -1,0 +1,5 @@
+# Used by both the CI artifact and the appliance release.
+markdown==3.5.2
+persiantools==5.5.0
+pypdf==7.3.1
+weasyprint==70.0

@@ -10,8 +10,8 @@ numbers into the table of contents.
     python scripts/md_to_pdf.py --out /tmp/pdf
     python scripts/md_to_pdf.py --doc docs/fa/USER_GUIDE.md
 
-This is the browser-free path used where no Chromium is allowed; scripts/docs_pdf.py renders the
-same documents through the browser where it is.
+Use this for the Word/LibreOffice layout with page numbers in the table of contents.
+CI and appliance releases use scripts/docs_pdf.py instead.
 """
 from __future__ import annotations
 
