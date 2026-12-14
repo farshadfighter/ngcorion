@@ -23,7 +23,7 @@
 
 .vmw-table-wrap { overflow-x: auto; border: 1px solid rgba(128, 128, 128, 0.2); border-radius: 10px; }
 .vmw-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.vmw-table th, .vwm-table td { padding: 10px 12px; text-align: start; }
+.vmw-table th, .vmw-table td { padding: 10px 12px; text-align: start; }
 .vmw-table th {
     font-weight: 600;
     font-size: 12px;
@@ -51,7 +51,7 @@
 
 .vmw-status { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: rgba(128, 128, 128, 0.16); }
 .vmw-status.ok { background: rgba(46, 160, 67, 0.16); color: #2ea043; }
-.vmw-status.failed, .vwm-status.blocked, .vwm-status.interrupted {
+.vmw-status.failed, .vmw-status.blocked, .vmw-status.interrupted {
     background: rgba(217, 83, 79, 0.16); color: #d9534f;
 }
 .vmw-status.running { background: rgba(56, 139, 253, 0.16); color: #388bfd; }
