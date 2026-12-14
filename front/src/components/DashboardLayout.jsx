@@ -148,6 +148,10 @@ export const DashboardLayout = () => {
         "backup-schedules":    t("Backup schedules"),
         "backup-runs":         t("Backup runs"),
         "topology":            t("Topology"),
+        // These pages share another menu entry, so the header has to name them itself.
+        "ipam":                t("IP address register"),
+        "vmware":              t("VMware inventory sync"),
+        "agent":               t("Inventory agent"),
         "design-suggestion":   t("Suggested Design"),
         "architecture-validation": t("Architecture Validation"),
         "design-configuration": t("Design & Configuration"),
