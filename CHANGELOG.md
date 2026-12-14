@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.9.5 — 2026-12-14
+
+### Fixed
+
+- **A discovered virtual machine arrives with everything vSphere knows about it, not just its name.** The collector asked vSphere for properties by their dotted path (`config.hardware.numCPU`, `guest.ipAddress`, `config.uuid`, …) and then read the answer under the short name (`values["config"]`, `values["guest"]`). vSphere answers a property request under the full path it was asked for, so every one of those reads came back empty: the approval queue listed each machine by name alone, with no address, operating system, processor, memory, folder, datacenter or UUID. Each value is now read under the path it was requested with. The same read fixes two smaller things on the host side — the hardware UUID, and the ESXi version and build, which were defined on the host record but never filled.
+- **Templates no longer enter the approval queue as machines to manage.** `config.template` was requested but never read, so every template looked like a virtual machine waiting for approval.
+- **The approval queue shows the full record of each machine.** A Details button on each row opens every collected fact that does not fit a column — all addresses, MAC, datacenter, folder path, committed storage, VMware Tools state, connection state, ESXi version and both UUIDs — so an operator can decide on the machine rather than on its name.
+- **VMware table cells have their padding back, and a stopped or interrupted sync is red again.** Two selectors in the page stylesheet were spelled `vwm-` instead of `vmw-`, so neither rule matched anything: table cells had no padding, and a connection whose sync stopped because the license was full, or was left half-done, showed in the grey of "never synced" instead of red.
+- **An update package can be uploaded to an offline appliance again.** `/api/software-update/upload` streams its body to disk and holds its own 8 GB limit while reading, but it was missing from the request-size middleware's set of streamed routes, so a package met the 32 MB JSON limit instead: uploading the roughly 400 MB `.ngcupd` was refused with "Request body too large (max 32 MB)". The route is now exempt like the CVE package, advisory archive and system-backup uploads beside it.
+
 ## 2.9.4 — 2026-12-12
 
 ### Fixed
