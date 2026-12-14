@@ -53,7 +53,7 @@
 }
 .vmw-tab.active { background: rgba(128, 128, 128, 0.16); color: inherit; font-weight: 600; }
 .vmw-bulk { display: flex; gap: 8px; align-items: center; }
-.vmw-bulk select, .vmw-modal select, .vmw-modal input {
+.vmw-bulk select {
     padding: 7px 10px; border-radius: 8px; font-size: 13px;
     border: 1px solid rgba(128, 128, 128, 0.35);
     background: transparent; color: inherit;
@@ -67,13 +67,14 @@
 .vmw-toast-success { background: rgba(46, 160, 67, 0.12); border: 1px solid rgba(46, 160, 67, 0.4); }
 
 .vmw-modal-backdrop {
-    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55);
+    position: fixed; inset: 0; background: rgba(17, 24, 39, 0.4);
     display: flex; align-items: center; justify-content: center; z-index: 1000;
     padding: 20px;
 }
 .vmw-modal {
-    background: var(--surface, #1c1f24);
-    border: 1px solid rgba(128, 128, 128, 0.3);
+    background: #fff;
+    color: #111827;
+    border: 1px solid #e5e7eb;
     border-radius: 14px;
     padding: 22px;
     width: min(560px, 100%);
@@ -81,8 +82,21 @@
     display: flex; flex-direction: column; gap: 12px;
 }
 .vmw-modal h2 { margin: 0 0 4px; font-size: 16px; }
-.vmw-modal label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.vmw-modal label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #374151; }
 .vmw-modal .vmw-check { flex-direction: row; align-items: center; gap: 8px; }
+.vmw-modal .vmw-check input {
+    width: auto; padding: 0; border: 0; background: none;
+    appearance: auto; accent-color: #1e3a5f;
+}
+.vmw-modal select, .vmw-modal input:not([type="checkbox"]) {
+    padding: 8px 10px; border-radius: 8px; font-size: 13px;
+    border: 1px solid #d1d5db;
+    background: #fff; color: #111827;
+}
+.vmw-modal select:focus, .vmw-modal input:not([type="checkbox"]):focus {
+    outline: none; border-color: #1e3a5f;
+}
+.vmw-modal input::placeholder { color: #9ca3af; }
 .vmw-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 
 /* Inventory agent additions */
