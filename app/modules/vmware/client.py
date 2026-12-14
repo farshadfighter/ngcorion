@@ -63,6 +63,12 @@ class VmInfo:
     datacenter: Optional[str] = None
     num_cpu: Optional[int] = None
     memory_mb: Optional[int] = None
+    # Storage the machine has committed, in bytes, and whether its VMware Tools
+    # is talking to the host. Both are part of "what this machine is" on the
+    # approval screen, and both are one property each on the same read.
+    disk_committed_bytes: Optional[int] = None
+    tools_status: Optional[str] = None
+    host_version: Optional[str] = None
     change_version: Optional[str] = None
 
     @property
@@ -234,10 +240,13 @@ _VM_PATHS = [
     "guest.hostName",
     "guest.ipAddress",
     "guest.net",
+    "guest.toolsRunningStatus",
+    "summary.storage.committed",
     "parent",
 ]
 
-_HOST_PATHS = ["name", "config.network.vnic", "summary.hardware.uuid", "parent"]
+_HOST_PATHS = ["name", "config.network.vnic", "config.product.version",
+               "config.product.build", "summary.hardware.uuid", "parent"]
 
 _CLUSTER_PATHS = ["name"]
 
@@ -283,8 +292,24 @@ def _retrieve(content, obj_type, paths, view=None) -> list:
 
 
 def _values(obj) -> Dict[str, object]:
-    """`{'runtime.host': value, ...}` for one retrieved object."""
+    """`{'runtime.host': value, ...}` for one retrieved object.
+
+    The key is the path that was asked for, in full: a page asked for
+    "config.hardware.numCPU" answers under that name, not under a "config"
+    object with a hardware inside. Reading `values["config"]` here is what made
+    every machine come back with nothing but its name.
+    """
     return {prop.name: prop.val for prop in (obj.propSet or [])}
+
+
+def _at(values: Dict[str, object], path: str):
+    """One property by its dotted path, or None when the server left it out.
+
+    A powered-off machine answers `guest` with nulls, an unmanaged one has no
+    `guest.net` at all, and a property can be missing for a version reason;
+    every reader treats "not there" the same as "empty".
+    """
+    return values.get(path)
 
 
 def _text(value) -> Optional[str]:
@@ -368,43 +393,40 @@ def collect(content, include_templates: bool = False) -> Inventory:
             moid = getattr(obj.obj, "_moId", None)
             if not moid:
                 continue
-            nics = values.get("config.network.vnic") or []
+            nics = _at(values, "config.network.vnic") or []
             ips = []
             for nic in nics:
                 ip = _text(getattr(getattr(nic, "spec", None), "ip", None))
                 if ip:
                     ips.append(ip)
-            hardware = values.get("summary.hardware")
-            parent = values.get("parent")
+            parent = _at(values, "parent")
             hosts[moid] = HostInfo(
                 moid=moid,
-                name=_text(values.get("name")) or moid,
+                name=_text(_at(values, "name")) or moid,
                 ips=ips,
-                hardware_uuid=_text(getattr(hardware, "uuid", None)),
+                hardware_uuid=_text(_at(values, "summary.hardware.uuid")),
                 cluster=clusters.get(getattr(parent, "_moId", None)),
+                version=_text(_at(values, "config.product.version")),
+                build=_text(_at(values, "config.product.build")),
             )
 
         vms: List[VmInfo] = []
         templates = 0
         for obj in _retrieve(content, vim.VirtualMachine, _VM_PATHS):
             values = _values(obj)
-            config = values.get("config")
-            if config is not None and getattr(config, "template", False) and not include_templates:
+            if _at(values, "config.template") and not include_templates:
                 templates += 1
                 continue
             moid = getattr(obj.obj, "_moId", None)
             if not moid:
                 continue
 
-            hardware = getattr(config, "hardware", None)
-            runtime = values.get("runtime")
-            guest = values.get("guest")
-            host_ref = getattr(runtime, "host", None)
-            host_moid = getattr(host_ref, "_moId", None)
+            runtime_host = _at(values, "runtime.host")
+            host_moid = getattr(runtime_host, "_moId", None)
             host = hosts.get(host_moid)
 
             ips, macs = [], []
-            for nic in (getattr(guest, "net", None) or []):
+            for nic in (_at(values, "guest.net") or []):
                 mac = _text(getattr(nic, "macAddress", None))
                 if mac:
                     macs.append(mac)
@@ -412,35 +434,38 @@ def collect(content, include_templates: bool = False) -> Inventory:
                     ip = _text(ip)
                     if ip and ip not in ips:
                         ips.append(ip)
-            primary = _text(getattr(guest, "ipAddress", None))
+            primary = _text(_at(values, "guest.ipAddress"))
             if primary and primary not in ips:
                 ips.insert(0, primary)
             elif not primary and ips:
                 primary = ips[0]
 
             datacenter, folder_path = _folder_path(
-                getattr(values.get("parent"), "_moId", None), folders, datacenters)
+                getattr(_at(values, "parent"), "_moId", None), folders, datacenters)
 
             vms.append(VmInfo(
                 moid=moid,
-                name=_text(values.get("name")) or moid,
+                name=_text(_at(values, "name")) or moid,
                 folder_path=folder_path,
                 datacenter=datacenter,
-                bios_uuid=_text(getattr(config, "uuid", None)),
-                instance_uuid=_text(getattr(config, "instanceUuid", None)),
-                power_state=_text(getattr(runtime, "powerState", None)),
-                connection_state=_text(getattr(runtime, "connectionState", None)),
-                guest_os=_text(getattr(config, "guestFullName", None)),
-                guest_hostname=_text(getattr(guest, "hostName", None)),
+                bios_uuid=_text(_at(values, "config.uuid")),
+                instance_uuid=_text(_at(values, "config.instanceUuid")),
+                power_state=_text(_at(values, "runtime.powerState")),
+                connection_state=_text(_at(values, "runtime.connectionState")),
+                guest_os=_text(_at(values, "config.guestFullName")),
+                guest_hostname=_text(_at(values, "guest.hostName")),
                 primary_ip=primary,
                 ips=ips,
                 macs=macs,
                 host_moid=host_moid,
                 host_name=host.name if host else None,
                 cluster=host.cluster if host else None,
-                num_cpu=getattr(hardware, "numCPU", None),
-                memory_mb=getattr(hardware, "memoryMB", None),
-                change_version=_text(getattr(config, "changeVersion", None)),
+                num_cpu=_at(values, "config.hardware.numCPU"),
+                memory_mb=_at(values, "config.hardware.memoryMB"),
+                disk_committed_bytes=_at(values, "summary.storage.committed"),
+                tools_status=_text(_at(values, "guest.toolsRunningStatus")),
+                host_version=host.version if host else None,
+                change_version=_text(_at(values, "config.changeVersion")),
             ))
     except VmwareError:
         raise

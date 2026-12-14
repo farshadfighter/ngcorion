@@ -9,7 +9,7 @@ is dropped.
 
 Multipart uploads (Excel import, report verification, certificates) get a larger limit; each route still
 checks its own, smaller one. The uploads that stream their body and hold their own limit while reading
-(a CVE package, an advisory archive, a system backup) are left to it.
+(a CVE package, an advisory archive, a system backup, an update package) are left to it.
 """
 import json
 
@@ -26,6 +26,7 @@ STREAMED = frozenset({
     "/api/cve/db/packages",
     "/api/cve/advisories/import",
     "/api/system-backup/upload",
+    "/api/software-update/upload",
 })
 
 

@@ -319,22 +319,36 @@ def _obj(moid, props):
 
 
 def test_the_collector_reads_ips_and_macs_from_the_guest(monkeypatch):
+    """The properties arrive under the full dotted path that was asked for -
+    "config.hardware.numCPU", not a `config` object. Reading them by the short
+    name is what left every machine with nothing but its name in the queue."""
     nic = SimpleNamespace(macAddress="00:50:56:11:22:33",
                           ipAddress=["10.1.1.5", "fe80::1"])
     vm_obj = _obj("vm-1", {
         "name": "app-01",
-        "config": SimpleNamespace(uuid="uuid-1", instanceUuid="inst-1", template=False,
-                                  guestFullName="Ubuntu 22.04",
-                                  hardware=SimpleNamespace(numCPU=4, memoryMB=8192),
-                                  changeVersion="2026-01-01"),
-        "runtime": SimpleNamespace(powerState="poweredOn", connectionState="connected",
-                                   host=SimpleNamespace(_moId="host-1")),
-        "guest": SimpleNamespace(hostName="app-01.corp", ipAddress="10.1.1.5", net=[nic]),
+        "config.uuid": "uuid-1",
+        "config.instanceUuid": "inst-1",
+        "config.template": False,
+        "config.guestFullName": "Ubuntu 22.04",
+        "config.hardware.numCPU": 4,
+        "config.hardware.memoryMB": 8192,
+        "config.changeVersion": "2026-01-01",
+        "runtime.powerState": "poweredOn",
+        "runtime.connectionState": "connected",
+        "runtime.host": SimpleNamespace(_moId="host-1"),
+        "guest.hostName": "app-01.corp",
+        "guest.ipAddress": "10.1.1.5",
+        "guest.net": [nic],
+        "guest.toolsRunningStatus": "guestToolsRunning",
+        "summary.storage.committed": 53687091200,
+        "parent": None,
     })
     host_obj = _obj("host-1", {
         "name": "esxi-01.corp",
         "config.network.vnic": [SimpleNamespace(spec=SimpleNamespace(ip="10.1.1.1"))],
-        "summary.hardware": SimpleNamespace(uuid="hw-1"),
+        "config.product.version": "8.0.3",
+        "config.product.build": "24022510",
+        "summary.hardware.uuid": "hw-1",
         "parent": None,
     })
     content = SimpleNamespace(about=SimpleNamespace(fullName="VMware vCenter", version="8.0.3"))
@@ -351,21 +365,33 @@ def test_the_collector_reads_ips_and_macs_from_the_guest(monkeypatch):
     inventory = client.collect(content)
 
     assert len(inventory.hosts) == 1
+    assert inventory.hosts[0].version == "8.0.3"
+    assert inventory.hosts[0].build == "24022510"
+    assert inventory.hosts[0].hardware_uuid == "hw-1"
     vm = inventory.vms[0]
     assert vm.bios_uuid == "uuid-1"
+    assert vm.instance_uuid == "inst-1"
+    assert vm.power_state == "poweredOn"
+    assert vm.connection_state == "connected"
+    assert vm.guest_os == "Ubuntu 22.04"
     assert vm.primary_ip == "10.1.1.5"
     assert set(vm.macs) == {"00:50:56:11:22:33"}
     assert vm.host_name == "esxi-01.corp"
+    assert vm.host_version == "8.0.3"
     assert vm.num_cpu == 4 and vm.memory_mb == 8192
+    assert vm.disk_committed_bytes == 53687091200
+    assert vm.tools_status == "guestToolsRunning"
     assert inventory.version == "8.0.3"
 
 
 def test_a_template_is_not_a_virtual_machine_to_manage(monkeypatch):
     template = _obj("vm-t", {
         "name": "ubuntu-template",
-        "config": SimpleNamespace(template=True, uuid="u", hardware=None),
-        "runtime": SimpleNamespace(host=None),
-        "guest": None,
+        "config.template": True,
+        "config.uuid": "u",
+        "runtime.host": None,
+        "guest.net": None,
+        "parent": None,
     })
     content = SimpleNamespace(about=None)
 
@@ -375,6 +401,28 @@ def test_a_template_is_not_a_virtual_machine_to_manage(monkeypatch):
     inventory = client.collect(content)
     assert inventory.vms == []
     assert inventory.templates_skipped == 1
+
+
+def test_a_machine_without_guest_data_still_arrives_with_its_name(monkeypatch):
+    """A powered-off machine with no VMware Tools answers `guest` with nulls and
+    may omit properties outright. It is still a machine to approve, and its name
+    and power state must not be lost to the missing ones."""
+    vm_obj = _obj("vm-off", {
+        "name": "legacy-01",
+        "runtime.powerState": "poweredOff",
+        "guest.ipAddress": None,
+        "guest.net": None,
+        "parent": None,
+    })
+    monkeypatch.setattr(client, "_retrieve",
+                        lambda _c, obj_type, paths, view=None: [vm_obj]
+                        if getattr(obj_type, "_wsdlName", "") == "VirtualMachine" else [])
+    inventory = client.collect(SimpleNamespace(about=None))
+    vm = inventory.vms[0]
+    assert vm.name == "legacy-01"
+    assert vm.power_state == "poweredOff"
+    assert vm.primary_ip is None and vm.ips == []
+    assert vm.num_cpu is None and vm.memory_mb is None
 
 
 def test_a_changed_certificate_stops_the_connection(monkeypatch):
@@ -458,11 +506,19 @@ def test_a_cycle_in_the_folder_tree_does_not_hang():
 def test_the_collector_reads_the_folder_of_each_machine(monkeypatch):
     vm_obj = _obj("vm-1", {
         "name": "app-01",
-        "config": SimpleNamespace(uuid="u1", instanceUuid="i1", template=False,
-                                  guestFullName="Ubuntu", hardware=SimpleNamespace(numCPU=2, memoryMB=4096),
-                                  changeVersion="1"),
-        "runtime": SimpleNamespace(powerState="poweredOn", connectionState="connected", host=None),
-        "guest": SimpleNamespace(hostName="app-01.corp", ipAddress="10.0.0.5", net=[]),
+        "config.uuid": "u1",
+        "config.instanceUuid": "i1",
+        "config.template": False,
+        "config.guestFullName": "Ubuntu",
+        "config.hardware.numCPU": 2,
+        "config.hardware.memoryMB": 4096,
+        "config.changeVersion": "1",
+        "runtime.powerState": "poweredOn",
+        "runtime.connectionState": "connected",
+        "runtime.host": None,
+        "guest.hostName": "app-01.corp",
+        "guest.ipAddress": "10.0.0.5",
+        "guest.net": [],
         "parent": SimpleNamespace(_moId="group-v2"),
     })
     folder_objs = [
@@ -499,6 +555,31 @@ def test_a_new_machine_carries_its_folder_and_cluster_into_the_queue(db):
     assert row.cluster_name == "Cluster-A"
     assert row.datacenter == "DC-1"
     assert row.folder_path == "DC-1/vm/Prod/Web"
+
+
+def test_a_queued_machine_keeps_the_facts_the_operator_decides_on(db):
+    """The queue exists so an operator can tell one machine from another: its
+    address, its system, its processors and its memory. A row that carries only
+    the name cannot be approved with any confidence."""
+    connection = _connection(db)
+    vm = _vm(moid="vm-full", guest_os="Red Hat Enterprise Linux 9 (64-bit)",
+             primary_ip="10.20.30.40", ips=["10.20.30.40", "10.20.30.41"],
+             num_cpu=8, memory_mb=32768, tools_status="guestToolsRunning",
+             disk_committed_bytes=214748364800, host_version="8.0.3")
+    VmwareService._apply(db, connection, Inventory(vms=[vm], hosts=[]), None)
+
+    row = db.query(VmwarePendingVm).filter(VmwarePendingVm.vm_moid == "vm-full").first()
+    assert row.guest_os == "Red Hat Enterprise Linux 9 (64-bit)"
+    assert row.primary_ip == "10.20.30.40"
+    assert row.num_cpu == 8
+    assert row.memory_mb == 32768
+    assert row.mac_address == "00:50:56:AA:BB:CC"
+
+    snapshot = PendingVmOut.model_validate(row).data
+    assert snapshot["ips"] == ["10.20.30.40", "10.20.30.41"]
+    assert snapshot["disk_committed_bytes"] == 214748364800
+    assert snapshot["tools_status"] == "guestToolsRunning"
+    assert snapshot["host_version"] == "8.0.3"
 
 
 # ======================================================================

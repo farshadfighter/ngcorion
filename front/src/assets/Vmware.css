@@ -23,7 +23,7 @@
 
 .vmw-table-wrap { overflow-x: auto; border: 1px solid rgba(128, 128, 128, 0.2); border-radius: 10px; }
 .vmw-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.vmw-table th, .vwm-table td { padding: 10px 12px; text-align: start; }
+.vmw-table th, .vmw-table td { padding: 10px 12px; text-align: start; }
 .vmw-table th {
     font-weight: 600;
     font-size: 12px;
@@ -37,9 +37,21 @@
 .vmw-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .vmw-actions .bkm-btn { font-size: 12px; padding: 5px 10px; }
 
+/* The full record of one machine, opened from the queue: the fields that do
+   not fit a column still have to be readable before an operator approves it. */
+.vmw-detail-row td { background: rgba(128, 128, 128, 0.05); }
+.vmw-detail-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px 18px; margin: 0; padding: 4px 2px;
+}
+.vmw-detail-grid > div { display: flex; flex-direction: column; gap: 2px; }
+.vmw-detail-grid dt { font-size: 11px; color: var(--text-muted, #8a8f98); }
+.vmw-detail-grid dd { margin: 0; font-size: 13px; word-break: break-word; }
+.vmw-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+
 .vmw-status { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: rgba(128, 128, 128, 0.16); }
 .vmw-status.ok { background: rgba(46, 160, 67, 0.16); color: #2ea043; }
-.vmw-status.failed, .vwm-status.blocked, .vwm-status.interrupted {
+.vmw-status.failed, .vmw-status.blocked, .vmw-status.interrupted {
     background: rgba(217, 83, 79, 0.16); color: #d9534f;
 }
 .vmw-status.running { background: rgba(56, 139, 253, 0.16); color: #388bfd; }

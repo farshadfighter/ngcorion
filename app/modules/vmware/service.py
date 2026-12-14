@@ -464,6 +464,9 @@ class VmwareService:
         row.data = json.dumps({
             "ips": vm.ips, "macs": vm.macs, "cluster": vm.cluster,
             "connection_state": vm.connection_state, "change_version": vm.change_version,
+            "disk_committed_bytes": vm.disk_committed_bytes,
+            "tools_status": vm.tools_status,
+            "host_version": vm.host_version,
         })
         row.last_seen_at = now
         return row

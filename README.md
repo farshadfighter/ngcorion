@@ -86,9 +86,14 @@ Persian (for operators and the AFTA / Common Criteria evaluation):
 - [docs/fa/ADMIN_GUIDE.md](docs/fa/ADMIN_GUIDE.md): راهنمای مدیر — نصب، پیکربندی امن و راهبری.
 - [docs/fa/ARCHITECTURE.md](docs/fa/ARCHITECTURE.md): سند معماری امنیتی.
 - [docs/SECURITY_TARGET.md](docs/SECURITY_TARGET.md): هدف امنیتی.
+- [docs/fa/CHANGES_2.5_TO_2.9.md](docs/fa/CHANGES_2.5_TO_2.9.md): تحولات نسخه‌های ۲٫۵ تا ۲٫۹.
 
-The same six documents as PDF: `python scripts/docs_pdf.py` (dist/docs), and attached to every appliance
-release.
+CI attaches PDF copies to every appliance release. To generate them locally in `dist/docs`,
+install Pango, HarfBuzz and DejaVu (see `scripts/docs_pdf.py`), then run:
+
+```bash
+uv run --no-project --with-requirements scripts/requirements-docs.txt python -I scripts/docs_pdf.py
+```
 
 English (for developers):
 

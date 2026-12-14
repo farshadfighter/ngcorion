@@ -1,18 +1,15 @@
 """The Persian documents as PDF, for the evaluation file (AFTA) and the release.
 
-Each Markdown document under DOCS becomes a right-to-left A4 PDF in the Vazirmatn font: a cover
-(the NGCorion logo and symbol, product, title, document id, product version, date), a linked table
-of contents, the text, the logo at the top and page numbers at the bottom of every page. The logo
-and symbol are docs/assets/ngcorion-logo.png, ngcorion-logo-small.png and ngcorion-symbol.jpg. Links between the documents point to the other PDFs. The Markdown stays the source;
-nothing here is edited by hand.
+Each Markdown document under DOCS becomes a right-to-left A4 PDF in Vazirmatn, with a cover,
+linked contents, bookmarks, running logo and page numbers. The Markdown stays the source.
 
-    pip install markdown==3.5.2 playwright==1.63.0 pypdf==5.4.0 && python -m playwright install chromium
-    python scripts/docs_pdf.py                 # -> dist/docs/*.pdf
-    python scripts/docs_pdf.py --out /tmp/pdf
-    python scripts/docs_pdf.py --chromium /usr/bin/chromium   # an installed browser instead
+    uv run --no-project --with-requirements scripts/requirements-docs.txt python -I scripts/docs_pdf.py
 
-The font comes from front/node_modules/@fontsource/vazirmatn when the frontend is installed, or
-from the same npm package fetched with `npm pack` (pinned below) when it is not, as in CI.
+WeasyPrint uses Pango for Persian shaping. On Ubuntu install libpango-1.0-0, libpangoft2-1.0-0,
+libharfbuzz-subset0 and fonts-dejavu first. Output defaults to dist/docs; use --out to override.
+
+The font comes from front/node_modules/@fontsource/vazirmatn, or from the same package fetched
+with npm pack when the front end is not installed.
 """
 from __future__ import annotations
 
@@ -26,25 +23,26 @@ import tarfile
 import tempfile
 from datetime import date
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 import markdown
+from persiantools.jdatetime import JalaliDate
+from pypdf import PdfReader
+from weasyprint import HTML
+from weasyprint.text.fonts import FontConfiguration
+from weasyprint.urls import URLFetcher
 
 ROOT = Path(__file__).resolve().parent.parent
 PRODUCT = "NGCorion"
 ASSETS = ROOT / "docs/assets"
-BRAND = "#0130a6"        # the blue of the logo
-INK = "#0b2470"          # headings: the same blue, darker for text
-
-
-def data_uri(name: str) -> str:
-    """An image of docs/assets inlined, so the page needs nothing from outside."""
-    f = ASSETS / name
-    kind = "png" if f.suffix == ".png" else "jpeg"
-    return f"data:image/{kind};base64," + base64.b64encode(f.read_bytes()).decode()
+BRAND = "#0130a6"
+INK = "#0b2470"
 FONT_PACKAGE = "@fontsource/vazirmatn@5.3.0"  # the version front/package.json uses
+FONT_FILES = tuple(f"vazirmatn-{subset}-{weight}-normal.woff2"
+                   for subset in ("arabic", "latin") for weight in (400, 700))
+PDF_LINK_SCHEME = "ngcorion-pdf:"
 
 # source, PDF name, document id (NGC-INT-*: introduction and training, the rest: the evaluation file).
-# The title is the document's first heading.
 DOCS = [
     ("docs/fa/USER_GUIDE.md", "NGCorion-User-Guide-fa.pdf", "NGC-AGD-OPE-U"),
     ("docs/fa/ADMIN_GUIDE.md", "NGCorion-Admin-Guide-fa.pdf", "NGC-AGD-PRE-OPE"),
@@ -56,109 +54,113 @@ DOCS = [
 ]
 
 
+def data_uri(name: str) -> str:
+    f = ASSETS / name
+    kind = "png" if f.suffix == ".png" else "jpeg"
+    return f"data:image/{kind};base64," + base64.b64encode(f.read_bytes()).decode()
+
+
 def kind_of(doc_id: str) -> str:
-    """The line under the title on the cover: the evaluation documents, or introduction and training."""
     return "مستندات معرفی و آموزش" if doc_id.startswith("NGC-INT") else "مستندات ارزیابی امنیتی (معیار مشترک / افتا)"
 
 
 def product_version() -> str:
     text = (ROOT / "app/core/config.py").read_text(encoding="utf-8")
-    m = re.search(r'^\s*VERSION:\s*str\s*=\s*"([^"]+)"', text, re.M)
-    return m.group(1) if m else "?"
+    m = re.search(r'^\s*VERSION:\s*str\s*=\s*"([^"\n]+)"', text, re.M)
+    if not m:
+        raise ValueError("VERSION is missing from app/core/config.py")
+    return m.group(1)
 
 
-def font_dir() -> Path:
+def load_fonts() -> dict[str, bytes]:
     local = ROOT / "front/node_modules/@fontsource/vazirmatn/files"
-    if local.is_dir():
-        return local
-    work = Path(tempfile.mkdtemp(prefix="vazirmatn-"))
-    subprocess.run(["npm", "pack", FONT_PACKAGE, "--silent", "--pack-destination", str(work)],
-                   check=True, capture_output=True)
-    tgz = next(work.glob("*.tgz"))
-    with tarfile.open(tgz) as tar:
-        members = [m for m in tar.getmembers()
-                   if m.name.startswith("package/files/") and m.name.endswith(".woff2") and m.isfile()]
-        tar.extractall(work, members=members, filter="data")
-    return work / "package/files"
+    if all((local / name).is_file() for name in FONT_FILES):
+        return {name: (local / name).read_bytes() for name in FONT_FILES}
+    with tempfile.TemporaryDirectory(prefix="vazirmatn-") as work:
+        subprocess.run(["npm", "pack", FONT_PACKAGE, "--silent", "--pack-destination", work],
+                       check=True)
+        with tarfile.open(next(Path(work).glob("*.tgz"))) as tar:
+            fonts = {}
+            for name in FONT_FILES:
+                member = tar.getmember(f"package/files/{name}")
+                if not member.isfile() or not 0 < member.size <= 128 * 1024:
+                    raise ValueError(f"Invalid font in {FONT_PACKAGE}: {name}")
+                with tar.extractfile(member) as font:
+                    fonts[name] = font.read()
+            return fonts
 
 
-def font_css(files: Path) -> str:
-    """@font-face rules with the woff2 files inlined, so the page needs nothing from outside."""
+def font_css() -> str:
+    # Separate family aliases allow Pango to fall back by character between font subsets.
     rules = []
-    for weight in (400, 700):
-        for subset in ("arabic", "latin"):
-            f = files / f"vazirmatn-{subset}-{weight}-normal.woff2"
-            if f.exists():
-                data = base64.b64encode(f.read_bytes()).decode()
-                rules.append(f"@font-face{{font-family:Vazirmatn;font-weight:{weight};font-style:normal;"
-                             f"src:url(data:font/woff2;base64,{data}) format('woff2');}}")
-    if not rules:
-        sys.exit(f"no Vazirmatn woff2 files in {files}")
+    for name, font in load_fonts().items():
+        _, subset, weight, _ = name.split("-")
+        data = base64.b64encode(font).decode()
+        rules.append(f'@font-face{{font-family:"Vazirmatn {subset}";font-weight:{weight};font-style:normal;'
+                     f'src:url(data:font/woff2;base64,{data}) format("woff2");}}')
     return "\n".join(rules)
 
 
 CSS = """
-@page { size: A4; margin: 22mm 18mm 20mm 18mm; }
+@page {
+  size: A4; margin: 22mm 18mm 20mm;
+  @top-right { content: element(page-header); }
+  @top-left { content: element(page-kind); }
+  @bottom-right { content: element(page-title); }
+  @bottom-left {
+    content: var(--footer-id) " · " counter(page) " / " counter(pages);
+    font: 7.5pt "Vazirmatn latin", sans-serif; color: #52606d; direction: ltr;
+  }
+}
 html { direction: rtl; }
-body { font-family: Vazirmatn, Tahoma, sans-serif; font-size: 10.5pt; line-height: 1.85; color: #1f2933;
-       text-align: justify; text-justify: inter-word; }
+body { font-family: "Vazirmatn latin", "Vazirmatn arabic", "DejaVu Sans", sans-serif;
+       font-size: 10.5pt; line-height: 1.85; color: #1f2933; text-align: justify; }
+.page-header { position: running(page-header); }
+.page-header img { height: 6.5mm; vertical-align: middle; }
+.page-kind, .page-title { font-size: 7.5pt; color: #52606d; }
+.page-kind { position: running(page-kind); }
+.page-title { position: running(page-title); }
 h1, h2, h3, h4 { color: {INK}; line-height: 1.5; text-align: right; break-after: avoid; }
-h2 { font-size: 15pt; margin: 22pt 0 8pt; padding-bottom: 4pt; border-bottom: 1.5pt solid {INK}; break-before: page; }
+h2 { font-size: 15pt; margin: 22pt 0 8pt; padding-bottom: 4pt; border-bottom: 1.5pt solid {INK}; }
+main h2 { break-before: page; }
 h3 { font-size: 12.5pt; margin: 16pt 0 6pt; }
 h4 { font-size: 11pt; margin: 12pt 0 4pt; }
 p, li { orphans: 3; widows: 3; }
-ul, ol { padding-inline-start: 18pt; }
+ul, ol { padding-right: 18pt; }
 a { color: {INK}; text-decoration: none; }
-code { font-family: "DejaVu Sans Mono", Consolas, monospace; font-size: 8.8pt; direction: ltr; unicode-bidi: isolate;
-       background: #f1f4f8; padding: 0 3pt; border-radius: 2pt; }
+code { font-family: "DejaVu Sans Mono", "Vazirmatn arabic", monospace; font-size: 8.8pt;
+       direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere; background: #f1f4f8; }
 pre { direction: ltr; text-align: left; background: #f1f4f8; border: 0.6pt solid #d5dde8; border-radius: 3pt;
-      padding: 7pt 9pt; white-space: pre-wrap; word-break: break-word; break-inside: avoid; }
-pre code { background: none; padding: 0; font-size: 8.5pt; }
-table { width: 100%; border-collapse: collapse; margin: 8pt 0; font-size: 9.5pt; break-inside: auto; }
+      padding: 7pt 9pt; white-space: pre-wrap; overflow-wrap: anywhere; break-inside: avoid; }
+pre code { background: none; font-size: 8.5pt; }
+table { width: 100%; border-collapse: collapse; margin: 8pt 0; font-size: 9.5pt; }
 tr { break-inside: avoid; }
-th, td { border: 0.6pt solid #c9d3df; padding: 4pt 6pt; text-align: right; vertical-align: top; }
+th, td { border: 0.6pt solid #c9d3df; padding: 4pt 6pt; text-align: right; vertical-align: top;
+         overflow-wrap: anywhere; }
 th { background: #e8eef5; color: {INK}; }
-blockquote { margin: 8pt 0; padding: 6pt 10pt; border-inline-start: 3pt solid {INK}; background: #f5f8fb; }
+blockquote { margin: 8pt 0; padding: 6pt 10pt; border-right: 3pt solid {INK}; background: #f5f8fb; }
 hr { border: none; border-top: 0.6pt solid #d5dde8; margin: 14pt 0; }
 
-.cover { height: 247mm; display: flex; flex-direction: column; justify-content: space-between; break-after: page; }
-.cover .brand { display: flex; justify-content: space-between; align-items: center; }
+.cover { break-after: page; }
+.cover .brand { display: flex; justify-content: space-between; align-items: center; margin: 16mm 0 28mm; }
 .cover .brand .logo { height: 26mm; }
-.cover .brand .symbol { height: 36mm; width: 36mm; border-radius: 7mm; box-shadow: 0 2mm 6mm rgba(1, 48, 166, .25); }
+.cover .brand .symbol { height: 36mm; width: 36mm; border-radius: 7mm; }
 .cover .band { border-top: 4pt solid {BRAND}; padding-top: 18pt; }
-.cover h1 { font-size: 24pt; margin: 0 0 10pt; border: none; }
+.cover h1 { font-size: 24pt; margin: 0 0 10pt; }
 .cover .kind { font-size: 12pt; color: #52606d; }
-.cover table { width: auto; min-width: 60%; font-size: 10pt; }
+.cover table { width: 68%; margin: 18mm 0 12mm; font-size: 10pt; }
 .cover th { width: 34%; }
-.cover .note { font-size: 8.5pt; color: #7b8794; }
+.cover .note { font-size: 8.5pt; color: #52606d; }
 nav.toc { break-after: page; }
-nav.toc h2 { break-before: avoid; }
-nav.toc ul { list-style: none; padding-inline-start: 0; }
-nav.toc ul ul { padding-inline-start: 14pt; }
-nav.toc li { margin: 2pt 0; }
-nav.toc > ul > li { font-weight: 700; margin-top: 6pt; }
+nav.toc ul { list-style: none; padding-right: 0; }
+nav.toc ul ul { padding-right: 14pt; }
+nav.toc li { margin: 2pt 0; break-inside: avoid; }
+nav.toc .toc > ul > li { font-weight: 700; margin-top: 6pt; }
 nav.toc ul ul li { font-weight: 400; }
 """.replace("{INK}", INK).replace("{BRAND}", BRAND)
 
-# the logo at the top of every page (Chromium draws the header in its own small page: inline image,
-# explicit sizes)
-HEADER = """
-<div style="width:100%;padding:0 16mm;display:flex;justify-content:space-between;align-items:center;
-            direction:rtl;font-family:Vazirmatn,Tahoma,sans-serif;font-size:7pt;color:#7b8794;">
-  <img src="{logo}" style="height:6.5mm;width:auto;">
-  <span>{kind}</span>
-</div>
-"""
 
-FOOTER = """
-<div style="width:100%;font-family:Vazirmatn,Tahoma,sans-serif;font-size:7.5pt;color:#7b8794;
-            padding:0 18mm;display:flex;justify-content:space-between;direction:rtl;">
-  <span>{title}</span><span style="direction:ltr">{doc_id} · {version} · <span class="pageNumber"></span> / <span class="totalPages"></span></span>
-</div>
-"""
-
-
-def render(source: Path, pdf_names: dict[str, str], doc_id: str, version: str, fonts: str) -> tuple[str, str]:
+def render(source: Path, pdf_names: dict[Path, str], doc_id: str, version: str, fonts: str) -> tuple[str, str]:
     text = source.read_text(encoding="utf-8")
     m = re.search(r"^# (.+)$", text, re.M)
     title = m.group(1).strip() if m else source.stem
@@ -167,116 +169,90 @@ def render(source: Path, pdf_names: dict[str, str], doc_id: str, version: str, f
 
     md = markdown.Markdown(extensions=["tables", "fenced_code", "toc", "sane_lists", "attr_list"],
                            extension_configs={"toc": {"toc_depth": "2-3", "permalink": False}})
-    body = md.convert(text)
-    # links to the other documents go to their PDFs; to anything else, the repository path as text
-    def link(m):
-        href = m.group(1)
-        target = href.split("#")[0]
-        name = Path(target).name
-        if target.endswith(".md") and name in pdf_names:
-            return f'href="{pdf_names[name]}"'
-        return m.group(0)
-    body = re.sub(r'href="([^"#][^"]*)"', link, body)
 
-    cover = f"""
+    def link(match: re.Match[str]) -> str:
+        href = html.unescape(match[1])
+        url = urlsplit(href)
+        if href.startswith("#") or url.scheme in ("https", "http", "mailto"):
+            return match[0]
+        if not url.scheme and not url.netloc and url.path:
+            pdf = pdf_names.get((source.parent / unquote(url.path)).resolve())
+            if pdf:
+                return f' href="{PDF_LINK_SCHEME}{pdf}"'
+        return ""
+
+    body = re.sub(r' href="([^"]*)"', link, md.convert(text))
+    title_html = html.escape(title)
+    today = date.today()
+    jalali = JalaliDate(today, locale="fa").strftime("%d %B %Y")
+    return title, f"""<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<title>{title_html}</title><style>{fonts}{CSS}
+:root {{ --footer-id: "{doc_id} · {version}"; }}
+</style></head><body>
+<div class="page-header"><img src="{data_uri('ngcorion-logo-small.png')}" alt=""></div>
+<div class="page-kind">{kind_of(doc_id)}</div>
+<div class="page-title">{title_html}</div>
 <section class="cover">
   <div class="brand">
     <img class="logo" src="{data_uri('ngcorion-logo.png')}" alt="{PRODUCT}">
     <img class="symbol" src="{data_uri('ngcorion-symbol.jpg')}" alt="">
   </div>
   <div class="band">
-    <h1>{html.escape(title)}</h1>
-    <div class="kind">{html.escape(kind_of(doc_id))}</div>
+    <h1>{title_html}</h1>
+    <div class="kind">{kind_of(doc_id)}</div>
   </div>
   <table>
-    <tr><th>محصول</th><td>{PRODUCT}</td></tr>
-    <tr><th>نسخهٔ محصول</th><td dir="ltr" style="text-align:right">{html.escape(version)}</td></tr>
-    <tr><th>شناسهٔ سند</th><td dir="ltr" style="text-align:right">{doc_id}</td></tr>
-    <tr><th>تاریخ تولید</th><td id="built" data-iso="{date.today().isoformat()}">{date.today().isoformat()}</td></tr>
-    <tr><th>منبع</th><td dir="ltr" style="text-align:right"><code>{source.relative_to(ROOT).as_posix()}</code></td></tr>
+    <tr><th scope="row">محصول</th><td>{PRODUCT}</td></tr>
+    <tr><th scope="row">نسخهٔ محصول</th><td dir="ltr">{html.escape(version)}</td></tr>
+    <tr><th scope="row">شناسهٔ سند</th><td dir="ltr">{doc_id}</td></tr>
+    <tr><th scope="row">تاریخ تولید</th><td>{jalali} <bdi dir="ltr">({today.isoformat()})</bdi></td></tr>
+    <tr><th scope="row">منبع</th><td dir="ltr"><code>{html.escape(source.relative_to(ROOT).as_posix())}</code></td></tr>
   </table>
   <div class="note">این PDF به‌طور خودکار از متن Markdown مخزن ساخته شده است؛ مرجع، همان متن است.</div>
 </section>
-<nav class="toc"><h2>فهرست مطالب</h2>{md.toc_tokens and md.toc.replace('<div class="toc">', '').rsplit('</div>', 1)[0]}</nav>
-"""
-    page = f"""<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
-<title>{html.escape(title)}</title><style>{fonts}{CSS}</style></head>
-<body>{cover}<main>{body}</main>
-<script>
-  const el = document.getElementById("built");
-  const [y, mo, d] = el.dataset.iso.split("-").map(Number);
-  el.textContent = new Date(Date.UTC(y, mo - 1, d, 12)).toLocaleDateString("fa-IR-u-ca-persian",
-      {{ year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }}) + " (" + el.dataset.iso + ")";
-</script></body></html>"""
-    return title, page
+<nav class="toc"><h2>فهرست مطالب</h2>{md.toc}</nav>
+<main>{body}</main></body></html>"""
 
 
-def fix_outline(path: Path, headings: list[str]) -> None:
-    """Chromium writes the bookmarks of right-to-left headings in visual order (the words of a
-    Persian heading come out reversed). Its bookmarks follow the headings in document order, so put
-    the headings' own text back, one for one. If the counts differ, the bookmarks are left as they
-    are rather than mislabelled."""
-    from pypdf import PdfReader, PdfWriter
-    from pypdf.generic import NameObject, TextStringObject
+def write_pdf(markup: str, target: Path) -> None:
+    doc = HTML(string=markup, url_fetcher=URLFetcher(allowed_protocols=("data",))).render(
+        font_config=FontConfiguration())
+    for page in doc.pages:
+        # Relative file links must survive HTML layout without gaining a machine-local base URL.
+        page.links[:] = [
+            (kind, link.removeprefix(PDF_LINK_SCHEME) if kind == "external" else link, rect, box)
+            for kind, link, rect, box in page.links
+        ]
+    doc.write_pdf(target, pdf_tags=True)
 
-    reader = PdfReader(str(path))
-    items = []
 
-    def walk(node):
-        while node is not None:
-            node = node.get_object()
-            items.append(node)
-            if "/First" in node:
-                walk(node["/First"])
-            node = node.get("/Next")
-
-    outlines = reader.trailer["/Root"].get("/Outlines")
-    if outlines is None or "/First" not in outlines.get_object():
-        return
-    walk(outlines.get_object()["/First"])
-    if len(items) != len(headings):
-        print(f"  {path.name}: {len(items)} bookmarks for {len(headings)} headings, left unchanged")
-        return
-    for item, text in zip(items, headings, strict=True):
-        item[NameObject("/Title")] = TextStringObject(text)
-    writer = PdfWriter(clone_from=reader)
-    with open(path, "wb") as f:
-        writer.write(f)
+def check_pdf(target: Path, title: str, footer: str) -> None:
+    reader = PdfReader(target)
+    root = reader.root_object
+    if root.get("/Lang") != "fa" or "/StructTreeRoot" not in root:
+        raise ValueError(f"{target.name}: missing Persian language or PDF tags")
+    if not reader.outline or reader.outline[0].title != title or not reader.named_destinations:
+        raise ValueError(f"{target.name}: missing or incorrect bookmarks and contents destinations")
+    count = len(reader.pages)
+    if count < 3 or f"{footer} · {count} / {count}" not in reader.pages[-1].extract_text():
+        raise ValueError(f"{target.name}: incomplete document or missing page numbers")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--out", default=str(ROOT / "dist/docs"), help="output directory (default dist/docs)")
-    parser.add_argument("--chromium", help="a Chromium executable to use instead of Playwright's own")
+    parser.add_argument("--out", type=Path, default=ROOT / "dist/docs", help="output directory (default dist/docs)")
     args = parser.parse_args()
-    out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-
-    from playwright.sync_api import sync_playwright
+    args.out.mkdir(parents=True, exist_ok=True)
 
     version = product_version()
-    fonts = font_css(font_dir())
-    pdf_names = {Path(src).name: pdf for src, pdf, _ in DOCS}
-    with sync_playwright() as p, tempfile.TemporaryDirectory() as tmp:
-        browser = p.chromium.launch(executable_path=args.chromium) if args.chromium else p.chromium.launch()
-        page = browser.new_page()
-        for src, pdf, doc_id in DOCS:
-            title, doc = render(ROOT / src, pdf_names, doc_id, version, fonts)
-            page_file = Path(tmp) / (Path(pdf).stem + ".html")
-            page_file.write_text(doc, encoding="utf-8")
-            page.goto(page_file.as_uri())
-            page.evaluate("document.fonts.ready")
-            # outline: the headings become PDF bookmarks; tagged: a structured (accessible) PDF
-            page.pdf(path=str(out / pdf), format="A4", print_background=True, display_header_footer=True,
-                     outline=True, tagged=True,
-                     header_template=HEADER.format(logo=data_uri("ngcorion-logo-small.png"), kind=html.escape(kind_of(doc_id))),
-                     footer_template=FOOTER.format(title=html.escape(title), doc_id=doc_id, version=html.escape(version)),
-                     margin={"top": "20mm", "bottom": "18mm", "left": "16mm", "right": "16mm"})
-            headings = page.evaluate("""() => [...document.querySelectorAll(
-                'h1, h2, h3, h4, h5, h6')].map((h) => h.textContent.trim().replace(/\\s+/g, ' '))""")
-            fix_outline(out / pdf, headings)
-            print(f"{out / pdf}  ({(out / pdf).stat().st_size // 1024} KB)  {title}")
-        browser.close()
+    fonts = font_css()
+    pdf_names = {ROOT / src: pdf for src, pdf, _ in DOCS}
+    for src, pdf, doc_id in DOCS:
+        title, markup = render(ROOT / src, pdf_names, doc_id, version, fonts)
+        target = args.out / pdf
+        write_pdf(markup, target)
+        check_pdf(target, title, f"{doc_id} · {version}")
+        print(f"{target}  ({target.stat().st_size // 1024} KB)  {title}")
     return 0
 
 
