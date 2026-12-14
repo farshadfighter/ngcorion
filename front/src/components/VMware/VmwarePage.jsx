@@ -5,7 +5,7 @@
  * reads from, and the virtual machines it found waiting for an operator to take
  * them into the inventory.
  */
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import {
     approveVm,
@@ -29,6 +29,26 @@ import { fetchAssetTypes } from "../../store/assetSlice.jsx";
 import DiscoveryTabs from "../AutoDiscovery/DiscoveryTabs.jsx";
 import { t, uiLocale } from "../../i18n";
 import "../../assets/Vmware.css";
+
+// Bytes as the operator reads them on the vSphere screen: GB with one decimal
+// while it is small, whole GB once it is large.
+function gigabytes(bytes) {
+    if (bytes === null || bytes === undefined || bytes === "") return "—";
+    const gb = Number(bytes) / (1024 ** 3);
+    if (!Number.isFinite(gb)) return "—";
+    return `${gb >= 100 ? Math.round(gb) : gb.toFixed(1)} GB`;
+}
+
+// The three states vSphere reports for Tools, in the words an operator uses.
+function toolsText(status) {
+    switch (status) {
+        case "guestToolsRunning": return t("Running");
+        case "guestToolsNotRunning": return t("Not running");
+        case "guestToolsExecutingScripts": return t("Executing scripts");
+        case "guestToolsNotInstalled": return t("Not installed");
+        default: return status || "—";
+    }
+}
 
 const EMPTY_FORM = {
     name: "",
@@ -260,6 +280,9 @@ function PendingQueue({ assetTypes }) {
     const [selected, setSelected] = useState([]);
     const [typeForAll, setTypeForAll] = useState("");
     const [search, setSearch] = useState(queueFilters.q || "");
+    // Which rows have their full record open. Kept by row id, so a refresh of the
+    // queue does not reopen a row the operator closed.
+    const [openDetails, setOpenDetails] = useState([]);
 
     useEffect(() => {
         dispatch(fetchPending({ status: pendingStatus, filters: queueFilters }));
@@ -394,7 +417,8 @@ function PendingQueue({ assetTypes }) {
                         </thead>
                         <tbody>
                             {pending.map((row) => (
-                                <tr key={row.id}>
+                                <Fragment key={row.id}>
+                                <tr>
                                     <td>
                                         <input type="checkbox" checked={selected.includes(row.id)}
                                                onChange={() => toggle(row.id)} />
@@ -439,8 +463,65 @@ function PendingQueue({ assetTypes }) {
                                                 {row.asset_id ? t("Asset #{{id}}", { id: row.asset_id }) : "—"}
                                             </span>
                                         )}
+                                        <button type="button" className="bkm-btn"
+                                                aria-expanded={openDetails.includes(row.id)}
+                                                onClick={() => setOpenDetails((ids) => (
+                                                    ids.includes(row.id)
+                                                        ? ids.filter((id) => id !== row.id)
+                                                        : [...ids, row.id]))}>
+                                            {openDetails.includes(row.id) ? t("Hide details") : t("Details")}
+                                        </button>
                                     </td>
                                 </tr>
+                                {openDetails.includes(row.id) && (
+                                    <tr className="vmw-detail-row">
+                                        <td colSpan={10}>
+                                            <dl className="vmw-detail-grid">
+                                                <div>
+                                                    <dt>{t("Every address")}</dt>
+                                                    <dd>{(row.data?.ips || []).join(", ") || "—"}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt>{t("MAC address")}</dt>
+                                                    <dd>{row.mac_address || "—"}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt>{t("Datacenter")}</dt>
+                                                    <dd>{row.datacenter || "—"}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt>{t("Folder path")}</dt>
+                                                    <dd>{row.folder_path || "—"}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt>{t("Storage committed")}</dt>
+                                                    <dd>{gigabytes(row.data?.disk_committed_bytes)}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt>{t("VMware Tools")}</dt>
+                                                    <dd>{toolsText(row.data?.tools_status)}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt>{t("Connection state")}</dt>
+                                                    <dd>{row.data?.connection_state || "—"}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt>{t("ESXi version")}</dt>
+                                                    <dd>{row.data?.host_version || "—"}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt>{t("BIOS UUID")}</dt>
+                                                    <dd className="vmw-mono">{row.bios_uuid || "—"}</dd>
+                                                </div>
+                                                <div>
+                                                    <dt>{t("Instance UUID")}</dt>
+                                                    <dd className="vmw-mono">{row.instance_uuid || "—"}</dd>
+                                                </div>
+                                            </dl>
+                                        </td>
+                                    </tr>
+                                )}
+                                </Fragment>
                             ))}
                         </tbody>
                     </table>
