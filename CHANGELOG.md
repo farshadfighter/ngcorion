@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **The IPAM and VMware dialogs wear the same theme as the network scan dialog.** "Add a network" and the vCenter/ESXi connection form drew their own card with `var(--surface, #1c1f24)` — a variable nothing in the app defines — so they fell back to a dark card on a light page, with a thin grey border, no header, no close cross and the actions loose at the bottom. Both now open in one shared dialog frame (`components/shared/Modal.jsx`, `assets/ModalTheme.css`) that draws what the scan dialog draws: a white card, a titled header with a close cross, a scrolling body, a footer divided by a rule with the filled primary action beside the outlined cancel, and the same field, hint and checkbox styling. The two forms keep their fields and their submit behaviour, and lay them out in the scan dialog's two-column grid.
+
 ## 2.9.5 — 2026-12-14
 
 ### Fixed

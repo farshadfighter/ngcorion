@@ -27,6 +27,7 @@ import {
 } from "../../store/vmwareSlice.jsx";
 import { fetchAssetTypes } from "../../store/assetSlice.jsx";
 import DiscoveryTabs from "../AutoDiscovery/DiscoveryTabs.jsx";
+import Modal from "../shared/Modal.jsx";
 import { t, uiLocale } from "../../i18n";
 import "../../assets/Vmware.css";
 
@@ -102,90 +103,96 @@ function ConnectionModal({ connection, assetTypes, onClose }) {
     };
 
     return (
-        <div className="vmw-modal-backdrop" onClick={onClose}>
-            <form className="vmw-modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-                <h2>{connection ? t("Edit connection") : t("Add a vCenter or ESXi host")}</h2>
-
-                <label>{t("Name")}
-                    <input value={form.name} onChange={set("name")} required maxLength={100} />
+        <Modal
+            title={connection ? t("Edit connection") : t("Add a vCenter or ESXi host")}
+            onClose={onClose}
+            onSubmit={submit}
+            width="680px"
+            footer={
+                <>
+                    <button type="button" className="ngc-btn ngc-btn-cancel" onClick={onClose}>{t("Cancel")}</button>
+                    <button type="submit" className="ngc-btn ngc-btn-primary" disabled={isSaving}>
+                        {isSaving ? t("Saving…") : t("Save")}
+                    </button>
+                </>
+            }
+        >
+            <div className="ngc-grid-2">
+                <label className="ngc-field">{t("Name")}
+                    <input className="ngc-input" value={form.name} onChange={set("name")} required maxLength={100} />
                 </label>
 
-                <label>{t("Type")}
-                    <select value={form.kind} onChange={set("kind")}>
+                <label className="ngc-field">{t("Type")}
+                    <select className="ngc-select" value={form.kind} onChange={set("kind")}>
                         <option value="vcenter">{t("vCenter")}</option>
                         <option value="esxi">{t("ESXi host (not managed by a vCenter)")}</option>
                     </select>
                 </label>
 
-                <label>{t("Address")}
-                    <input value={form.address} onChange={set("address")} required
+                <label className="ngc-field">{t("Address")}
+                    <input className="ngc-input" value={form.address} onChange={set("address")} required
                            placeholder="vcenter.corp.local" />
                 </label>
 
-                <label>{t("Port")}
-                    <input type="number" value={form.port} onChange={set("port")} min={1} max={65535} />
+                <label className="ngc-field">{t("Port")}
+                    <input className="ngc-input" type="number" value={form.port} onChange={set("port")} min={1} max={65535} />
                 </label>
 
-                <label>{t("User name")}
-                    <input value={form.username} onChange={set("username")} required
+                <label className="ngc-field">{t("User name")}
+                    <input className="ngc-input" value={form.username} onChange={set("username")} required
                            placeholder="svc-ngcorion@vsphere.local" />
                 </label>
 
-                <label>{t("Password")}
-                    <input type="password" value={form.password} onChange={set("password")}
+                <label className="ngc-field">{t("Password")}
+                    <input className="ngc-input" type="password" value={form.password} onChange={set("password")}
                            required={!connection}
                            placeholder={connection ? t("Leave empty to keep the current one") : ""} />
                 </label>
+            </div>
 
-                <label className="vmw-check">
-                    <input type="checkbox" checked={form.verify_tls} onChange={set("verify_tls")} />
-                    {t("Verify the certificate against the system's CAs")}
-                </label>
+            <label className="ngc-check">
+                <input type="checkbox" checked={form.verify_tls} onChange={set("verify_tls")} />
+                {t("Verify the certificate against the system's CAs")}
+            </label>
 
-                <label>{t("Sync every (minutes, 0 = only by hand)")}
-                    <input type="number" value={form.sync_interval_minutes}
+            <div className="ngc-grid-2">
+                <label className="ngc-field">{t("Sync every (minutes, 0 = only by hand)")}
+                    <input className="ngc-input" type="number" value={form.sync_interval_minutes}
                            onChange={set("sync_interval_minutes")} min={0} max={10080} />
                 </label>
 
-                <label>{t("Asset type for a virtual machine")}
-                    <select value={form.default_asset_type_id} onChange={set("default_asset_type_id")}>
+                <label className="ngc-field">{t("Asset type for a virtual machine")}
+                    <select className="ngc-select" value={form.default_asset_type_id} onChange={set("default_asset_type_id")}>
                         <option value="">{t("Choose the type on approval")}</option>
                         {assetTypes.map((type) => (
                             <option key={type.id} value={type.id}>{type.type_name}</option>
                         ))}
                     </select>
                 </label>
+            </div>
 
-                <label className="vmw-check">
-                    <input type="checkbox" checked={form.auto_approve} onChange={set("auto_approve")} />
-                    {t("Add a new virtual machine without waiting for approval")}
+            <label className="ngc-check">
+                <input type="checkbox" checked={form.auto_approve} onChange={set("auto_approve")} />
+                {t("Add a new virtual machine without waiting for approval")}
+            </label>
+
+            <label className="ngc-check">
+                <input type="checkbox" checked={form.create_host_assets}
+                       onChange={set("create_host_assets")} />
+                {t("Create the ESXi host's asset when it is not in the inventory")}
+            </label>
+
+            {form.create_host_assets && (
+                <label className="ngc-field">{t("Asset type for an ESXi host")}
+                    <select className="ngc-select" value={form.host_asset_type_id} onChange={set("host_asset_type_id")}>
+                        <option value="">{t("Choose a type")}</option>
+                        {assetTypes.filter((type) => !type.is_virtual).map((type) => (
+                            <option key={type.id} value={type.id}>{type.type_name}</option>
+                        ))}
+                    </select>
                 </label>
-
-                <label className="vmw-check">
-                    <input type="checkbox" checked={form.create_host_assets}
-                           onChange={set("create_host_assets")} />
-                    {t("Create the ESXi host's asset when it is not in the inventory")}
-                </label>
-
-                {form.create_host_assets && (
-                    <label>{t("Asset type for an ESXi host")}
-                        <select value={form.host_asset_type_id} onChange={set("host_asset_type_id")}>
-                            <option value="">{t("Choose a type")}</option>
-                            {assetTypes.filter((type) => !type.is_virtual).map((type) => (
-                                <option key={type.id} value={type.id}>{type.type_name}</option>
-                            ))}
-                        </select>
-                    </label>
-                )}
-
-                <div className="vmw-modal-actions">
-                    <button type="button" className="bkm-btn" onClick={onClose}>{t("Cancel")}</button>
-                    <button type="submit" className="bkm-btn bkm-btn-primary" disabled={isSaving}>
-                        {isSaving ? t("Saving…") : t("Save")}
-                    </button>
-                </div>
-            </form>
-        </div>
+            )}
+        </Modal>
     );
 }
 
