@@ -1,0 +1,251 @@
+/**
+ * The dialog frame the product shares: the same card the network scan dialog
+ * draws - a titled header with a close cross, a scrolling body, and a footer
+ * with a filled primary action beside an outlined cancel.
+ *
+ * Pages used to style their own popups; those drifted (a dark card on a light
+ * page). Everything that opens a dialog now goes through components/shared/
+ * Modal.jsx and these classes.
+ */
+
+.ngc-modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    padding: 20px;
+}
+
+.ngc-modal {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    max-height: 85vh;
+    background: #fff;
+    color: #111827;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+}
+
+/* Header - stays put while the body scrolls */
+.ngc-modal-header {
+    flex-shrink: 0;
+    padding: 20px 24px;
+    border-bottom: 1px solid #e5e7eb;
+    background: #fff;
+}
+
+.ngc-modal-header h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: #111827;
+    padding-inline-end: 40px;
+}
+
+.ngc-modal-close {
+    position: absolute;
+    top: 20px;
+    inset-inline-end: 20px;
+    display: inline-flex;
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 4px;
+    color: #6b7280;
+}
+
+.ngc-modal-close:hover {
+    color: #111827;
+}
+
+/* Body - the only part that scrolls */
+.ngc-modal-body {
+    flex: 1;
+    min-height: 0;
+    padding: 20px 24px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.ngc-modal-body::-webkit-scrollbar {
+    width: 6px;
+}
+
+.ngc-modal-body::-webkit-scrollbar-track {
+    background: #f3f4f6;
+    border-radius: 3px;
+}
+
+.ngc-modal-body::-webkit-scrollbar-thumb {
+    background: #9ca3af;
+    border-radius: 3px;
+}
+
+.ngc-modal-body::-webkit-scrollbar-thumb:hover {
+    background: #6b7280;
+}
+
+/* Footer - stays put under the body */
+.ngc-modal-footer {
+    flex-shrink: 0;
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    padding: 16px 24px;
+    border-top: 1px solid #e5e7eb;
+    background: #fff;
+}
+
+/* Fields */
+.ngc-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #374151;
+}
+
+.ngc-input,
+.ngc-select {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 12px;
+    font-size: 14px;
+    font-family: inherit;
+    color: #111827;
+    background: #fff;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ngc-input:focus,
+.ngc-select:focus {
+    outline: none;
+    border-color: #1e3a5f;
+    box-shadow: 0 0 0 3px rgba(30, 58, 95, 0.1);
+}
+
+.ngc-input.error {
+    border-color: #ef4444;
+}
+
+.ngc-select {
+    cursor: pointer;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg width='12' height='8' viewBox='0 0 12 8' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1.5L6 6.5L11 1.5' stroke='%23374151' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    padding-inline-end: 36px;
+}
+
+[dir="rtl"] .ngc-select {
+    background-position: left 12px center;
+}
+
+/* A row of two fields, as the scan dialog pairs them */
+.ngc-grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 24px;
+}
+
+.ngc-grid-2 > .ngc-field-full {
+    grid-column: 1 / -1;
+}
+
+@media (max-width: 640px) {
+    .ngc-grid-2 {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Checkbox on a line of its own */
+.ngc-check {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 500;
+    color: #374151;
+    cursor: pointer;
+}
+
+.ngc-check input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    flex-shrink: 0;
+    cursor: pointer;
+    accent-color: #1e3a5f;
+}
+
+.ngc-hint {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #6b7280;
+}
+
+.ngc-hint-warn {
+    color: #f59e0b;
+}
+
+.ngc-required {
+    color: #ef4444;
+}
+
+/* Buttons */
+.ngc-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 20px;
+    font-size: 14px;
+    font-weight: 500;
+    font-family: inherit;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.ngc-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.ngc-btn-cancel {
+    background: #fff;
+    color: #374151;
+    border-color: #d1d5db;
+}
+
+.ngc-btn-cancel:hover:not(:disabled) {
+    background: #f9fafb;
+    border-color: #9ca3af;
+}
+
+.ngc-btn-primary {
+    background: #1e3a5f;
+    color: #fff;
+}
+
+.ngc-btn-primary:hover:not(:disabled) {
+    background: #2d4a7c;
+}
+
+.ngc-btn-primary:active:not(:disabled) {
+    background: #152a45;
+}

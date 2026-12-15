@@ -233,6 +233,33 @@ def test_the_online_check_lists_newer_signed_versions(spool, monkeypatch):
     assert all(url.startswith("https://git.ngcorion.com/") and verify is False for url, verify in calls)
 
 
+def test_download_links_named_with_http_are_fetched_over_https(spool, monkeypatch):
+    """Gitea writes download links from its own address, which is http here. 2.9.3 did not list
+    2.9.4 because the http manifest link was refused; the same path over https must be fetched."""
+    path = build(spool, version="2.4.1")
+    data, sig = P.read_manifest(path)
+    base = "http://git.ngcorion.com/falizadeh/ngcorion-releases/releases/download/v2.4.1/ngcorion-2.4.1"
+    served = base.replace("http://", "https://")
+    files = {f"{served}.manifest.json": data, f"{served}.manifest.sig": sig}
+    releases = [{"tag_name": "v2.4.1", "draft": False, "prerelease": False, "assets": [
+        {"name": "ngcorion-2.4.1.ngcupd", "browser_download_url": f"{base}.ngcupd", "size": path.stat().st_size},
+        {"name": "ngcorion-2.4.1.manifest.json", "browser_download_url": f"{base}.manifest.json"},
+        {"name": "ngcorion-2.4.1.manifest.sig", "browser_download_url": f"{base}.manifest.sig"},
+    ]}]
+    calls = []
+
+    def get(url, **kw):
+        calls.append(url)
+        if url.endswith("/releases?limit=20"):
+            return _Resp(releases)
+        return _Resp(content=files[url])
+    monkeypatch.setattr(S, "_http_get", get)
+    result = S.check_online(None)
+    assert [v["version"] for v in result["versions"]] == ["2.4.1"]
+    assert result["versions"][0]["url"].startswith("https://git.ngcorion.com/")
+    assert calls and all(u.startswith("https://git.ngcorion.com/") for u in calls)
+
+
 def test_the_online_check_skips_a_release_whose_manifest_does_not_verify(spool, monkeypatch):
     get, _ = _server(spool, ["2.5.0"])
 

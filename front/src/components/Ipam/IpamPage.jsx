@@ -20,6 +20,7 @@ import {
     fetchSummary,
 } from "../../store/ipamSlice.jsx";
 import { t } from "../../i18n";
+import Modal from "../shared/Modal.jsx";
 import "../../assets/Ipam.css";
 
 const EMPTY = {
@@ -52,48 +53,50 @@ function NetworkForm({ onClose }) {
     };
 
     return (
-        <div className="ipm-modal-backdrop" onClick={onClose}>
-            <form className="ipm-modal" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
-                <h2>{t("Add a network")}</h2>
-
-                <label>{t("Name")}
-                    <input value={form.name} onChange={set("name")} required maxLength={120}
-                           placeholder={t("Office network")} />
-                </label>
-                <label>{t("Network")}
-                    <input value={form.cidr} onChange={set("cidr")} required
-                           placeholder="10.20.30.0/24" />
-                </label>
-                <label>{t("VLAN")}
-                    <input value={form.vlan} onChange={set("vlan")} maxLength={20} />
-                </label>
-                <label>{t("Gateway")}
-                    <input value={form.gateway} onChange={set("gateway")} maxLength={64} />
-                </label>
-                <div className="ipm-pair">
-                    <label>{t("DHCP pool starts at")}
-                        <input value={form.dhcp_start} onChange={set("dhcp_start")} maxLength={64} />
-                    </label>
-                    <label>{t("and ends at")}
-                        <input value={form.dhcp_end} onChange={set("dhcp_end")} maxLength={64} />
-                    </label>
-                </div>
-                <label>{t("Description")}
-                    <input value={form.description} onChange={set("description")} />
-                </label>
-
-                <p className="ipm-hint">
-                    {t("Fill in the DHCP pool when this network has one: those addresses are counted apart, because which of them are in use is not known here.")}
-                </p>
-
-                <div className="ipm-modal-actions">
-                    <button type="button" className="bkm-btn" onClick={onClose}>{t("Cancel")}</button>
-                    <button type="submit" className="bkm-btn bkm-btn-primary" disabled={isSaving}>
+        <Modal
+            title={t("Add a network")}
+            onClose={onClose}
+            onSubmit={submit}
+            width="640px"
+            footer={
+                <>
+                    <button type="button" className="ngc-btn ngc-btn-cancel" onClick={onClose}>{t("Cancel")}</button>
+                    <button type="submit" className="ngc-btn ngc-btn-primary" disabled={isSaving}>
                         {isSaving ? t("Saving…") : t("Save")}
                     </button>
-                </div>
-            </form>
-        </div>
+                </>
+            }
+        >
+            <div className="ngc-grid-2">
+                <label className="ngc-field">{t("Name")}
+                    <input className="ngc-input" value={form.name} onChange={set("name")} required maxLength={120}
+                           placeholder={t("Office network")} />
+                </label>
+                <label className="ngc-field">{t("Network")}
+                    <input className="ngc-input" value={form.cidr} onChange={set("cidr")} required
+                           placeholder="10.20.30.0/24" />
+                </label>
+                <label className="ngc-field">{t("VLAN")}
+                    <input className="ngc-input" value={form.vlan} onChange={set("vlan")} maxLength={20} />
+                </label>
+                <label className="ngc-field">{t("Gateway")}
+                    <input className="ngc-input" value={form.gateway} onChange={set("gateway")} maxLength={64} />
+                </label>
+                <label className="ngc-field">{t("DHCP pool starts at")}
+                    <input className="ngc-input" value={form.dhcp_start} onChange={set("dhcp_start")} maxLength={64} />
+                </label>
+                <label className="ngc-field">{t("and ends at")}
+                    <input className="ngc-input" value={form.dhcp_end} onChange={set("dhcp_end")} maxLength={64} />
+                </label>
+                <label className="ngc-field ngc-field-full">{t("Description")}
+                    <input className="ngc-input" value={form.description} onChange={set("description")} />
+                </label>
+            </div>
+
+            <p className="ngc-hint">
+                {t("Fill in the DHCP pool when this network has one: those addresses are counted apart, because which of them are in use is not known here.")}
+            </p>
+        </Modal>
     );
 }
 

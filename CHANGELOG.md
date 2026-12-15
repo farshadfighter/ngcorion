@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.9.6 — 2026-12-15
+
+### Fixed
+
+- **An appliance lists the new release again.** The release server answers over https but names its release files with `http://git.ngcorion.com`, the address Gitea is configured with, and the update check accepted only `https` URLs: every release was skipped without a visible error, so an appliance on 2.9.3 did not list 2.9.4. A file named over plain http is now fetched over https at the same path, on the manifest link and on every redirect; nothing outside git.ngcorion.com is fetched.
+- **The IPAM and VMware dialogs wear the same theme as the network scan dialog.** "Add a network" and the vCenter/ESXi connection form drew their own card with `var(--surface, #1c1f24)` — a variable nothing in the app defines — so they fell back to a dark card on a light page, with a thin grey border, no header, no close cross and the actions loose at the bottom. Both now open in one shared dialog frame (`components/shared/Modal.jsx`, `assets/ModalTheme.css`) that draws what the scan dialog draws: a white card, a titled header with a close cross, a scrolling body, a footer divided by a rule with the filled primary action beside the outlined cancel, and the same field, hint and checkbox styling. The two forms keep their fields and their submit behaviour, and lay them out in the scan dialog's two-column grid.
+
 ## 2.9.5 — 2026-12-14
 
 ### Fixed
