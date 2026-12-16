@@ -587,8 +587,6 @@ class WindowsGuard(BaseGuard):
 
     def arm(self, executor, minutes: int) -> None:
         """Export the policy to the host and start the process that will put it back."""
-        if executor is None:
-            raise GuardError("Windows rollback needs a connection to the host")
         d = self.workdir
         # The script body is written with a here-string so PowerShell does not
         # interpret it while writing; the guard process then runs it from disk.
@@ -606,33 +604,61 @@ class WindowsGuard(BaseGuard):
             "$args = @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden',"
             "'-File', (Join-Path $d 'revert.ps1'))\n"
             "Start-Process powershell -ArgumentList $args -WindowStyle Hidden\n"
+            "if (-not (Test-Path (Join-Path $d 'revert.ps1'))) "
+            "{ throw 'the revert script was not written' }\n"
+            "Write-Output 'GUARD-ARMED'\n"
         )
-        self._run_raw(executor, ps)
+        # The Windows module calls arm() before its executor has a connection to hand over; the
+        # guard opens its own, as confirm and revert already do. Requiring an executor here made
+        # every Windows run fail at the arm step.
+        if executor is not None:
+            out = self._run_raw(executor, ps)
+        else:
+            with self._open() as own:
+                out = self._run_raw(own, ps)
+        if "GUARD-ARMED" not in (out or ""):
+            raise GuardError(
+                f"The rollback was not armed on the host: {(out or 'no output')[-200:]}")
 
     def confirm(self) -> None:
         """Keep the change: leave the marker the revert process looks for."""
         with self._open() as executor:
-            self._run_raw(
+            out = self._run_raw(
                 executor,
-                f"New-Item -ItemType File -Force -Path (Join-Path '{self.workdir}' 'keep') | Out-Null"
+                f"New-Item -ItemType File -Force -Path (Join-Path '{self.workdir}' 'keep') | Out-Null\n"
+                f"if (-not (Test-Path (Join-Path '{self.workdir}' 'keep'))) "
+                "{ throw 'the keep marker was not written' }\n"
+                "Write-Output 'KEEP-OK'"
             )
+        if "KEEP-OK" not in (out or ""):
+            raise GuardError(
+                f"The rollback could not be released: {(out or 'no output')[-200:]}")
 
     def revert_now(self) -> bool:
         try:
             with self._open() as executor:
                 d = self.workdir
-                self._run_raw(
+                out = self._run_raw(
                     executor,
                     f"$d = '{d}'\n"
+                    "$failed = 0\n"
                     "if (Test-Path (Join-Path $d 'policy.cfg')) {\n"
                     "  secedit /configure /db (Join-Path $d 'local.sdb') "
                     "/cfg (Join-Path $d 'policy.cfg') /areas SECURITYPOLICY /quiet | Out-Null\n"
+                    "  if ($LASTEXITCODE -ne 0) { $failed++ }\n"
                     "}\n"
                     "if (Test-Path (Join-Path $d 'audit.csv')) { "
-                    "auditpol /restore /file:(Join-Path $d 'audit.csv') | Out-Null }\n"
+                    "auditpol /restore /file:(Join-Path $d 'audit.csv') | Out-Null; "
+                    "if ($LASTEXITCODE -ne 0) { $failed++ } }\n"
                     + self._restore_extra() +
-                    "New-Item -ItemType File -Force -Path (Join-Path $d 'keep') | Out-Null"
+                    "if ($failed -gt 0) { throw \"the policy could not be restored ($failed command(s) failed)\" }\n"
+                    "New-Item -ItemType File -Force -Path (Join-Path $d 'keep') | Out-Null\n"
+                    "Write-Output 'REVERT-OK'"
                 )
+            if "REVERT-OK" not in (out or ""):
+                logger.warning("[hardening-guard] Immediate revert on %s did not complete: %s",
+                               self.creds.host, (out or "")[-200:])
+                return False
             return True
         except Exception:  # noqa: BLE001 - the revert process is still armed; it will fire
             logger.exception("[hardening-guard] Immediate revert on %s failed", self.creds.host)
