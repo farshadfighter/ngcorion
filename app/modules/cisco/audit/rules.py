@@ -1084,8 +1084,24 @@ IOS_XE_EDITIONS = {
     "xe17": "CIS Cisco IOS XE 17.x Benchmark v2.2.2",
 }
 
-# Sections the 17.x document does not carry (present in 16.x only).
-_XE17_DROPPED = frozenset({"1.2.11"})
+# Profile Applicability differs by edition even for the same requirement.
+_XE17_LEVEL_2 = frozenset({
+    "2.3.1.4", "3.1.2", "3.2.1", "3.2.2",
+    "3.3.1.1", "3.3.1.2", "3.3.1.3", "3.3.1.4", "3.3.1.5",
+})
+_XE16_LEVEL_2 = _XE17_LEVEL_2 | {
+    "1.1.6", "1.1.7", "1.1.8", "1.1.9", "1.1.10", "1.5.9", "1.5.10",
+    "2.2.8", "2.3.1.1", "2.3.1.2", "2.3.1.3", "2.4.1", "2.4.2", "2.4.3", "2.4.4",
+    "3.3.1.6", "3.3.1.8", "3.3.1.9", "3.3.2.1", "3.3.2.2", "3.3.3.1",
+}
+
+
+# 17.x removes the HTTPS connection limit and moves HTTP idle timeout from
+# 1.2.11 to 1.2.10. Qualify the colliding IDs: hardening resolves report IDs
+# without an edition, so the former ambiguous ID must not select a command.
+_XE16_CONNECTION_LIMIT = "CIS-XE-16-1.2.10"
+_XE16_HTTP_TIMEOUT = "CIS-XE-1.2.11"
+_XE17_HTTP_TIMEOUT = "CIS-XE-17-1.2.10"
 
 
 def _xe_blocks(text: str, header: re.Pattern) -> List[str]:
@@ -1106,9 +1122,7 @@ def _xe_timeout_ok(block: str) -> bool:
     if not m:
         return True
     minutes, seconds = int(m.group(1)), int(m.group(2) or 0)
-    if minutes == 0 and seconds == 0:
-        return False
-    return minutes <= 10
+    return 0 < minutes * 60 + seconds <= 600
 
 
 def _xe_new_rules() -> List[CISRule]:
@@ -1167,7 +1181,7 @@ def _xe_new_rules() -> List[CISRule]:
             evidence=lambda c: aux(c) or "line aux 0 not found",
         ),
         CISRule(
-            id="CIS-XE-1.2.10", title="Set the 'http secure-server' connection limit",
+            id=_XE16_CONNECTION_LIMIT, title="Set the 'http secure-server' connection limit",
             severity="medium", level="L1",
             rationale="An unbounded HTTP server is a denial-of-service surface.",
             remediation="Configure: ip http max-connections 2",
@@ -1176,7 +1190,7 @@ def _xe_new_rules() -> List[CISRule]:
             or "not set",
         ),
         CISRule(
-            id="CIS-XE-1.2.11", title="Set 'exec-timeout' to 10 minutes or less on 'ip http'",
+            id=_XE16_HTTP_TIMEOUT, title="Set 'exec-timeout' to 10 minutes or less on 'ip http'",
             severity="medium", level="L1",
             rationale="An idle HTTP session must not stay logged in.",
             remediation="Configure: ip http timeout-policy idle 600 life <seconds> requests <n>",
@@ -1258,8 +1272,6 @@ def _xe_edition_rules(base: List[CISRule], edition: str) -> List[CISRule]:
     by_id = {rule.id: rule for rule in base}
     out: List[CISRule] = []
     for xe_section, ios15_section in XE_TO_IOS15.items():
-        if edition == "xe17" and xe_section in _XE17_DROPPED:
-            continue
         if ios15_section is None:
             continue
         rule = by_id.get(f"CIS-{ios15_section}")
@@ -1267,12 +1279,16 @@ def _xe_edition_rules(base: List[CISRule], edition: str) -> List[CISRule]:
             continue
         out.append(replace(rule, id=f"CIS-XE-{xe_section}"))
     for rule in _xe_new_rules():
-        section = rule.id[len("CIS-XE-"):]
-        if edition == "xe17" and section in _XE17_DROPPED:
-            continue
+        if edition == "xe17":
+            if rule.id == _XE16_CONNECTION_LIMIT:
+                continue
+            if rule.id == _XE16_HTTP_TIMEOUT:
+                rule = replace(rule, id=_XE17_HTTP_TIMEOUT)
         out.append(rule)
-    out.sort(key=lambda r: [int(p) for p in r.id[len("CIS-XE-"):].split(".")])
-    return out
+    level_2 = _XE17_LEVEL_2 if edition == "xe17" else _XE16_LEVEL_2
+    by_section = {rule.id.rsplit("-", 1)[-1]: rule for rule in out}
+    return [replace(by_section[section], level="L2" if section in level_2 else "L1")
+            for section in sorted(by_section, key=lambda s: [int(p) for p in s.split(".")])]
 
 
 def _build_ios15_rules() -> List[CISRule]:

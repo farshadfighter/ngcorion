@@ -278,6 +278,10 @@ class HardeningService:
                 "Only pending actions can be executed."
             )
 
+        # Resolve before using stored commands. An older preview can reference
+        # an ambiguous control whose mapping has since been retired.
+        rule = HardeningService._get_rule_by_check_number(action.check_number)
+
         # 2. Get related records
         audit_result = db.query(AuditResult).filter(
             AuditResult.id == action.audit_result_id
@@ -415,7 +419,6 @@ class HardeningService:
                 action.output = redact_secrets_in_output(full_output)
 
                 # 7. Verify the fix — the device's real state is the source of truth
-                rule = HardeningService._get_rule_by_check_number(action.check_number)
                 passed, evidence = executor.verify_check(rule)
 
                 action.verification_passed = passed
@@ -578,6 +581,9 @@ class HardeningService:
             ValueError: If rule not found
         """
         from app.modules.cisco.audit.rules import IOS_XE_EDITIONS, build_cis_benchmark_rules
+
+        if check_number == "CIS-XE-1.2.10":
+            raise ValueError(f"{check_number} is ambiguous across IOS XE editions; rerun the audit before hardening")
 
         # Every edition the audit can score: an IOS XE host stores CIS-XE-<section>
         # check numbers, and its fix is looked up by that id.

@@ -5,7 +5,12 @@ IOS XE documents renumber that checklist and add eleven controls, so a 16.x or
 17.x device must not be scored by the IOS 15 numbering. These tests hold the
 mapping to both documents and to the rule set the audit actually builds.
 """
+import json
 import sys
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -43,7 +48,8 @@ def test_every_catalog_row_names_a_rule_that_exists():
             (CIS_BENCHMARK_SECTIONS_XE17, XE17, "CIS-XE-")):
         ids = {r.id for r in rules}
         for row in rows:
-            assert row["rule_id"] == prefix + row["section"], row["section"]
+            assert row["rule_id"].startswith(prefix), row["section"]
+            assert row["rule_id"].rsplit("-", 1)[-1] == row["section"]
             assert row["rule_id"] in ids, row["section"]
 
 
@@ -69,10 +75,37 @@ def test_a_mapped_control_keeps_its_check():
         assert xe[f"CIS-XE-{xe_section}"].title == ios15[f"CIS-{ios15_section}"].title, xe_section
 
 
-def test_the_17_document_drops_only_the_http_idle_timeout():
-    dropped = {r.id for r in XE16} - {r.id for r in XE17}
-    assert dropped == {"CIS-XE-1.2.11"}
-    assert not {r.id for r in XE17} - {r.id for r in XE16}
+def test_xe17_replaces_the_connection_limit_with_http_idle_timeout():
+    from app.modules.cisco.hardening.command_templates import get_template, has_template
+    from app.modules.cisco.hardening.service import HardeningService
+
+    xe16_id = "CIS-XE-16-1.2.10"
+    xe17_id = "CIS-XE-17-1.2.10"
+    assert {r.id for r in XE16} - {r.id for r in XE17} == {xe16_id, "CIS-XE-1.2.11"}
+    assert {r.id for r in XE17} - {r.id for r in XE16} == {xe17_id}
+
+    limits = "ip http secure-server\nip http max-connections 2\n"
+    timeout = "ip http timeout-policy idle 600 life 86400 requests 100\n"
+    limit_rule = HardeningService._get_rule_by_check_number(xe16_id)
+    timeout_rule = HardeningService._get_rule_by_check_number(xe17_id)
+    assert limit_rule.check(limits) and not limit_rule.check(timeout)
+    assert timeout_rule.check(timeout) and not timeout_rule.check(limits)
+    assert any("ip http max-connections" in cmd for cmd in get_template(xe16_id)["commands"])
+    assert any("ip http timeout-policy" in cmd for cmd in get_template(xe17_id)["commands"])
+    assert not has_template("CIS-XE-1.2.10")
+
+
+def test_ambiguous_historical_preview_is_blocked_before_using_stored_commands():
+    from app.modules.cisco.hardening.service import HardeningService
+
+    db = Mock()
+    db.query.return_value.filter.return_value.first.return_value = SimpleNamespace(
+        status="pending", check_number="CIS-XE-1.2.10",
+    )
+    with pytest.raises(ValueError, match="rerun the audit"):
+        HardeningService.execute_hardening(db, 1, 1, "example", "example", None, {})
+    assert db.query.call_count == 1
+    db.commit.assert_not_called()
 
 
 def test_the_ios15_only_controls_are_not_in_the_xe_set():
@@ -102,7 +135,7 @@ def test_the_new_controls_read_the_configuration_they_name():
         "CIS-XE-1.2.7": ("line con 0\n exec-timeout 10 0\n!\n", "line con 0\n exec-timeout 30 0\n!\n"),
         "CIS-XE-1.2.8": ("line vty 0 4\n exec-timeout 10 0\n!\n", "line vty 0 4\n exec-timeout 0 0\n!\n"),
         "CIS-XE-1.2.9": ("line aux 0\n transport input none\n!\n", "line aux 0\n transport input all\n!\n"),
-        "CIS-XE-1.2.10": ("ip http secure-server\nip http max-connections 2\n", "ip http secure-server\n"),
+        "CIS-XE-16-1.2.10": ("ip http secure-server\nip http max-connections 2\n", "ip http secure-server\n"),
         "CIS-XE-1.2.11": ("ip http timeout-policy idle 600 life 86400 requests 100\n",
                           "ip http timeout-policy idle 1200 life 86400 requests 100\n"),
         "CIS-XE-1.3.4": ("ip admission auth-proxy-banner http Authorized\n", "ip admission name x\n"),
@@ -128,3 +161,26 @@ def test_the_catalog_reports_each_edition():
     assert get_benchmark_catalog("xe17")["total"] == 84
     assert "IOS XE 16" in get_benchmark_catalog("xe16")["version"]
     assert get_benchmark_catalog("unknown")["edition"] == "ios15"
+
+
+# Compare each row to the extracted source, not to the app's own catalogs.
+def _document_profiles():
+    for major, version in ((16, "2.2.0"), (17, "2.2.2")):
+        source = PROJECT_ROOT / ".cis-extract" / f"CIS_Cisco_IOS_XE_{major}.x_Benchmark_v{version}.json"
+        for row in json.loads(source.read_text(encoding="utf-8")):
+            yield pytest.param(major, row["section"], row["level"], id=f"xe{major}-{row['section']}")
+
+
+@pytest.mark.parametrize("major,section,level", _document_profiles())
+def test_each_xe_control_has_its_documented_profile(major, section, level):
+    edition = f"xe{major}"
+    catalog = {row["section"]: row["rule_id"] for row in get_benchmark_catalog(edition)["sections"]}
+    rules = {r.id: r for r in (XE16 if major == 16 else XE17)}
+    assert rules[catalog[section]].level == level
+
+
+@pytest.mark.parametrize("section,header", [("1.2.6", "aux 0"), ("1.2.7", "con 0"), ("1.2.8", "vty 0 4")])
+@pytest.mark.parametrize("setting,expected", [("0 0", False), ("0 30", True), ("10 0", True), ("10 1", False)])
+def test_xe_line_timeout_uses_the_full_duration(section, header, setting, expected):
+    rule = next(r for r in XE16 if r.id == f"CIS-XE-{section}")
+    assert rule.check(f"line {header}\n exec-timeout {setting}\n!\n") is expected

@@ -1,8 +1,8 @@
 """
 Static validator for the Cisco CIS -> command-template mapping.
 
-For every entry in CIS_SECTION_TO_IOS, synthesize a best-effort post-fix running
-config from the mapped template's commands (defaults applied, required params filled
+For every control in each benchmark edition, synthesize a best-effort post-fix
+running config from the mapped template's commands (defaults applied, required params filled
 with dummy values), then run the corresponding CIS rule's check() against it.
 
 A check that returns False means the mapped template's commands cannot satisfy that
@@ -17,7 +17,8 @@ synthesis is approximate, so each hit should be eyeballed. Run:
 """
 import re
 
-from app.modules.cisco.hardening.command_templates import CIS_SECTION_TO_IOS, get_template
+from app.modules.cisco.audit.rules import build_cis_benchmark_rules
+from app.modules.cisco.hardening.command_templates import get_template
 from app.modules.cisco.hardening.command_parser import RemediationParser, apply_defaults
 from app.modules.cisco.hardening.service import HardeningService
 
@@ -38,6 +39,7 @@ DUMMY = {
 # from 'show version'). Their templates are correct; they simply can't be validated
 # from a synthesized running-config. verify_check now collects this via collect_turbo().
 NEEDS_LIVE_SHOW_OUTPUT = {
+    "CIS-XE-2.1.1.1.3",
     "CIS-2.1.1.1.3",  # _extract_ssh_key_bits -> 'show crypto key mypubkey rsa'
 }
 
@@ -70,41 +72,41 @@ def main() -> int:
     mismatches = []
     needs_live = []
     errors = []
-    for cis_id in sorted(CIS_SECTION_TO_IOS):
+    controls = [(edition, rule) for edition in ("ios15", "xe16", "xe17")
+                for rule in build_cis_benchmark_rules(edition)]
+    for edition, rule in controls:
+        cis_id = rule.id
+        label = f"{edition}/{cis_id}"
         try:
-            rule = HardeningService._get_rule_by_check_number(cis_id)
-        except ValueError:
-            errors.append((cis_id, "no audit rule found"))
-            continue
-        try:
+            get_template(cis_id)  # Do not let dynamic parsing mask a missing mapping.
             config = synthesize_config(cis_id)
             ok = bool(rule.check(config))
         except Exception as e:  # noqa: BLE001 - triage tool
-            errors.append((cis_id, f"{type(e).__name__}: {e}"))
+            errors.append((label, f"{type(e).__name__}: {e}"))
             continue
         if not ok:
             if cis_id in NEEDS_LIVE_SHOW_OUTPUT:
-                needs_live.append((cis_id, CIS_SECTION_TO_IOS[cis_id], rule.title))
+                needs_live.append((label, rule.title))
             else:
-                mismatches.append((cis_id, CIS_SECTION_TO_IOS[cis_id], rule.title))
+                mismatches.append((label, rule.title))
 
-    print(f"Checked {len(CIS_SECTION_TO_IOS)} CIS->template mappings\n")
+    print(f"Checked {len(controls)} CIS controls across all three editions\n")
     if mismatches:
         print(f"POTENTIAL MISMATCHES ({len(mismatches)}): template cannot satisfy check")
-        for cis_id, ios_id, title in mismatches:
-            print(f"  {cis_id:16} -> {ios_id:14}  {title}")
+        for cis_id, title in mismatches:
+            print(f"  {cis_id:28}  {title}")
     else:
         print("No mapping mismatches detected.")
     if needs_live:
         print(f"\nNOT STATICALLY VERIFIABLE ({len(needs_live)}): check reads non-running-config "
-              f"show output; template is correct, verify uses collect_turbo() live")
-        for cis_id, ios_id, title in needs_live:
-            print(f"  {cis_id:16} -> {ios_id:14}  {title}")
+              f"show output; configuration synthesis alone is insufficient")
+        for cis_id, title in needs_live:
+            print(f"  {cis_id:28}  {title}")
     if errors:
         print(f"\nUNVALIDATED ({len(errors)}): could not synthesize/evaluate")
         for cis_id, why in errors:
             print(f"  {cis_id:16}  {why}")
-    return 1 if mismatches else 0
+    return 1 if mismatches or errors else 0
 
 
 if __name__ == "__main__":
