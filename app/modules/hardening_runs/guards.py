@@ -370,8 +370,19 @@ class FileGuard(BaseGuard):
             try:
                 paths = file_bundle.family_paths(self.family)
                 revert = file_bundle.revert_paths_script(paths, self.family, self.workdir)
-                self._sudo(runner, revert, timeout=180)
-                self._sudo(runner, file_bundle.disarm_command(self.timer_pid, self.workdir))
+                out, status = self._sudo(runner, revert, timeout=180)
+                if status != 0:
+                    # Files are not proven back: keep the timer directory so the
+                    # revert can be retried and report the failure.
+                    logger.warning("[hardening-guard] Revert on %s failed (exit %s): %s",
+                                   self.creds.host, status, (out or "").strip()[-200:])
+                    return False
+                out, status = self._sudo(
+                    runner, file_bundle.disarm_command(self.timer_pid, self.workdir))
+                if status != 0:
+                    logger.warning("[hardening-guard] Could not release the revert timer on %s: %s",
+                                   self.creds.host, (out or "").strip()[-200:])
+                    return False
                 for cmd in file_bundle.commands_for_paths(paths, self.family, "validate"):
                     out, status = self._sudo(runner, cmd)
                     if status != 0:
@@ -479,8 +490,17 @@ class TomcatFileGuard(FileGuard):
             try:
                 revert = file_bundle.revert_paths_script(self._snapshot_paths(), self.family,
                                                          self.workdir)
-                self._sudo(runner, revert, timeout=180)
-                self._sudo(runner, file_bundle.disarm_command(self.timer_pid, self.workdir))
+                out, status = self._sudo(runner, revert, timeout=180)
+                if status != 0:
+                    logger.warning("[hardening-guard] Tomcat revert on %s failed (exit %s): %s",
+                                   self.creds.host, status, (out or "").strip()[-200:])
+                    return False
+                out, status = self._sudo(
+                    runner, file_bundle.disarm_command(self.timer_pid, self.workdir))
+                if status != 0:
+                    logger.warning("[hardening-guard] Could not release the Tomcat revert timer on "
+                                   "%s: %s", self.creds.host, (out or "").strip()[-200:])
+                    return False
             finally:
                 try:
                     runner.disconnect()

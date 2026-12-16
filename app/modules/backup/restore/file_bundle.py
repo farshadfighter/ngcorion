@@ -305,6 +305,27 @@ def snapshot_command(plan: BundlePlan, workdir: str) -> str:
     return snapshot_paths_command(_touched(plan), workdir)
 
 
+# A family path list is module literals, but the snapshot is shell text built
+# here: only these characters are allowed in a pattern left for the remote
+# shell to expand. Anything else is quoted as a plain path.
+_PATH_CHARS = r"[A-Za-z0-9_.+@%/=,:-]"
+_GLOB_PATH_RE = re.compile(r"^/" + _PATH_CHARS + r"*(?:[*?]" + _PATH_CHARS + r"*)*$")
+
+
+def _path_word(path: str) -> str:
+    """One shell word for a path list entry.
+
+    Exact paths are quoted. A glob keeps only its wildcard unquoted (the
+    literal head is still quoted) so the remote shell expands it: a fully
+    quoted glob is a literal name that matches nothing, which is how the
+    snapshot used to miss every file the globs cover.
+    """
+    if any(c in path for c in "*?") and _GLOB_PATH_RE.match(path):
+        cut = min(path.index(c) for c in "*?" if c in path)
+        return shlex.quote(path[:cut]) + path[cut:]
+    return shlex.quote(path)
+
+
 def snapshot_paths_command(paths: List[str], workdir: str) -> str:
     """Save the current state of every given path (content + which existed).
 
@@ -314,11 +335,12 @@ def snapshot_paths_command(paths: List[str], workdir: str) -> str:
     than the family.
     """
     q = shlex.quote
-    paths = " ".join(q(p) for p in sorted(set(paths)))
+    words = " ".join(_path_word(p) for p in sorted(set(paths)))
     return (
         f"mkdir -p {q(workdir)} && chmod 700 {q(workdir)} && : > {q(workdir + '/absent')} && "
-        f"for f in {paths}; do if [ -e \"$f\" ]; then tar -cpf - \"$f\" 2>/dev/null; "
-        f"else echo \"$f\" >> {q(workdir + '/absent')}; fi; done > {q(workdir + '/snapshot.tar')}"
+        f"{{ rc=0; for f in {words}; do if [ -e \"$f\" ]; then tar -cpf - \"$f\" 2>/dev/null || rc=1; "
+        f"else case \"$f\" in *\\**|*\\?*) ;; *) echo \"$f\" >> {q(workdir + '/absent')} ;; "
+        f"esac; fi; done; [ \"$rc\" -eq 0 ]; }} > {q(workdir + '/snapshot.tar')}"
     )
 
 
@@ -328,13 +350,18 @@ def revert_script(plan: BundlePlan, family: str, workdir: str) -> str:
 
 
 def revert_paths_script(paths: List[str], family: str, workdir: str) -> str:
-    """Shell that puts every snapshotted path back and reloads the service it feeds."""
+    """Shell that puts every snapshotted path back and reloads the service it feeds.
+
+    The exit status is the extraction's (or the reload's, when the extraction
+    succeeded): the guard only releases its timer when the files are really
+    back, and leaves it armed to retry otherwise.
+    """
     q = shlex.quote
     reload = " ; ".join(commands_for_paths(paths, family, "reload")) or "true"
     return (
-        f"cd / && tar -xpif {q(workdir + '/snapshot.tar')} 2>/dev/null; "
+        f"cd / && tar -xpif {q(workdir + '/snapshot.tar')} 2>/dev/null; rc=$?; "
         f"while read -r f; do [ -n \"$f\" ] && rm -f \"$f\"; done < {q(workdir + '/absent')}; "
-        f"{reload}"
+        f"{reload}; r=$?; [ \"$rc\" -eq 0 ] && rc=$r; exit \"$rc\""
     )
 
 
