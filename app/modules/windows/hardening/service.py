@@ -336,7 +336,10 @@ class WindowsHardeningService:
         run = HardeningRunSession(
             db, family="windows",
             creds=Credentials(host=asset.ip_address, username=windows_username,
-                              password=windows_password, port=winrm_port),
+                              password=windows_password, port=winrm_port,
+                              extra={"transport": transport,
+                                     "verify_ssl": str(settings.WINRM_VERIFY_SSL
+                                                       if verify_ssl is None else verify_ssl)}),
             device_ip=asset.ip_address, asset_id=asset.id, asset_name=asset.asset_name,
             user_id=user_id, reason=reason or "Batch hardening", minutes=revert_minutes,
             allow_without_auto_revert=allow_without_auto_revert,
@@ -437,7 +440,10 @@ class WindowsHardeningService:
         run = HardeningRunSession(
             db, family="windows",
             creds=Credentials(host=asset.ip_address, username=windows_username,
-                              password=windows_password, port=winrm_port),
+                              password=windows_password, port=winrm_port,
+                              extra={"transport": transport,
+                                     "verify_ssl": str(settings.WINRM_VERIFY_SSL
+                                                       if verify_ssl is None else verify_ssl)}),
             device_ip=asset.ip_address, asset_id=asset.id, asset_name=asset.asset_name,
             user_id=user_id, reason=reason or f"Fix {check_id}", minutes=revert_minutes,
             allow_without_auto_revert=allow_without_auto_revert,

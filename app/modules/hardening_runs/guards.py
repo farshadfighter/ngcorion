@@ -64,6 +64,34 @@ def clamp_minutes(minutes: Optional[int]) -> int:
     return max(MIN_REVERT_MINUTES, min(MAX_REVERT_MINUTES, int(minutes)))
 
 
+def _winrm_executor(creds: Credentials):
+    """A connected WinRM executor with the settings the run itself connected with.
+
+    WinRM can run on 5985 (HTTP) or 5986 (HTTPS), with NTLM, Kerberos, CredSSP or Basic, and the
+    TLS certificate may or may not be validated. The run's connector carries those in
+    ``creds.extra``; reconnecting with the defaults would fail on a 5986 or Kerberos listener,
+    which is exactly the confirm/revert/probe session that has to work after the change.
+    """
+    from app.core.config import settings
+    from app.modules.windows.hardening.winrm_executor import WindowsWinRMExecutor
+
+    extra = creds.extra or {}
+    verify = extra.get("verify_ssl")
+    if isinstance(verify, str):
+        verify = verify.strip()
+        verify = None if not verify else verify.lower() not in ("false", "0", "no", "off")
+    if verify is None:
+        verify = settings.WINRM_VERIFY_SSL
+    executor = WindowsWinRMExecutor(
+        ip=creds.host, username=creds.username, password=creds.password,
+        port=creds.port or 5985,
+        transport=extra.get("transport") or "ntlm",
+        verify_ssl=bool(verify),
+    )
+    executor.connect()
+    return executor
+
+
 class BaseGuard:
     """What the run service drives. One instance per run."""
 
@@ -537,14 +565,7 @@ class WindowsGuard(BaseGuard):
         self.workdir = rf"C:\ProgramData\Ngcorion\hardening-{int(run_id) or 0}"
 
     def _open(self):
-        from app.modules.windows.hardening.winrm_executor import WindowsWinRMExecutor
-
-        executor = WindowsWinRMExecutor(
-            ip=self.creds.host, username=self.creds.username, password=self.creds.password,
-            port=self.creds.port,
-        )
-        executor.connect()
-        return executor
+        return _winrm_executor(self.creds)
 
     def available(self, executor=None) -> Tuple[bool, str]:
         return True, self.method
@@ -1692,14 +1713,7 @@ class WinRmConfigGuard(BaseGuard):
         self.workdir = rf"C:\ProgramData\Ngcorion\hardening-{int(run_id) or 0}"
 
     def _open(self):
-        from app.modules.windows.hardening.winrm_executor import WindowsWinRMExecutor
-
-        executor = WindowsWinRMExecutor(
-            ip=self.creds.host, username=self.creds.username, password=self.creds.password,
-            port=self.creds.port or 5985,
-        )
-        executor.connect()
-        return executor
+        return _winrm_executor(self.creds)
 
     def capture(self) -> str:
         raise GuardError(f"{self.family} has no configuration snapshot")
