@@ -551,6 +551,24 @@ class NetCLIConnection:
 
         return apply_candidate(self._conn, block)
 
+    def arm_junos_candidate(self, tag: str):
+        from app.modules.junos.candidate import history
+
+        self._junos_baseline = history(self._conn)[0]
+        self._junos_tag = tag
+        return self._junos_baseline
+
+    def execute_junos_candidate(self, block: str) -> str:
+        from app.modules.junos.candidate import apply_candidate
+
+        return apply_candidate(self._conn, block, getattr(self, "_junos_baseline", None),
+                               getattr(self, "_junos_tag", None))
+
+    def revert_junos_candidate(self, baseline, tag: str) -> None:
+        from app.modules.junos.candidate import revert_candidate
+
+        revert_candidate(self._conn, baseline, tag)
+
     def execute_timing(self, command: str, confirm: str = "") -> str:
         """Send a command that answers with a prompt (``[y/N]``, ``continue?``) and confirm it.
 

@@ -2,7 +2,7 @@
 Read-only collection for a Juniper Junos audit.
 
 The configuration is read once with `display set` and split into the hierarchies
-the CIS Juniper OS Benchmark audits. Nothing secret is collected: an encrypted
+the CIS Juniper OS Benchmark audits. Credentials are redacted before evidence is assembled: an encrypted
 password, an authentication key, a shared secret and a community string keep
 their type (or their presence) but never their value.
 
@@ -57,46 +57,96 @@ SECTIONS: Dict[str, Iterable[str]] = {
     "JUNOS_CHASSIS": ("set chassis ",),
 }
 
-# A password, key or secret value is never kept; its type and presence are.
-_PASSWORD = re.compile(r"(encrypted-password)\s+\S+", re.I)
-_NTP_KEY = re.compile(r"(authentication-key\s+\d+\s+type\s+\S+\s+value)\s+\S+", re.I)
-_KEY_VALUE = re.compile(r"(\bauthentication-key)\s+\"?([^\s\"]+)\"?(?!\s+type)", re.I)
-_SECRET = re.compile(r"(\bsecret)\s+\"?[^\s\"]+\"?", re.I)
-_COMMUNITY = re.compile(r"(\bcommunity)\s+(\S+)", re.I)
-
-# The community names the benchmark's 5.1 control asks about by name. Every
-# other community string is a credential and is masked.
+ABSENT = "(hierarchy not configured)"
+UNAVAILABLE = "COLLECTION_ERROR: Junos configuration could not be verified"
 COMMON_COMMUNITIES = frozenset({"public", "private", "admin", "monitor", "security"})
 
+_TOKEN = r'"(?:\\.|[^"\\])*"|[^\s"]+'
+_COMMUNITY = re.compile(r'(^set snmp community )(' + _TOKEN + ')', re.I | re.M)
+_CREDENTIAL = re.compile(
+    r'(?<!\S)((?:authentication-key \d+ type \S+ value|'
+    r'[\w-]+(?:password|secret)|[\w-]*(?:secret|authentication-key|privacy-key)|'
+    r'(?:pic-console-authentication|diag-port-authentication) password|'
+    r'pre-shared-key (?:ascii-text|hexadecimal)|ssh-(?:rsa|dsa|ed25519)|'
+    r'ecdsa-sha2-nistp\d+|community-name|community-string|community-index)\s+)(?:' + _TOKEN + ')', re.I)
+_ERROR = re.compile(
+    r"(?im)^\s*(?:(?:error|fatal|CMD_ERROR|SSH_ERROR|COLLECTION_ERROR):|"
+    r"(?:syntax error|unknown command|permission denied|access denied|authorization failed|"
+    r"configuration check-out failed|commit failed)\b)"
+)
+_HIDDEN = re.compile(r"(?im)\b(?:ACCESS-DENIED|SECRET-DATA)\b|---\(more[^)]*\)---")
+_RELEASE = re.compile(r"(?im)^Junos:\s*([^\s]+)|^JUNOS (?:Software Release|Base OS (?:boot|Software Suite))\s*\[([^\]]+)\]")
 
-def _community(m: "re.Match") -> str:
-    name = m.group(2).strip('"')
-    if name.lower() in COMMON_COMMUNITIES:
-        return m.group(0)
-    return f"{m.group(1)} <configured>"
+
+def release(text: str) -> str:
+    match = _RELEASE.search(text)
+    return (match.group(1) or match.group(2)) if match else ""
+
+
+def rejected(text: str) -> bool:
+    return bool(_ERROR.search(text or ""))
 
 
 def redact(dump: str) -> str:
-    """Mask every credential value while keeping what the checks read: that an
-    encrypted password exists, the type of an NTP authentication key, and
-    whether a community is one of the common names the benchmark names."""
-    out = _PASSWORD.sub(lambda m: f"{m.group(1)} <configured>", dump)
-    out = _NTP_KEY.sub(lambda m: f"{m.group(1)} <configured>", out)
-    out = _KEY_VALUE.sub(lambda m: f"{m.group(1)} <configured>", out)
-    out = _SECRET.sub(lambda m: f"{m.group(1)} <configured>", out)
-    return _COMMUNITY.sub(_community, out)
+    """Keep the presence and type of credentials, never their values."""
+    def community(match):
+        name = match[2].strip('"').lower()
+        return match[1] + (name if name in COMMON_COMMUNITIES else "<configured>")
+
+    out = []
+    for line in (dump or "").splitlines():
+        if line.startswith(("set ", "deactivate ")):
+            # Free text can contain arbitrary values and escaped quotes. Retain only presence.
+            line = re.sub(r'(\s(?:description|message|announcement)\s+).*', r'\1<configured>', line)
+            line = _COMMUNITY.sub(community, line)
+            if line.startswith("set system archival "):
+                line = re.sub(r'(\spassword\s+)(?:' + _TOKEN + ')', r'\1<configured>', line)
+            line = _CREDENTIAL.sub(r"\1<configured>", line)
+            line = re.sub(r'(://)[^/\s"@]+@', r'\1<configured>@', line)
+        out.append(line)
+    return "\n".join(out)
+
+
+def read_config(conn) -> str:
+    raw = conn.run(CONFIG_COMMAND) or ""
+    if rejected(raw) or _HIDDEN.search(raw):
+        raise ValueError(UNAVAILABLE)
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    if not any(line.startswith("set ") for line in lines) or any(
+            not line.startswith(("set ", "deactivate ", "## Last commit:")) for line in lines):
+        raise ValueError(UNAVAILABLE)
+    # Compare complete CLI tokens: deactivating ge-0/0/1 must not affect ge-0/0/10.
+    paths = [(line, re.findall(_TOKEN, line)) for line in lines]
+    if any(len(tokens) < 2 or not re.fullmatch(r"(?:" + _TOKEN + r")(?:[ \t]+(?:" + _TOKEN + r"))*", line)
+           for line, tokens in paths if not line.startswith("## Last commit:")):
+        raise ValueError(UNAVAILABLE)
+    inactive = {tuple(tokens[1:]) for _, tokens in paths if tokens[0] == "deactivate"}
+    active = [(line, tokens[1:]) for line, tokens in paths if tokens[0] == "set" and not any(
+        tuple(tokens[1:end]) in inactive for end in range(2, len(tokens) + 1))]
+    if any((path[0] == "logical-systems" or
+            any(token in {"apply-groups", "apply-groups-except"} for token in path))
+           for _, path in active):
+        raise ValueError("COLLECTION_ERROR: inherited or logical-system configuration requires review")
+    return redact("\n".join(line for line, _ in active))
 
 
 def slice_config(config: str, prefixes: Iterable[str]) -> str:
-    kept = [line for line in (config or "").splitlines()
-            if line.strip() and line.startswith(tuple(prefixes))]
-    return "\n".join(kept) if kept else "(no output)"
+    return "\n".join(line for line in config.splitlines()
+                      if line.startswith(tuple(prefixes))) or ABSENT
 
 
 def collect(conn) -> str:
     version = conn.run("show version")
-    config = conn.run(CONFIG_COMMAND)
-    out = {"JUNOS_VERSION": version}
-    for name, prefixes in SECTIONS.items():
-        out[name] = slice_config(config, prefixes)
+    out = {VERSION_SECTION: version if release(version or "") and not rejected(version)
+           else "COLLECTION_ERROR: Junos version unavailable"}
+    try:
+        config = read_config(conn)
+    except ValueError as exc:
+        out.update(dict.fromkeys(SECTIONS, str(exc)))
+    else:
+        for name, prefixes in SECTIONS.items():
+            out[name] = slice_config(config, prefixes)
+        if re.search(r"(?m)^set routing-instances ", config):
+            for name in ("JUNOS_PROTOCOLS", "JUNOS_INTERFACES"):
+                out[name] = "COLLECTION_ERROR: routing-instance configuration requires review"
     return assemble(out)

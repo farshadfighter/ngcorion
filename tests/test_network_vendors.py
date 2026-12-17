@@ -101,6 +101,7 @@ GOOD = {
         JUNOS_VERSION="Junos: 21.4R3.15\nModel: mx204",
         JUNOS_INTERFACES="set interfaces ge-0/0/0 description uplink\n"
                          "set interfaces ge-0/0/0 unit 0 family inet address 10.0.0.1/30\n"
+                         "set interfaces fxp0 unit 0 family inet address 192.0.2.10/24\n"
                          "set interfaces lo0 unit 0 family inet address 10.0.0.254/32\n"
                          "set interfaces lo0 unit 0 family inet filter input protect-re",
         JUNOS_PROTOCOLS="set protocols bgp group ibgp type internal\n"
@@ -156,8 +157,8 @@ GOOD = {
                      "set system syslog file messages authorization any\n"
                      "set system syslog file messages interactive-commands any",
         JUNOS_SERVICES="set system services ssh root-login deny\n"
-                       "set system services ssh max-sessions 5\n"
-                       "set system services ssh rate-limit 10\n"
+                       "set system services ssh connection-limit 10\n"
+                       "set system services ssh rate-limit 4\n"
                        "set system services ssh ciphers [ aes128-gcm@openssh.com "
                        "aes256-gcm@openssh.com ]\n"
                        "set system services ssh macs [ hmac-sha2-256 hmac-sha2-512 ]\n"
@@ -174,7 +175,10 @@ GOOD = {
                        "set system services xnm-ssl rate-limit 10\n"
                        "set system services rest https server-certificate corp-cert "
                        "mutual-authentication corp-ca cipher-list [ aes-128-gcm "
-                       "aes-256-gcm ] addresses 10.0.0.1 connection-limit 5",
+                       "aes-256-gcm ]\n"
+                       "set system services rest https addresses 192.0.2.10\n"
+                       "set system services rest control allowed-sources 192.0.2.0/24\n"
+                       "set system services rest connection-limit 5",
         JUNOS_ACCOUNTING="set system accounting destination tacplus server 10.0.0.7 secret "
                          "<configured>\n"
                          "set system accounting events login\n"

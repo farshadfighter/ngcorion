@@ -1,143 +1,164 @@
-"""
-The Junos fixes, judged by the audit's own rules.
+"""Offline Junos benchmark and exclusive candidate regressions."""
 
-Each fix is a set/delete block that ends in its own commit. Here the block is
-applied to a sample ``show configuration | display set`` and the rule that
-reported the finding is run again over the result: a fix that does not turn its
-own control from failing to passing is a fix that does not do what it says.
-"""
-import pytest
+import json
+from pathlib import Path
+import unittest
+from unittest.mock import Mock
 
-from app.modules.benchmark.rules import assemble
-from app.modules.junos import hardening as H
-from app.modules.junos import rules as R
-from app.modules.junos.hardening import TEMPLATES
+from app.modules.benchmark.rules import assemble, evaluate, section
+from app.modules.junos import collect as C, rules as R
+from app.modules.junos.candidate import apply_candidate, history, revert_candidate
+from app.modules.junos.hardening import FIXES, NOT_A_SETTING, TEMPLATES
 
-BASE = """\
-set interfaces lo0 unit 0 family inet address 10.255.0.1/32
-set interfaces lo0 unit 0 family inet address 10.255.0.2/32
-set system archival configuration transfer-on-commit
-set system archival configuration archive-sites "ftp://backup@10.0.0.9/config"
-set system login user admin class superuser
-set system login user admin authentication ssh-rsa "ssh-rsa AAAAB3Nza admin@host"
-set system ntp server 10.0.0.1 key 1
-set system ntp server 10.0.0.2 key 1
-set system ntp authentication-key 1 type hmac-sha2-256 value "secret"
-set system services web-management https interface ge-0/0/0
-set system services rest https cipher-list [ rsa-with-aes-128-cbc-sha ]
-set system services ssh root-login deny
-"""
-
-SECTIONS = ("JUNOS_INTERFACES", "JUNOS_PROTOCOLS", "JUNOS_ARCHIVAL", "JUNOS_LOGIN", "JUNOS_NTP",
-            "JUNOS_SERVICES", "JUNOS_SYSTEM", "JUNOS_SNMP", "JUNOS_INTERNET", "JUNOS_RADIUS")
+RULES = {rule.section: rule for rule in R.all_rules()}
+FIRST = "2026-03-01 10:11:12 UTC by user via cli"
+SECOND = "2026-03-01 10:12:12 UTC by user via cli"
+BASELINE = (FIRST, "before")
+TAG = "noqte-hardening-123"
+FIX = FIXES["6.22"]
 
 
-def dump(config: str) -> str:
-    """Every section carries the same configuration: a rule reads the section it
-    cares about, and this way one sample can stand in for all of them."""
-    return assemble({name: config for name in SECTIONS})
+def collected(config):
+    return C.collect(Mock(run=Mock(side_effect=["Model: mx204\nJunos: 21.4R3.15", config])))
 
 
-def rule(check_id: str):
-    return next(r for r in R.all_rules() if r.id == check_id)
+def status(control, dump):
+    return evaluate(dump, [RULES[control]])["findings"][0]["status"]
 
 
-def apply(config: str, block: str) -> str:
-    """The configuration after the block: a set replaces the leaf it names and a
-    delete removes the node it names, with everything below it."""
-    lines = [line for line in config.splitlines() if line.strip()]
-    for command in block.splitlines():
-        tokens = command.split()
-        if not tokens or tokens[0] == "commit":
-            continue
-        if tokens[0] == "delete":
-            path = tokens[1:]
-            lines = [line for line in lines if line.split()[1:1 + len(path)] != path]
-            continue
-        # A set replaces the leaf it names: the path is everything before the value,
-        # and a bracketed list is one value however many words it holds.
-        prefix = tokens[:tokens.index("[")] if "[" in tokens else tokens[:-1]
-        lines = [line for line in lines
-                 if not (line.split()[:len(prefix)] == prefix and len(line.split()) > len(prefix))]
-        lines.append(command)
-    return "\n".join(lines)
+def cli_for(log=f"0   {FIRST}\n    before", stage="set accepted", commit="commit complete"):
+    cli = Mock()
+    cli.check_config_mode.return_value = True
+    cli.config_mode.return_value = "Entering configuration mode"
+    cli.send_command.side_effect = lambda command, **_: {
+        "show | compare": "", "run show system commit": log, "show system commit": log,
+        "rollback 0": "load complete",
+    }[command]
+    cli.send_config_set.return_value = stage
+    cli.commit.return_value = commit
+    return cli
 
 
-CASES = {
-    "JUNOS-3.9": ({"LOOPBACK_ADDR": "10.255.0.1"}, ""),
-    "JUNOS-4.6.1": ({"BFD_PATH": "protocols bgp group EBGP neighbor 10.0.0.1",
-                     "BFD_KEYCHAIN": "BFD-KEYS", "BFD_ALGORITHM": "hmac-sha-256"},
-                    "set protocols bgp group EBGP neighbor 10.0.0.1 "
-                    "bfd-liveness-detection minimum-interval 300\n"),
-    "JUNOS-4.6.2": ({"BFD_PATH": "protocols bgp group EBGP neighbor 10.0.0.2"},
-                    "set protocols bgp group EBGP neighbor 10.0.0.2 "
-                    "bfd-liveness-detection authentication loose-check\n"),
-    "JUNOS-6.2.3": ({"PLAIN_ARCHIVE_SITE": "ftp://backup@10.0.0.9/config"}, ""),
-    "JUNOS-6.6.6": ({"LOGIN_USER": "admin", "LOGIN_CLASS": "admins"}, ""),
-    "JUNOS-6.6.7": ({"LOGIN_USER": "admin", "LOGIN_CLASS": "admins"}, ""),
-    "JUNOS-6.6.13": ({"LOGIN_USER": "admin"}, ""),
-    "JUNOS-6.7.6": ({"NTP_SERVER_1": "10.0.0.2", "NTP_KEY_ID": 2}, ""),
-    "JUNOS-6.10.2.7": ({"MGMT_INTERFACE": "fxp0"}, ""),
-    "JUNOS-6.10.5.6": ({}, ""),
-    "JUNOS-6.14": ({}, ""),
-}
+class JunosBench(unittest.TestCase):
+    def test_inventory(self):
+        path = (Path(__file__).resolve().parents[1] / ".cis-extract" /
+                "CIS_Juniper_OS_Benchmark_v2.1.0-PDF.json")
+        reference = {row["section"]: (row["kind"] == "Manual", row["level"])
+                     for row in json.loads(path.read_text())}
+        self.assertEqual(len(reference), 178)
+        self.assertEqual(reference, {s: (r.manual, r.level) for s, r in RULES.items() if r.source == "CIS"})
+        self.assertEqual(set(TEMPLATES.templates), {r.id for r in RULES.values()})
+        self.assertEqual(set(NOT_A_SETTING), {r.id for r in RULES.values()
+                                             if not r.manual and r.section not in FIXES})
+        self.assertFalse(TEMPLATES.replaced)
+
+    def test_failed_collection_is_not_absence(self):
+        for bad in ("", "(no output)", "error: permission denied", "set system host-name x\nSSH_ERROR: timeout",
+                    "set system services ACCESS-DENIED", "set groups lab system services telnet\nset apply-groups lab",
+                    "set logical-systems lab system services telnet"):
+            with self.subTest(bad=bad):
+                self.assertEqual(status("6.10.6", collected(bad)), "error")
+        self.assertEqual(status("6.10.6", collected("set system host-name x")), "pass")
+
+    def test_inactive_paths_do_not_supply_evidence(self):
+        dump = collected("set system services telnet\ndeactivate system services telnet\n"
+                         "set system services ssh root-login deny\ndeactivate system services ssh\n"
+                         "set system no-redirects-ipv6")
+        self.assertEqual(status("6.10.6", dump), "pass")
+        self.assertEqual(status("6.10.1.5", dump), "fail")
+        self.assertEqual(status("6.21", dump), "fail")
+        self.assertEqual(status("6.22", dump), "pass")
+
+    def test_routing_instances_are_not_silently_ignored(self):
+        dump = collected("set routing-instances blue protocols bgp group peers type external")
+        self.assertEqual(status("4.1.1", dump), "error")
+
+    def test_redact_quoted_and_prefixed_credentials(self):
+        config = ('set snmp community "not public" authorization read-only\n'
+                  'set snmp community "PUBLIC" authorization read-only\n'
+                  'set snmp v3 usm local-engine user test authentication-sha authentication-password "private value"\n'
+                  'set protocols isis hello-authentication-key "test \\"quoted\\" key"\n'
+                  'set system ntp authentication-key 1 type md5 value "private ntp value"\n'
+                  'set system archival configuration archive-sites "scp://test:private@server/path" password "private field"')
+        dump = collected(config)
+        for secret in ("not public", "private value", "quoted", "private ntp", "private@", "private field"):
+            self.assertNotIn(secret, dump)
+        self.assertEqual(status("5.1", dump), "fail")
+        self.assertIn("authentication-key 1 type md5 value <configured>", section(dump, "JUNOS_NTP"))
+
+    def test_ssh_limits_and_all_list_lines(self):
+        base = "set system services ssh "
+        for ctl, low, high in (("6.10.1.3", "connection-limit 10", "connection-limit 11"),
+                               ("6.10.1.4", "rate-limit 4", "rate-limit 5")):
+            self.assertEqual(status(ctl, collected(base + low)), "pass")
+            self.assertEqual(status(ctl, collected(base + high)), "fail")
+        self.assertEqual(status("6.10.1.2", collected(base + "protocol-version [ v2 v1 ]")), "fail")
+        self.assertEqual(status("6.10.1.7", collected(base + "ciphers aes256-gcm@openssh.com\n" +
+                                                      base + "ciphers aes256-ctr")), "fail")
+
+    def test_every_bgp_peer_and_vrrp_group(self):
+        good = 'set protocols bgp group external authentication-key "key"\n'
+        self.assertEqual(status("4.1.1", collected(good + "set protocols bgp group external neighbor 192.0.2.1")), "pass")
+        self.assertEqual(status("4.1.1", collected(good + "set protocols bgp group other neighbor 192.0.2.2")), "fail")
+        prefix = "set interfaces ge-0/0/0 unit 0 family inet address 192.0.2.1/24 vrrp-group 1 "
+        self.assertEqual(status("3.2.1", collected(prefix + "virtual-address 192.0.2.2")), "fail")
+        self.assertEqual(status("3.2.1", collected(prefix + 'authentication-key "key"')), "pass")
+
+    def test_rest_requires_both_sections_and_matches_oob_address(self):
+        rest = "set system services rest https addresses [ 192.0.2.1 ]"
+        self.assertEqual(status("6.10.5.11", assemble({"JUNOS_SERVICES": rest})), "error")
+        self.assertEqual(status("6.10.5.11", collected(rest)), "fail")
+        self.assertEqual(status("6.10.5.11", collected(rest + "\nset interfaces fxp0 unit 0 family inet address 192.0.2.1/24")), "pass")
+
+    def test_each_approved_fix_changes_failing_to_passing(self):
+        for control, statement in FIXES.items():
+            with self.subTest(control=control):
+                template = TEMPLATES.get(f"JUNOS-{control}")
+                self.assertTrue(template.verify_by_reaudit)
+                self.assertEqual(template.statements, [statement])
+                baseline = "set system host-name router\n"
+                if statement.startswith("delete "):
+                    before, after = baseline + "set " + statement.removeprefix("delete "), baseline
+                else:
+                    before, after = baseline, baseline + statement
+                self.assertEqual(status(control, collected(before)), "fail")
+                self.assertEqual(status(control, collected(after)), "pass")
 
 
-@pytest.mark.parametrize("check_id", sorted(CASES))
-def test_a_fix_turns_the_control_it_names_from_failing_to_passing(check_id):
-    params, extra = CASES[check_id]
-    config = BASE + extra
-    r = rule(check_id)
-    assert r.check_fn(dump(config)) is False, f"{check_id} does not fail on the sample"
-    statements = TEMPLATES.statements(check_id, params)
-    after = config
-    for statement in statements:
-        after = apply(after, statement)
-    assert r.check_fn(dump(after)) is True, f"{check_id} still fails after its own fix"
+class JunosCandidate(unittest.TestCase):
+    def test_commit_only_after_staging(self):
+        cli = cli_for()
+        self.assertEqual(history(cli)[0], BASELINE)
+        self.assertIn("committed", apply_candidate(cli, FIX, BASELINE, TAG))
+        cli.commit.assert_called_once_with(comment=TAG, read_timeout=180)
+        cli.exit_config_mode.assert_called_once()
 
+    def test_rejected_command_or_commit(self):
+        cli = cli_for(stage="error: syntax error")
+        with self.assertRaises(RuntimeError):
+            apply_candidate(cli, FIX, BASELINE, TAG)
+        cli.commit.assert_not_called()
+        self.assertEqual(cli.send_command.call_args.args[0], "rollback 0")
+        with self.assertRaises(RuntimeError):
+            apply_candidate(cli_for(commit="warning: commit pending"), FIX, BASELINE, TAG)
 
-@pytest.mark.parametrize("check_id", sorted(CASES))
-def test_every_fix_is_a_committed_configuration_block(check_id):
-    template = TEMPLATES.get(check_id)
-    assert template.statements, check_id
-    assert all(s.strip().splitlines()[-1].strip() == "commit" for s in template.statements), check_id
-    assert template.verify_by_reaudit and not template.verify_statements, check_id
-    assert template.warning, check_id
+    def test_rollback_only_over_this_runs_commits(self):
+        for comment in (TAG, "someone else"):
+            log = f"0   {SECOND}\n    {TAG}\n1   {SECOND}\n    {comment}\n2   {FIRST}\n    before"
+            cli = cli_for(log)
+            if comment == TAG:
+                revert_candidate(cli, BASELINE, TAG)
+                self.assertEqual(cli.send_config_set.call_args.args[0], ["rollback 2"])
+            else:
+                with self.assertRaises(RuntimeError):
+                    revert_candidate(cli, BASELINE, TAG)
+                cli.commit.assert_not_called()
+        cli = cli_for()
+        revert_candidate(cli, BASELINE, TAG)
+        cli.commit.assert_not_called()
 
-
-def test_the_loopback_fix_keeps_the_address_it_is_given():
-    after = apply(BASE, TEMPLATES.statements("JUNOS-3.9", {"LOOPBACK_ADDR": "10.255.0.1"})[0])
-    assert "set interfaces lo0 unit 0 family inet address 10.255.0.1/32" in after
-    assert "10.255.0.2/32" not in after
-
-
-def test_the_archive_fix_removes_only_the_site_it_names():
-    after = apply(BASE, TEMPLATES.statements(
-        "JUNOS-6.2.3", {"PLAIN_ARCHIVE_SITE": "ftp://backup@10.0.0.9/config"})[0])
-    assert "ftp://" not in after and "transfer-on-commit" in after
-
-
-def test_the_cipher_fix_names_only_suite_b_ciphers():
-    block = TEMPLATES.statements("JUNOS-6.10.5.6", {})[0]
-    listed = block.split("[", 1)[1].split("]", 1)[0].split()
-    assert listed and all("aes-128-gcm" in c or "aes-256-gcm" in c for c in listed)
-
-
-def test_the_encryption_fix_says_the_key_comes_first():
-    template = TEMPLATES.get("JUNOS-6.14")
-    assert "request system set-encryption-key" in template.warning
-    assert "set system encrypt-configuration-files" in template.statements[0]
-
-
-def test_the_scored_controls_left_without_a_fix_are_the_documented_ones():
-    gaps = {r.id for r in R.all_rules() if not r.manual and not TEMPLATES.has_fix(r.id)}
-    assert gaps == set(H.NOT_A_SETTING)
-
-
-def test_the_operator_names_the_object_a_fix_changes():
-    assert TEMPLATES.missing("JUNOS-4.6.1", {}) == ["BFD_PATH", "BFD_KEYCHAIN"]
-    assert TEMPLATES.missing("JUNOS-6.10.2.7", {}) == ["MGMT_INTERFACE"]
-    assert TEMPLATES.missing("JUNOS-6.7.6", {}) == ["NTP_SERVER_1"]
-    # a value that is not a management interface is refused before it reaches the device
-    with pytest.raises(Exception):
-        TEMPLATES.statements("JUNOS-6.10.2.7", {"MGMT_INTERFACE": "ge-0/0/0"})
+    def test_pending_commit_refused(self):
+        cli = cli_for(f"0   {FIRST}\n    commit confirmed, rollback in 5mins")
+        with self.assertRaises(RuntimeError):
+            history(cli)
+        cli.commit.assert_not_called()

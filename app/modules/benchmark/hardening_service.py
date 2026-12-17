@@ -61,7 +61,7 @@ def _reaudit(spec: ModuleSpec, conn, check_id: str, errors: List[str],
         result["note"] = ("The audit reports this control for review, so the change was applied but not "
                           "confirmed by it")
         return not errors
-    if spec.key == "iosxr":
+    if spec.key in {"iosxr", "junos"}:
         from .rules import evaluate
 
         finding = evaluate(dump, [rule])["findings"][0]
@@ -114,6 +114,15 @@ def run_template(spec: ModuleSpec, conn, check_id: str, parameters: Optional[Dic
         result["error_message"] = f"Missing required parameter(s): {', '.join(leftover)}"
         return result
 
+    if spec.key == "junos":
+        # Do not change a device we could not audit, or write over a compliant setting.
+        if _reaudit(spec, conn, check_id, [], result):
+            result["success"] = True
+            return result
+        if not (result.get("verification_result") or "").startswith("Re-audit: FAIL"):
+            return result
+        result.update(error_message=None, verification_result=None)
+
     errors = []
     nxos_has_secrets = spec.key == "nxos" and bool(ts.secret_values(check_id, parameters))
     for stmt in statements:
@@ -121,6 +130,8 @@ def run_template(spec: ModuleSpec, conn, check_id: str, parameters: Optional[Dic
         try:
             if spec.key == "iosxr":
                 out = conn.execute_iosxr_candidate(stmt)
+            elif spec.key == "junos":
+                out = conn.execute_junos_candidate(stmt)
             else:
                 out = conn.execute_config(stmt) if spec.key == "nxos" else conn.execute(stmt)
             result["statements_executed"].append(stmt)
@@ -306,6 +317,11 @@ class BenchmarkHardeningService:
                     logger.error("[%s] pre-hardening backup failed on %s: %s", spec.key, asset.ip_address, exc)
             for check in checks:
                 results.append(run_template(spec, conn, check.get("check_id", ""), check.get("parameters") or {}))
+                if spec.key == "junos" and not results[-1]["success"]:
+                    results.extend({"check_id": pending.get("check_id", ""), "success": False,
+                                    "error_message": "Not run after a previous Junos fix failed"}
+                                   for pending in checks[len(results):])
+                    break
                 time.sleep(0.1)
 
         out: Dict[str, Any] = {
@@ -326,7 +342,7 @@ class BenchmarkHardeningService:
                 out["backup_error"] = backup_error or (
                     "No backup content captured" if spec.backup else f"{spec.label} has no configuration backup")
         # Do not confirm a partial batch on these platforms.
-        ok = spec.key not in {"nxos", "iosxr"} or all(entry["success"] for entry in results)
+        ok = spec.key not in {"nxos", "iosxr", "junos"} or all(entry["success"] for entry in results)
         final = run.settle(success=ok)
         out["run_id"] = run.run.id if run.run else None
         out["run_status"] = final
@@ -336,6 +352,8 @@ class BenchmarkHardeningService:
                     entry["success"] = False
                     entry["error"] = ("This change cannot be undone and stays applied"
                                       if entry.get("irreversible")
+                                      else "Junos changes were not verified as restored"
+                                      if spec.key == "junos" and final != "reverted"
                                       else "Reverted: the host went back to its previous configuration")
             out["successful"], out["failed"] = 0, len(results)
             # A one-way change the guard cannot undo is named in the record, so the run is never
@@ -372,7 +390,9 @@ class BenchmarkHardeningService:
         if final != "succeeded":
             result["success"] = False
             result["error"] = result.get("error") or (
-                "Reverted: the host went back to its previous configuration")
+                "Junos changes were not verified as restored"
+                if spec.key == "junos" and final != "reverted"
+                else "Reverted: the host went back to its previous configuration")
         result["run_id"] = run.run.id if run.run else None
         result["run_status"] = final
         if session_id is not None:

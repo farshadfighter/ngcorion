@@ -11,18 +11,17 @@ reported as not evaluated, never as compliant. The benchmark marks 148 controls
 automated and 30 manual; the manual ones are reported for review with the
 evidence the audit collected.
 
-Controls whose audit cannot be decided from the configuration are reported for
-manual review even where the benchmark says automated: 6.14 (the encryption key
-is set from operational mode) and 6.23 (PIC console authentication depends on
-hardware). Where a control is "if used" (dial-in, BGP, IS-IS, OSPF, RIP, LDP,
-MSDP, RSVP, BFD, VRRP, LLDP), a device that does not run that protocol passes.
+Configuration-based checks require every relevant hierarchy. A missing hierarchy
+in a verified configuration is distinct from a failed collection.
 """
 
 import re
 from typing import Callable, List
 
-from app.modules.benchmark.rules import BenchmarkRule, section
+from app.modules.benchmark.rules import BenchmarkRule, section, section_failure
 from app.modules.netcli import parse as P
+
+from .collect import release, redact
 
 BENCHMARK = "CIS Juniper OS Benchmark v2.1.0"
 JSON_SECTIONS: frozenset = frozenset()
@@ -41,22 +40,24 @@ def _rule(rules: List[BenchmarkRule], sec: str, title: str, severity: str,
     rules.append(BenchmarkRule(
         id=f"JUNOS-{sec}", section=sec, title=title, severity=severity, level=level,
         check_fn=check, evidence_fn=evidence, remediation=remediation, description=title,
-        manual=manual, data_sections=list(sections), source=source))
+        manual=manual, data_sections=list(sections), source=source,
+        unavailable_fn=lambda d: next((reason for name in sections
+                                        if (reason := section_failure(d, name))), None)))
 
 
 def _show(name: str, limit: int = 240) -> Callable[[str], str]:
     def evidence(dump: str) -> str:
-        return P.text(dump, name).strip()[:limit] or "(nothing configured)"
+        return redact(P.text(dump, name)).strip()[:limit] or "(nothing configured)"
     return evidence
 
 
 def _release(dump: str) -> str:
-    return P.first_value(dump, "JUNOS_VERSION", r"Junos:\s*(\S+)") or ""
+    return release(section(dump, "JUNOS_VERSION"))
 
 
 def _version_ok(dump: str) -> bool:
-    m = re.match(r"(\d+)\.", _release(dump))
-    return bool(m) and int(m.group(1)) >= 15
+    m = re.match(r"(\d+)\.(\d+)", _release(dump))
+    return bool(m) and tuple(map(int, m.groups())) >= (15, 1)
 
 
 def _int(dump: str, name: str, pattern: str):
@@ -94,12 +95,9 @@ def _manual(_name: str) -> Callable[[str], bool]:
 
 
 def _list_tokens(text: str, key: str) -> List[str]:
-    """The tokens of a bracketed configuration list, or the single value."""
-    m = re.search(rf"{key} \[([^\]]*)\]", text)
-    if m:
-        return m.group(1).split()
-    m = re.search(rf"{key} (\S+)", text)
-    return [m.group(1)] if m else []
+    """Read both singleton and list lines; do not ignore later entries."""
+    return [token for value in re.findall(rf"(?m)^set [^\n]*?\b{re.escape(key)} ([^\n]+)$", text)
+            for token in value.replace("[", " ").replace("]", " ").split()]
 
 
 def _when(protocol: str, check: Callable[[str], bool]) -> Callable[[str], bool]:
@@ -125,12 +123,9 @@ def _dialer_field(field: str) -> Callable[[str], bool]:
 
 def _vrrp_field(field: str) -> Callable[[str], bool]:
     def check(dump: str) -> bool:
-        text = P.text(dump, "JUNOS_PROTOCOLS")
-        groups = re.findall(r"^set protocols vrrp interface (\S+) vrrp-group (\d+)", text, re.M)
-        if not groups:
-            return True
-        return all(re.search(rf"^set protocols vrrp interface {re.escape(i)} "
-                             rf"vrrp-group {g} {field}", text, re.M) for i, g in groups)
+        text = P.text(dump, "JUNOS_INTERFACES")
+        groups = set(re.findall(r"(?m)^(set interfaces .+? vrrp-group \d+)(?: |$)", text))
+        return all(re.search(rf"(?m)^{re.escape(path)} {field}(?: |$)", text) for path in groups)
     return check
 
 
@@ -177,7 +172,7 @@ def _every_class_times_out(dump: str) -> bool:
     text = P.text(dump, "JUNOS_LOGIN")
     for name in _classes(dump):
         m = re.search(rf"^set system login class {re.escape(name)} idle-timeout (\d+)", text, re.M)
-        if not m or int(m.group(1)) > 15:
+        if not m or not 1 <= int(m.group(1)) <= 15:
             return False
     return True
 
@@ -192,7 +187,7 @@ def _every_class_denies_shell(dump: str) -> bool:
     text = P.text(dump, "JUNOS_LOGIN")
     for name in _custom_classes(dump):
         lines = re.findall(rf"^set system login class {re.escape(name)} (.*)$", text, re.M)
-        if not any("start shell" in line for line in lines):
+        if not any(re.match(r'deny-commands(?:-regexps)? .*start shell', line) for line in lines):
             return False
     return True
 
@@ -228,7 +223,7 @@ def _every_ntp_server_has_key(dump: str) -> bool:
 def _distinct_ntp_keys(dump: str) -> bool:
     text = P.text(dump, "JUNOS_NTP")
     keys = [m.group(1) for m in re.finditer(r"^set system ntp server \S+ .*\bkey (\d+)", text, re.M)]
-    return bool(keys) and len(set(keys)) == len(keys)
+    return _every_ntp_server_has_key(dump) and len(set(keys)) == len(keys)
 
 
 # ── interfaces ─────────────────────────────────────────────────────────────
@@ -246,7 +241,7 @@ def _proxy_arp_off(dump: str) -> bool:
 
 def _no_common_community(dump: str) -> bool:
     return not P.has(dump, "JUNOS_SNMP",
-                     r"^set snmp community (public|private|admin|monitor|security)\b")
+                     r'^set snmp community "?(public|private|admin|monitor|security)"?(?:[ \t]|$)')
 
 
 def _snmp_read_only(dump: str) -> bool:
@@ -265,10 +260,25 @@ def _web_oob(dump: str) -> bool:
     return bool(interfaces) and all(re.match(r"(fxp|em|me|mgmt|vme)\d", i) for i in interfaces)
 
 
+def _rest_addresses(dump: str) -> set:
+    return set(_list_tokens(P.text(dump, "JUNOS_SERVICES"), "rest https addresses"))
+
+
 def _rest_oob(dump: str) -> bool:
-    addresses = re.findall(r"^set system services rest .*\baddresses (\S+)",
-                           P.text(dump, "JUNOS_SERVICES"), re.M)
-    return bool(addresses)
+    addresses = _rest_addresses(dump)
+    configured = set(re.findall(
+        r"(?m)^set interfaces (?:fxp|em|me|mgmt|vme|jmgmt)\d+ unit \d+ family inet6? address ([^/\s]+)",
+        P.text(dump, "JUNOS_INTERFACES")))
+    return bool(addresses) and addresses <= configured
+
+
+def _bgp_keys(dump: str) -> bool:
+    lines = P.text(dump, "JUNOS_PROTOCOLS")
+    peers = set(re.findall(r"(?m)^set protocols bgp group (\S+) neighbor (\S+)", lines))
+    return bool(peers) and all(re.search(
+        rf"(?m)^set protocols bgp (?:authentication-key |group {re.escape(group)} "
+        rf"(?:authentication-key |neighbor {re.escape(peer)} authentication-key ))\S+",
+        lines) for group, peer in peers)
 
 
 # ── the rule set ───────────────────────────────────────────────────────────
@@ -343,13 +353,13 @@ def build_rules() -> List[BenchmarkRule]:
           "delete interfaces <dialer-interface> on every interface that does not need dial-in.",
           ["JUNOS_INTERFACES"], level="L2")
     _rule(rules, "3.2.1", "Ensure VRRP authentication-key is set", "medium",
-          _vrrp_field(r"authentication-key"), _show("JUNOS_PROTOCOLS"),
-          "set protocols vrrp interface <interface> vrrp-group <id> authentication-key <key>",
-          ["JUNOS_PROTOCOLS"], level="L2")
+          _vrrp_field(r"authentication-key"), _show("JUNOS_INTERFACES"),
+          "Set authentication-key under each interface address and VRRP group.",
+          ["JUNOS_INTERFACES"], level="L2")
     _rule(rules, "3.2.2", "Ensure authentication-type is set to MD5", "medium",
-          _vrrp_field(r"authentication-type md5"), _show("JUNOS_PROTOCOLS"),
-          "set protocols vrrp interface <interface> vrrp-group <id> authentication-type md5",
-          ["JUNOS_PROTOCOLS"], level="L2")
+          _vrrp_field(r"authentication-type md5"), _show("JUNOS_INTERFACES"),
+          "Set authentication-type md5 under each interface address and VRRP group.",
+          ["JUNOS_INTERFACES"], level="L2")
     _rule(rules, "3.3", "Ensure unused interfaces are set to disable", "medium",
           _manual("JUNOS_INTERFACES"), _show("JUNOS_INTERFACES"),
           "set interfaces <unused-interface> disable on every interface that carries no traffic.",
@@ -385,8 +395,7 @@ def build_rules() -> List[BenchmarkRule]:
 
     # 4 routing protocol authentication
     _rule(rules, "4.1.1", "Ensure peer authentication is set to MD5", "high",
-          _when(r"^set protocols bgp ", _has("JUNOS_PROTOCOLS",
-                                             r"^set protocols bgp .*\bauthentication-key\b")),
+          _when(r"^set protocols bgp(?: |$)", _bgp_keys),
           _show("JUNOS_PROTOCOLS"),
           "set protocols bgp group <group> neighbor <peer> authentication-key <key>",
           ["JUNOS_PROTOCOLS"])
@@ -754,16 +763,16 @@ def build_rules() -> List[BenchmarkRule]:
           "Confirm whether remote CLI is required and that SSH is the only method.",
           ["JUNOS_SERVICES"], manual=True)
     _rule(rules, "6.10.1.2", "Ensure SSH is Restricted to Version 2", "high",
-          _no("JUNOS_SERVICES", r"^set system services ssh .*protocol-version v1"),
+          lambda d: all(v == "v2" for v in _list_tokens(P.text(d, "JUNOS_SERVICES"), "ssh protocol-version")),
           _show("JUNOS_SERVICES"),
           "set system services ssh protocol-version v2", ["JUNOS_SERVICES"])
     _rule(rules, "6.10.1.3", "Ensure SSH Connection Limit is Set", "high",
-          _has("JUNOS_SERVICES", r"^set system services ssh .*max-sessions"),
+          lambda d: _at_most(d, "JUNOS_SERVICES", r"^set system services ssh connection-limit ([1-9]\d*)$", 10),
           _show("JUNOS_SERVICES"),
-          "set system services ssh max-sessions 5", ["JUNOS_SERVICES"])
+          "set system services ssh connection-limit 10", ["JUNOS_SERVICES"])
     _rule(rules, "6.10.1.4", "Ensure SSH Rate Limit is Configured", "high",
-          _has("JUNOS_SERVICES", r"^set system services ssh .*rate-limit"), _show("JUNOS_SERVICES"),
-          "set system services ssh rate-limit 10", ["JUNOS_SERVICES"])
+          lambda d: _at_most(d, "JUNOS_SERVICES", r"^set system services ssh rate-limit ([1-9]\d*)$", 4), _show("JUNOS_SERVICES"),
+          "set system services ssh rate-limit 4", ["JUNOS_SERVICES"])
     _rule(rules, "6.10.1.5", "Ensure Remote Root-Login is denied via SSH", "high",
           _has("JUNOS_SERVICES", r"^set system services ssh .*root-login deny"),
           _show("JUNOS_SERVICES"),
@@ -902,19 +911,20 @@ def build_rules() -> List[BenchmarkRule]:
           _no("JUNOS_SERVICES", r"api-explorer"), _show("JUNOS_SERVICES"),
           "delete system services rest api-explorer", ["JUNOS_SERVICES"])
     _rule(rules, "6.10.5.8", "Ensure REST Allowed Sources is Set", "high",
-          _has("JUNOS_SERVICES", r"^set system services rest .*\baddresses\b"),
+          _has("JUNOS_SERVICES", r"^set system services rest control allowed-sources \S+"),
           _show("JUNOS_SERVICES"),
-          "set system services rest addresses <management-prefix>", ["JUNOS_SERVICES"])
+          "set system services rest control allowed-sources <management-prefix>", ["JUNOS_SERVICES"])
     _rule(rules, "6.10.5.9", "Ensure REST Connection Limit is Set", "high",
           _has("JUNOS_SERVICES", r"^set system services rest .*connection-limit"),
           _show("JUNOS_SERVICES"),
           "set system services rest connection-limit 5", ["JUNOS_SERVICES"])
-    _rule(rules, "6.10.5.10", "Ensure REST Service Address is Set", "high", _rest_oob,
+    _rule(rules, "6.10.5.10", "Ensure REST Service Address is Set", "high", lambda d: bool(_rest_addresses(d)),
           _show("JUNOS_SERVICES"),
           "Bind REST to the management address.", ["JUNOS_SERVICES"])
     _rule(rules, "6.10.5.11", "Ensure REST Service Address is Set to OOB Management Only",
           "medium", _rest_oob, _show("JUNOS_SERVICES"),
-          "Bind REST to the out-of-band management address only.", ["JUNOS_SERVICES"], level="L2")
+          "Bind REST to the out-of-band management address only.",
+          ["JUNOS_SERVICES", "JUNOS_INTERFACES"], level="L2")
 
     _rule(rules, "6.10.6", "Ensure Telnet is Not Set", "high",
           _no("JUNOS_SERVICES", r"^set system services telnet"), _show("JUNOS_SERVICES"),
@@ -1011,7 +1021,7 @@ def build_rules() -> List[BenchmarkRule]:
           _has("JUNOS_SYSTEM", r"default-address-selection"), _show("JUNOS_SYSTEM"),
           "set system default-address-selection", ["JUNOS_SYSTEM"], level="L2")
     _rule(rules, "6.21", "Ensure ICMP Redirects are Disabled for IPv4", "high",
-          _has("JUNOS_SYSTEM", r"^set system no-redirects\b"), _show("JUNOS_SYSTEM"),
+          _has("JUNOS_SYSTEM", r"^set system no-redirects$"), _show("JUNOS_SYSTEM"),
           "set system no-redirects", ["JUNOS_SYSTEM"])
     _rule(rules, "6.22", "Ensure ICMP Redirects are Disabled for IPv6", "high",
           _has("JUNOS_SYSTEM", r"^set system no-redirects-ipv6\b"), _show("JUNOS_SYSTEM"),
@@ -1028,11 +1038,8 @@ def build_rules() -> List[BenchmarkRule]:
 
 
 def rules_for(dump: str) -> List[BenchmarkRule]:
-    raw = section(dump, "JUNOS_VERSION")
-    if raw.startswith(("CMD_ERROR", "SSH_ERROR", "PS_ERROR")):
-        raise ValueError(f"Junos did not answer: {raw.splitlines()[0][:200]}")
-    if not raw.strip():
-        raise ValueError("Junos could not be queried: no version output")
+    if section_failure(dump, "JUNOS_VERSION") or not _release(dump):
+        raise ValueError("Junos could not be queried: no recognizable version output")
     return build_rules()
 
 

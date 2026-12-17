@@ -186,6 +186,7 @@ class HardeningRunSession:
         self.run.guard = GUARD_ARMED
         self.run.guard_method = self.guard.method
         self._event("arm", "done",
+                    f"Rollback armed: {self.guard.method}" if self.family == "junos" else
                     f"Rollback armed: {self.guard.method}, {self.minutes} min unless confirmed")
         self.db.commit()
 
@@ -248,6 +249,9 @@ class HardeningRunSession:
         if self.guard.revert_now():
             self._event("revert", "done", "The device is back on its previous configuration")
             return self._finish("reverted", why)
+        if self.family == "junos":
+            self._event("revert", "failed", "Junos rollback could not be verified; review from the console")
+            return self._finish("failed", f"{why}. Junos rollback was not verified; check the device.")
         minutes = self.run.revert_minutes if self.run else self.minutes
         self._event("revert", "info",
                     f"The device could not be reached; it reverts on its own within {minutes} min")
@@ -261,6 +265,9 @@ class HardeningRunSession:
         """The fresh session failed: this change took the access away. Revert and wait."""
         self._event("verify", "failed", "Could not reconnect after the change")
         if not self.guard.revert_now():
+            if self.family == "junos":
+                self._event("revert", "failed", "Junos rollback could not be verified; review from the console")
+                return self._finish("failed", "Access was lost; Junos rollback was not verified.")
             minutes = self.run.revert_minutes if self.run else self.minutes
             self.run.status = "reverting"
             self.db.commit()

@@ -1,6 +1,5 @@
 """The Juniper Junos module's declaration for the benchmark engine."""
 
-import re
 from typing import Optional
 
 from app.models.audit import DeviceType
@@ -9,24 +8,27 @@ from app.modules.software.hooks import save_single
 
 from . import collect as C
 from . import rules as R
-from .hardening import TEMPLATES
+from .hardening import FIXES, TEMPLATES
 
 
 def _backup(conn) -> str:
     """The configuration slices a hardening run would change, as they are now."""
-    config = C.redact(conn.run(C.CONFIG_COMMAND))
-    parts = ["##### Configuration before hardening #####"]
-    for name, prefixes in C.SECTIONS.items():
-        parts.append(f"# {name}\n" + C.slice_config(config, prefixes))
-    return "\n".join(parts) + "\n"
+    config = C.read_config(conn)
+    paths = {command.split(" ", 1)[1] for command in FIXES.values()}
+    paths.remove("system time-zone UTC")
+    paths.add("system time-zone")
+    # Record only setting names/presence here, not free-form values or unrelated configuration.
+    lines = [path for path in sorted(paths) if any(
+        line == f"set {path}" or line.startswith(f"set {path} ") for line in config.splitlines())]
+    return "##### Active setting inventory before hardening (not restorable) #####\n" + "\n".join(lines) + "\n"
 
 
 def collect_software(conn) -> Optional[dict]:
     raw = conn.run("show version")
-    m = re.search(r"Junos:\s+(\S+)", raw)
-    if not m:
+    version = C.release(raw or "")
+    if not version or C.rejected(raw):
         return None
-    return {"name": "Juniper Junos", "version": m.group(1), "arch": None, "source": "service",
+    return {"name": "Juniper Junos", "version": version, "arch": None, "source": "service",
             "origin": None, "publisher": "Juniper Networks", "kind": "network_os",
             "source_package": None, "vkind": "os"}
 

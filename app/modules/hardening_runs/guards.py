@@ -1478,36 +1478,47 @@ class ComwareGuard(NetCliGuard):
 
 
 class JunosGuard(NetCliGuard):
-    """Junos keeps every commit: the previous configuration is one ``rollback 1`` away."""
+    """Restore the baseline only across commits tagged by this run."""
 
     family = "junos"
-    method = "rollback 1 to the previous commit"
+    method = "Junos tagged commit-history rollback (no device timer)"
     connector_key = "ssh_junos"
-    probe_command = "show version brief"
+    probe_command = "show version"
+
+    def __init__(self, creds: Credentials, run_id: int = 0):
+        from uuid import uuid4
+
+        super().__init__(creds, run_id)
+        self._tag = f"noqte-hardening-{run_id}-{uuid4().hex[:12]}"
+        self._baseline = None
 
     def available(self, executor=None) -> Tuple[bool, str]:
         return True, self.method
 
     def arm(self, executor, minutes: int) -> None:
-        self._minutes = int(minutes)
-
-        def act(conn):
-            out = conn.execute("show system commit")
-            if not out or "commit" not in out.lower():
-                raise GuardError("Junos reports no commit history to roll back to")
-
-        self._with(executor, act)
+        self._baseline = self._with(executor, lambda c: c.arm_junos_candidate(self._tag))
 
     def confirm(self) -> None:
-        # Every fix ends in its own commit; there is nothing to release.
         return None
 
-    def revert_now(self) -> bool:
+    def probe_access(self) -> bool:
+        from app.modules.junos.collect import rejected, release
+
         try:
-            self._with(None, lambda c: c.execute_config("rollback 1\ncommit"))
+            with self._session() as conn:
+                output = conn.run(self.probe_command)
+                return bool(release(output or "")) and not rejected(output)
+        except Exception:
+            return False
+
+    def revert_now(self) -> bool:
+        if self._baseline is None:
+            return False
+        try:
+            self._with(None, lambda c: c.revert_junos_candidate(self._baseline, self._tag))
             return True
         except Exception:  # noqa: BLE001
-            logger.exception("[hardening-guard] Rollback on %s failed", self.creds.host)
+            logger.error("[hardening-guard] Junos could not safely restore the run baseline")
             return False
 
 

@@ -1,6 +1,6 @@
 # Benchmark hardening backlog
 
-Total rules **2437** - auto **1261**, params **569**, explained **92**, unfixed **0**, review **515**.
+Total rules **2437** - auto **1178**, params **514**, explained **230**, unfixed **0**, review **515**.
 
 ## Unfixed - the audit scores it, nothing fixes it
 
@@ -210,10 +210,21 @@ CIS Cisco IOS XR 7.x v1.0.1: 53 controls (34 automated audits and 19 manual revi
 - `NXOS-0.1` [upgrade] NX-OS is a release the benchmark covers (9.3 or newer)
   - the release the switch runs: an upgrade, not a setting
 
-### Juniper Junos - 1
+### Juniper Junos - 139
 
-- `JUNOS-0.1` [upgrade] Junos is a release the benchmark covers (15.1 or newer)
-  - the release the device runs: an upgrade, not a setting
+CIS Juniper OS Benchmark v2.1.0: 148 configuration-based audits and 30 manual
+reviews, plus one informational release check. Ten controls offer a verified
+fix: `6.10.3.4`, `6.10.5.7`, `6.10.7`, `6.10.9`, `6.15`–`6.18`, `6.21`, and
+`6.22`. The other scored controls require operator-owned remediation; do not
+infer credentials, management access, platform support, or topology.
+
+The collector evaluates the active explicit configuration. Inherited or
+logical-system configuration requires review; protocols and interfaces in
+routing instances are not treated as absent. The pre-change inventory is for
+reference, not restoration. Hardening uses exclusive configuration mode, a
+fresh audit, and rollback to the run baseline only when all later commits
+belong to the same run. This is not a device-side rollback timer: if access
+is lost or the history changed outside the run, review from the console.
 
 ### F5 BIG-IP - 1
 
