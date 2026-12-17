@@ -16,6 +16,7 @@ import pytest
 from app.modules.benchmark.rules import assemble, evaluate
 from app.modules.iosxr import rules as XR
 from app.modules.nxos import rules as NX
+from tests.iosxr_sample import xr_good as _xr_good
 
 
 def _findings(dump, rules):
@@ -181,68 +182,6 @@ def test_nxos_the_version_gate_names_the_release():
 
 # ── IOS XR ────────────────────────────────────────────────────────────────
 
-def _xr_good(**overrides):
-    sections = dict(
-        IOSXR_VERSION="Cisco IOS XR Software, Version 7.5.2\nCopyright (c) 2023 by Cisco Systems",
-        IOSXR_AAA="tacacs-server host 10.0.0.7 port 49\n key 7 ***\n"
-                  "tacacs-server host 10.0.0.8 port 49\n key 7 ***\n"
-                  "aaa group server tacacs+ TACACS\n server 10.0.0.7\n server 10.0.0.8\n"
-                  "aaa authentication login default group TACACS local\n"
-                  "aaa authorization commands default group TACACS local\n"
-                  "aaa accounting exec default start-stop group TACACS\n"
-                  "aaa accounting commands default start-stop group TACACS\n"
-                  "aaa accounting network default start-stop group TACACS\n"
-                  "aaa accounting system default start-stop group TACACS",
-        IOSXR_USERS="username admin\n group root-lr\n secret 10 $6$abc\n!",
-        IOSXR_HOSTNAME="hostname edge-rtr-1",
-        IOSXR_SSH="ssh server v2\nssh timeout 60",
-        IOSXR_CDP="no cdp",
-        IOSXR_SMALL_SERVERS="(no output)",
-        IOSXR_LOGGING="logging trap informational\nlogging buffered 64000\n"
-                      "logging 10.0.0.5 vrf default severity informational\n"
-                      "logging source-interface Loopback0",
-        IOSXR_LOGGING_STATE="Syslog logging: enabled (0 messages dropped, 0 flushes, 0 overruns)",
-        IOSXR_TIMESTAMPS="service timestamps log datetime msec",
-        IOSXR_SNMP="snmp-server group NMS v3 priv\n"
-                   "snmp-server user monitor NMS v3 auth sha *** priv aes 128 ***\n"
-                   "snmp-server host 10.0.0.8 traps version 3 priv monitor\n"
-                   "snmp-server traps snmp authentication",
-        IOSXR_SNMP_USER="monitor\n  Engine ID: 8000000903000A0B0C0D\n"
-                        "  auth protocol: sha\n  priv protocol: aes 128",
-        IOSXR_TELNET="telnet vrf default ipv4 server disable",
-        IOSXR_VTY="vty-pool default 0 99 line-template default",
-        IOSXR_LINES="line console\n exec-timeout 10 0\n login authentication default\n"
-                    " accounting exec default\n accounting commands default\n"
-                    "line default\n exec-timeout 10 0\n login authentication default\n"
-                    " accounting exec default\n accounting commands default\n"
-                    " transport input ssh\n authorization commands default",
-        IOSXR_BANNER="banner login ^ Authorized access only ^\n"
-                     "banner exec ^ Authorized access only ^",
-        IOSXR_PWDENC="service password-encryption",
-        IOSXR_CONTROL="control-plane\n management-plane\n  inband\n   interface Loopback0\n"
-                      "    allow SSH peer\n  out-of-band\n   interface MgmtEth0/RP0/CPU0/0\n"
-                      "    allow SNMP peer",
-        IOSXR_KEYCHAIN="key chain CHAIN\n key 1\n  key-string 7 ***",
-        IOSXR_EIGRP="router eigrp 100\n address-family ipv4\n  interface Loopback1\n"
-                    "   authentication keychain CHAIN",
-        IOSXR_OSPF="router ospf 1\n address-family ipv4\n  area 0\n"
-                   "   authentication keychain CHAIN",
-        IOSXR_ISIS="router isis 1\n lsp-password keychain CHAIN\n interface Gi0/0/0/0\n"
-                   "  hello-password keychain CHAIN",
-        IOSXR_RIP="router rip\n interface Gi0/0/0/0\n  authentication keychain CHAIN mode md5",
-        IOSXR_NTP="ntp server 10.0.0.5\nntp authentication-key 1 md5 ***",
-        IOSXR_VRRP="router vrrp\n interface Gi0/0/0/0\n  address-family ipv4\n   vrrp 1\n"
-                   "    text-authentication ***",
-        IOSXR_HSRP="router hsrp\n interface Gi0/0/0/0\n  address-family ipv4\n   hsrp 1\n"
-                   "    authentication ***",
-        IOSXR_URPF='interface Gi0/0/0/0\n ipv4 verify unicast source reachable-via rx',
-        IOSXR_INTERFACES="Gi0/0/0/0 up up",
-        IOSXR_SESSIONS="admin vty0 10.0.0.9",
-    )
-    sections.update(overrides)
-    return assemble(sections)
-
-
 def test_iosxr_covers_every_control_of_the_benchmark():
     """The CIS Cisco IOS XR Benchmark v1.0.1 has 53 controls; the release gate is
     this module's own and is the only rule outside that numbering."""
@@ -252,24 +191,22 @@ def test_iosxr_covers_every_control_of_the_benchmark():
     assert len(rules) == 54
     assert len({r.section for r in rules}) == 54
     assert [r for r in rules if r.source == "Beyond CIS"] == [rules[0]]
-    assert len([r for r in rules if not r.manual]) == 36
+    assert len([r for r in rules if not r.manual]) == 35
     assert all(r.id in TEMPLATES.templates for r in rules)
 
 
 def test_iosxr_a_compliant_router_passes_every_automatic_check():
     findings = _findings(_xr_good(), XR)
-    failed = [fid for fid, f in findings.items() if not f["manual"] and not f["error"] and not f["compliant"]]
+    failed = [fid for fid, f in findings.items() if not f["manual"] and not f["compliant"]]
     assert not failed, failed
 
 
 @pytest.mark.parametrize("section,value,rule", [
     ("IOSXR_TELNET", "telnet vrf default ipv4 server enable", "IOSXR-1.6.1"),
-    ("IOSXR_AAA", "(no output)", "IOSXR-1.1.1.1"),
     ("IOSXR_SNMP", "snmp-server community public RO", "IOSXR-1.5.2"),
     ("IOSXR_SNMP", "snmp-server community private RO", "IOSXR-1.5.1"),
     ("IOSXR_HOSTNAME", "(no output)", "IOSXR-1.2.1"),
     ("IOSXR_SSH", "ssh server v2\nssh timeout 120", "IOSXR-1.2.3"),
-    ("IOSXR_SMALL_SERVERS", "tcp-small-servers", "IOSXR-1.3.2"),
     ("IOSXR_LOGGING_STATE", "Syslog logging: disabled", "IOSXR-1.4.1"),
     ("IOSXR_LOGGING", "logging trap informational\nlogging buffered 4096", "IOSXR-1.4.2"),
     ("IOSXR_LOGGING", "logging trap warnings", "IOSXR-1.4.5"),
@@ -305,7 +242,7 @@ def test_iosxr_an_expanded_weak_setting_fails_its_check(section, value, rule):
 
 def test_iosxr_a_protocol_the_router_does_not_run_is_not_a_finding():
     """2.1.1.1 is about the routers that run EIGRP; one that does not passes."""
-    dump = _xr_good(IOSXR_EIGRP="% No such configuration item(s)", IOSXR_RIP="(no output)")
+    dump = _xr_good(IOSXR_EIGRP="% No such configuration item(s)", IOSXR_RIP="(configuration not present)")
     findings = _findings(dump, XR)
     assert findings["IOSXR-2.1.1.1"]["compliant"] is True
     assert findings["IOSXR-2.1.5.1"]["compliant"] is True

@@ -1,6 +1,6 @@
 # Benchmark hardening backlog
 
-Total rules **2437** - auto **1277**, params **585**, explained **71**, unfixed **0**, review **504**.
+Total rules **2437** - auto **1261**, params **569**, explained **92**, unfixed **0**, review **515**.
 
 ## Unfixed - the audit scores it, nothing fixes it
 
@@ -165,12 +165,33 @@ Total rules **2437** - auto **1277**, params **585**, explained **71**, unfixed 
 - `MDB-4.9` [other] Enable data-at-rest encryption in MariaDB
   - data-at-rest encryption needs the file-key-management plugin loaded and an encrypted tablespace before any setting can be written
 
-### Cisco IOS XR - 2
+### Cisco IOS XR - 23
 
-- `IOSXR-0.1` [upgrade] IOS XR is a release the benchmark covers (7.x or newer)
-  - the release the router runs: an upgrade, not a setting
-- `IOSXR-1.9` [other] Management plane protection
-  - management-plane protection allows the interfaces and protocols this topology uses; naming them is the network's decision
+CIS Cisco IOS XR 7.x v1.0.1: 53 controls (34 automated audits and 19 manual reviews), plus one product release check. Twelve controls have executable hardening templates. They stage changes in exclusive configuration mode, commit only after staging succeeds, and require a passing re-audit. The controls below still have an automated audit, but changing them requires operator review. Live commit and rollback behavior has not been validated on a router.
+
+- `IOSXR-0.1` IOS XR is a release the benchmark covers (7.x)
+- `IOSXR-1.1.1.1` TACACS+
+- `IOSXR-1.1.1.2` RADIUS
+- `IOSXR-1.1.2.1` console authentication
+- `IOSXR-1.1.2.2` vty line authentication
+- `IOSXR-1.1.3.1` Configure Authorization
+- `IOSXR-1.1.4.1` exec accounting
+- `IOSXR-1.1.4.2` command accounting
+- `IOSXR-1.1.4.3` network accounting
+- `IOSXR-1.1.4.4` system accounting
+- `IOSXR-1.4.1` Enable logging
+- `IOSXR-1.4.4` Set IP address for 'logging host'
+- `IOSXR-1.5.7` Set 'priv' for each 'snmp-server group' using SNMPv3
+- `IOSXR-1.5.8` Require 'aes 128' as minimum for 'snmp-server user' when using SNMPv3
+- `IOSXR-1.6.1` Disable Telnet Access
+- `IOSXR-1.9` Management plane protection
+- `IOSXR-2.1.1.1` Authentication (EIGRP)
+- `IOSXR-2.1.2.1` Authentication (OSPF)
+- `IOSXR-2.1.4.1` Authentication (IS-IS)
+- `IOSXR-2.1.5.1` Authentication (RIP)
+- `IOSXR-2.1.6` Key chains
+- `IOSXR-2.3.1` Authentication (VRRP)
+- `IOSXR-2.4.1` Authentication (HSRP)
 
 ### Sophos Firewall - 2
 
@@ -709,16 +730,27 @@ Total rules **2437** - auto **1277**, params **585**, explained **71**, unfixed 
 - `DNS-PR-7` [policy] Ensure DNS administrators are a documented, minimal group and their changes are reviewed
 - `DNS-PR-8` [service] Ensure the DNS server's availability is monitored and alerts reach the administrators
 
-### Cisco IOS XR - 8
+### Cisco IOS XR - 19
 
-- `IOSXR-1.1.5` [other] Local users, groups and tasks
-- `IOSXR-1.2.2` [other] Set 'modulus' to greater than or equal to 2048 for 'crypto key generate rsa'
-- `IOSXR-1.3.1` [other] Disable CDP
-- `IOSXR-1.4.3` [hardware] Set 'logging console critical'
-- `IOSXR-1.5.3` [other] Do not set 'RW' for any 'snmp-server community'
-- `IOSXR-1.6.2` [other] Restrict VTY Access
-- `IOSXR-1.8.1` [service] Enable AES Password Encryption
-- `IOSXR-1.8.2` [other] Set username secret for all local users
+- `IOSXR-1.1.5` Local users, groups and tasks
+- `IOSXR-1.2.2` Set 'modulus' to greater than or equal to 2048 for 'crypto key generate rsa'
+- `IOSXR-1.3.1` Disable CDP
+- `IOSXR-1.3.2` Disable TCP and UDP small servers
+- `IOSXR-1.4.3` Set 'logging console critical'
+- `IOSXR-1.5.3` Do not set 'RW' for any 'snmp-server community'
+- `IOSXR-1.5.4` Set the ACL for each 'snmp-server community'
+- `IOSXR-1.5.5` Set 'snmp-server host' when using SNMP
+- `IOSXR-1.6.2` Restrict VTY Access
+- `IOSXR-1.8.1` Enable AES Password Encryption
+- `IOSXR-1.8.2` Set username secret for all local users
+- `IOSXR-1.8.3` Configure a Password Policy
+- `IOSXR-2.1.3.1` Authentication (BGP)
+- `IOSXR-2.2.1.1` Set 'ntp authenticate'
+- `IOSXR-2.2.1.2` Set 'ntp authentication-key'
+- `IOSXR-2.2.1.3` Set the 'ntp trusted-key'
+- `IOSXR-2.2.1.4` Set 'key' for each 'ntp server'
+- `IOSXR-2.2.2` Set 'ip address' for 'ntp server'
+- `IOSXR-3.1` URPF
 
 ### Check Point Gaia - 8
 

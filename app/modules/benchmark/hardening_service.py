@@ -61,6 +61,13 @@ def _reaudit(spec: ModuleSpec, conn, check_id: str, errors: List[str],
         result["note"] = ("The audit reports this control for review, so the change was applied but not "
                           "confirmed by it")
         return not errors
+    if spec.key == "iosxr":
+        from .rules import evaluate
+
+        finding = evaluate(dump, [rule])["findings"][0]
+        if finding["error"]:
+            result["error_message"] = finding["evidence"]
+            return False
     try:
         ok = bool(rule.check_fn(dump))
     except Exception as exc:  # noqa: BLE001
@@ -112,7 +119,10 @@ def run_template(spec: ModuleSpec, conn, check_id: str, parameters: Optional[Dic
     for stmt in statements:
         output_key = ts.redact(check_id, parameters, stmt)[:100]
         try:
-            out = conn.execute_config(stmt) if spec.key == "nxos" else conn.execute(stmt)
+            if spec.key == "iosxr":
+                out = conn.execute_iosxr_candidate(stmt)
+            else:
+                out = conn.execute_config(stmt) if spec.key == "nxos" else conn.execute(stmt)
             result["statements_executed"].append(stmt)
             result["statement_outputs"][output_key] = ("Configuration block sent" if nxos_has_secrets else out)
         except Exception as exc:  # noqa: BLE001
@@ -315,8 +325,8 @@ class BenchmarkHardeningService:
                 out["backup_created"] = False
                 out["backup_error"] = backup_error or (
                     "No backup content captured" if spec.backup else f"{spec.label} has no configuration backup")
-        # NX-OS cannot confirm a batch that applied only part of a failed block.
-        ok = spec.key != "nxos" or all(entry["success"] for entry in results)
+        # Do not confirm a partial batch on these platforms.
+        ok = spec.key not in {"nxos", "iosxr"} or all(entry["success"] for entry in results)
         final = run.settle(success=ok)
         out["run_id"] = run.run.id if run.run else None
         out["run_status"] = final

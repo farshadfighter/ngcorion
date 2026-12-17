@@ -15,8 +15,8 @@ from .hardening import TEMPLATES
 def _backup(conn) -> str:
     """The configuration blocks a hardening run would change, as they are now."""
     parts = ["##### Running configuration before hardening #####"]
-    for command in C.CONFIG_COMMANDS.values():
-        parts.append(f"# {command}\n" + C.redact(conn.run(command)))
+    for name, command in C.CONFIG_COMMANDS.items():
+        parts.append(f"# {command}\n" + C.read_section(conn, name))
     return "\n".join(parts) + "\n"
 
 

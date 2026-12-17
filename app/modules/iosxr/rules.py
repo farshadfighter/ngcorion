@@ -6,27 +6,19 @@ device (authentication, the device name and SSH, discovery, logging, SNMP,
 administrative access, banners, local credentials, the management plane), 2.x
 routing protocol authentication, 3.x unicast reverse-path forwarding.
 
-A rule reads a configuration block or a show command. A command the router
-rejected is reported as not evaluated, never as compliant. The benchmark marks
-28 controls automated and 19 manual; the manual ones are reported for review
-with the evidence the audit collected.
-
-Three readings are this module's own and are stated where they apply:
-  * 1.1.1.1, 1.1.1.2 and the 2.1/2.3/2.4 authentication controls say the device
-    must be protected where the feature is used. A router that does not run that
-    protocol (or does not use that AAA server family) passes; one that runs it
-    must authenticate.
-  * 1.4.1 asks whether syslog is enabled, so it reads `show logging`, not the
-    configuration - an enabled logger with no trap destination is still enabled.
-  * 1.6.3 passes when exec-timeout is absent, because the benchmark says the
-    default of 10 minutes applies then.
+The benchmark has 34 automated and 19 manual controls. Release coverage is
+reported separately. An explicit empty configuration is distinct from a
+missing or rejected collection.
 """
 
+from ipaddress import ip_address
 import re
 from typing import Callable, List
 
-from app.modules.benchmark.rules import BenchmarkRule, section
+from app.modules.benchmark.rules import BenchmarkRule, section, section_failure
 from app.modules.netcli import parse as P
+
+from . import collect as C
 
 BENCHMARK = "CIS Cisco IOS XR 7.x Benchmark v1.0.1"
 JSON_SECTIONS: frozenset = frozenset()
@@ -39,12 +31,24 @@ def _rule(rules: List[BenchmarkRule], sec: str, title: str, severity: str,
     rules.append(BenchmarkRule(
         id=f"IOSXR-{sec}", section=sec, title=title, severity=severity, level=level,
         check_fn=check, evidence_fn=evidence, remediation=remediation, description=title,
-        manual=manual, data_sections=list(sections), source=source))
+        manual=manual, data_sections=list(sections), source=source,
+        unavailable_fn=lambda d: _unavailable(d, sections)))
+
+
+def _unavailable(dump, names):
+    for name in names:
+        raw = section(dump, name)
+        if C.rejected(raw):
+            return f"{name} command failed"
+        reason = section_failure(dump, name)
+        if reason:
+            return reason
+    return None
 
 
 def _show(name: str, limit: int = 220) -> Callable[[str], str]:
     def evidence(dump: str) -> str:
-        return P.text(dump, name).strip()[:limit] or "(nothing configured)"
+        return C.redact(P.text(dump, name)).strip()[:limit] or "(nothing configured)"
     return evidence
 
 
@@ -54,7 +58,7 @@ def _release(dump: str) -> str:
 
 def _version_ok(dump: str) -> bool:
     m = re.match(r"(\d+)\.(\d+)", _release(dump))
-    return bool(m) and int(m.group(1)) >= 7
+    return bool(m) and int(m.group(1)) == 7
 
 
 def _blocks(text: str, header: str) -> List[List[str]]:
@@ -80,66 +84,71 @@ def _blocks(text: str, header: str) -> List[List[str]]:
 
 def _server_family_ok(dump: str, family: str) -> bool:
     text = P.text(dump, "IOSXR_AAA")
-    hosts = re.findall(rf"^[ \t]*{family}-server[ \t]+host[ \t]+(\S+)", text, re.M | re.I)
-    if not hosts:
-        return True
-    if len(hosts) < 2:
-        return False
-    token = r"tacacs\+" if family == "tacacs" else "radius"
-    groups = re.findall(rf"^[ \t]*aaa[ \t]+group[ \t]+server[ \t]+{token}[ \t]+(\S+)",
-                        text, re.M | re.I)
-    if not groups:
-        return False
-    return any(re.search(rf"aaa[ \t]+authentication[ \t]+login[ \t]+default[ \t]+group[ \t]+"
-                         rf"{re.escape(g)}\b", text, re.I) for g in groups)
+    hosts = set(re.findall(rf"^{family}-server[ \t]+host[ \t]+(\S+)", text, re.M | re.I))
+    token = "tacacs+" if family == "tacacs" else "radius"
+    groups = _blocks(text, f"aaa group server {token} ")
+    if not hosts and not groups:
+        return True  # This server family is unused.
+    return bool(groups) and all(len(hosts & {line.split()[1] for line in group[1:]
+                                            if re.match(r"server[ \t]+\S+", line, re.I)}) >= 2
+                                for group in groups)
 
 
-def _line_setting(lines: str, name: str, setting: str) -> bool:
-    """A setting on a named line template, written either on one line (show run
-    formal) or as a block (show running-config line)."""
-    if re.search(rf"^[ \t]*line[ \t]+{name}[ \t]+{setting}", lines, re.M | re.I):
+def _line_values(dump, name, directive):
+    lines = P.text(dump, "IOSXR_LINES")
+    header = rf"line[ \t]+(?:template[ \t]+)?{re.escape(name)}"
+    values = re.findall(rf"^{header}[ \t]+{directive}[ \t]+(.+)$", lines, re.M | re.I)
+    for block in _blocks(lines, "line "):
+        if re.fullmatch(header, block[0], re.I):
+            values.extend(m[1] for line in block[1:]
+                          if (m := re.fullmatch(rf"{directive}[ \t]+(.+)", line, re.I)))
+    return [v.strip() for v in values]
+
+
+def _vty_templates(dump):
+    pools = re.findall(r"^vty-pool[ \t]+(.+)$", P.text(dump, "IOSXR_VTY"), re.M | re.I)
+    return [(m[1] if (m := re.search(r"\bline-template[ \t]+(\S+)", pool, re.I))
+             else "default") for pool in pools] or ["default"]
+
+
+def _login_ok(dump, line):
+    aaa = P.text(dump, "IOSXR_AAA")
+    values = _line_values(dump, line, "login authentication")
+    if len(values) != 1:
+        return False
+    methods = re.search(rf"^aaa authentication login {re.escape(values[0])}[ \t]+(.+)$", aaa, re.M)
+    if not methods:
+        return False
+    tokens = methods[1].split()
+    if tokens == ["local"]:
         return True
-    block = re.search(rf"^([ \t]*)line[ \t]+{name}[ \t]*$((?:\n[ \t]+.*)*)", lines, re.M | re.I)
-    return bool(block and re.search(rf"^[ \t]+{setting}", block.group(2), re.M | re.I))
+    return (len(tokens) == 3 and tokens[0] == "group" and tokens[-1] == "local"
+            and P.has(dump, "IOSXR_AAA", rf"^aaa group server \S+ {re.escape(tokens[1])}(?:[ \t]|$)"))
 
 
 def _console_authentication(dump: str) -> bool:
-    """The console line template names an authentication list, and that list
-    points at a group with a local fallback."""
-    if not _line_setting(P.text(dump, "IOSXR_LINES"), "console", r"login[ \t]+authentication[ \t]+\S+"):
-        return False
-    return bool(re.search(r"aaa[ \t]+authentication[ \t]+login[ \t]+\S+[ \t]+group[ \t]+\S+",
-                          P.text(dump, "IOSXR_AAA"), re.I))
+    return _login_ok(dump, "console")
 
 
 def _vty_authentication(dump: str) -> bool:
-    """The vty pool references a line template, and that template authenticates."""
-    pool = re.search(r"^[ \t]*vty-pool[ \t]+\S+[ \t]+\d+[ \t]+\d+[ \t]+line-template[ \t]+(\S+)",
-                     P.text(dump, "IOSXR_VTY"), re.M | re.I)
-    if not pool:
-        return False
-    return _line_setting(P.text(dump, "IOSXR_LINES"), re.escape(pool.group(1)),
-                         r"login[ \t]+authentication[ \t]+\S+")
+    return all(_login_ok(dump, name) for name in _vty_templates(dump))
+
+
+def _uses_list(dump, name, directive, methods):
+    values = _line_values(dump, name, directive)
+    return len(values) == 1 and P.has(dump, "IOSXR_AAA", rf"^aaa {directive} {re.escape(values[0])} {methods}")
 
 
 def _accounting(dump: str, kind: str) -> bool:
-    """An accounting list of the given kind is defined and the line templates
-    reference it (system accounting has no line reference)."""
-    aaa = P.text(dump, "IOSXR_AAA")
-    if not re.search(rf"aaa[ \t]+accounting[ \t]+{kind}[ \t]+\S+[ \t]+start-stop", aaa, re.I):
-        return False
-    if kind not in ("exec", "commands"):
-        return True
-    return bool(re.search(rf"accounting[ \t]+{kind}[ \t]+\S+", P.text(dump, "IOSXR_LINES"), re.I))
+    if kind in ("exec", "commands"):
+        return all(_uses_list(dump, name, f"accounting {kind}", r"start-stop group \S+")
+                   for name in _vty_templates(dump))
+    return P.has(dump, "IOSXR_AAA", rf"^aaa accounting {kind} \S+ start-stop group \S+")
 
 
 def _authorization(dump: str) -> bool:
-    """An authorization list is defined and the line templates use it."""
-    aaa = P.text(dump, "IOSXR_AAA")
-    lines = P.text(dump, "IOSXR_LINES")
-    if not re.search(r"aaa[ \t]+authorization[ \t]+(commands|exec)[ \t]+\S+[ \t]+group", aaa, re.I):
-        return False
-    return bool(re.search(r"authorization[ \t]+(commands|exec)[ \t]+\S+", lines, re.I))
+    return all(_uses_list(dump, name, "authorization commands", r"group \S+")
+               for name in _vty_templates(dump))
 
 
 # ── 1.2 device name and SSH ────────────────────────────────────────────────
@@ -155,11 +164,6 @@ def _ssh_timeout(dump: str) -> bool:
 
 # ── 1.3 discovery and small servers ────────────────────────────────────────
 
-def _small_servers_off(dump: str) -> bool:
-    text = P.text(dump, "IOSXR_SMALL_SERVERS")
-    return not re.search(r"^[ \t]*(tcp|udp)-small-servers", text, re.M | re.I)
-
-
 # ── 1.4 logging ────────────────────────────────────────────────────────────
 
 def _logging_enabled(dump: str) -> bool:
@@ -172,19 +176,24 @@ def _logging_buffer(dump: str) -> bool:
 
 
 def _logging_host(dump: str) -> bool:
-    return bool(re.search(r"^[ \t]*logging[ \t]+(host[ \t]+)?\d+\.\d+\.\d+\.\d+",
-                          P.text(dump, "IOSXR_LOGGING"), re.M | re.I))
+    for m in P.matches(dump, "IOSXR_LOGGING", r"^logging[ \t]+(?:host[ \t]+)?(\S+)"):
+        try:
+            ip_address(m[1])
+            return True
+        except ValueError:
+            continue
+    return False
 
 
 def _logging_trap(dump: str) -> bool:
     m = re.search(r"^[ \t]*logging[ \t]+trap[ \t]+(\S+)", P.text(dump, "IOSXR_LOGGING"), re.M | re.I)
     if not m:
         return False
-    return m.group(1).lower() in ("informational", "debugging", "info")
+    return m.group(1).lower() in ("informational", "info")
 
 
 def _timestamps(dump: str) -> bool:
-    return bool(re.search(r"^[ \t]*service[ \t]+timestamps[ \t]+log[ \t]+datetime",
+    return bool(re.search(r"^[ \t]*service[ \t]+timestamps[ \t]+log[ \t]+datetime[ \t]+msec\b",
                           P.text(dump, "IOSXR_TIMESTAMPS"), re.M | re.I))
 
 
@@ -196,12 +205,12 @@ def _logging_source(dump: str) -> bool:
 # ── 1.5 SNMP ───────────────────────────────────────────────────────────────
 
 def _community_absent(dump: str, name: str) -> bool:
-    return not re.search(rf"^[ \t]*snmp-server[ \t]+community[ \t]+{name}\b",
+    return not re.search(rf"^[ \t]*snmp-server[ \t]+community[ \t]+{name}(?:[ \t]|$)",
                          P.text(dump, "IOSXR_SNMP"), re.M | re.I)
 
 
 def _snmp_traps(dump: str) -> bool:
-    return bool(re.search(r"^[ \t]*snmp-server[ \t]+traps[ \t]+snmp\b",
+    return bool(re.search(r"^[ \t]*snmp-server[ \t]+(?:enable[ \t]+)?traps[ \t]+snmp\b",
                           P.text(dump, "IOSXR_SNMP"), re.M | re.I))
 
 
@@ -214,11 +223,18 @@ def _snmp_groups_priv(dump: str) -> bool:
 
 
 def _snmp_users_aes(dump: str) -> bool:
-    users = re.findall(r"^[ \t]*snmp-server[ \t]+user[ \t]+\S+[ \t]+\S+[ \t]+v3(.*)$",
-                       P.text(dump, "IOSXR_SNMP"), re.M | re.I)
-    if not users:
-        return True
-    return all(re.search(r"\bpriv[ \t]+aes[ \t]+128\b", rest, re.I) for rest in users)
+    configured = P.matches(dump, "IOSXR_SNMP", r"^snmp-server user \S+ \S+ v3[ \t]*(.*)$")
+    runtime = P.text(dump, "IOSXR_SNMP_USER")
+    # IOS XR reports each user's privacy protocol separately from its keys.
+    protocols = re.findall(r"^[ \t]*(?:privacy|priv) protocol[ \t]*:[ \t]*(.+)$", runtime, re.M | re.I)
+    aes = r"aes(?:[ \t-]*(?:128|192|256))?(?:[ \t]+.*)?"
+    if protocols:
+        counts = [len(re.findall(rf"^[ \t]*{label}[ \t]*:", runtime, re.M | re.I))
+                  for label in ("User name", "Engine ID")]
+        if max(*counts, len(configured)) > len(protocols):
+            return False
+        return all(re.fullmatch(aes, p.strip(), re.I) for p in protocols)
+    return not configured and bool(re.search(r"\bno (?:snmp(?:v3)? )?users\b", runtime, re.I))
 
 
 # ── 1.6 administrative access ──────────────────────────────────────────────
@@ -227,20 +243,18 @@ def _telnet_off(dump: str) -> bool:
     telnet = P.text(dump, "IOSXR_TELNET")
     if re.search(r"^[ \t]*telnet\b.*\bserver[ \t]+enable\b", telnet, re.M | re.I):
         return False
-    if not re.search(r"^[ \t]*telnet\b.*\bserver[ \t]+disable\b", telnet, re.M | re.I):
-        return False
-    return bool(re.search(r"^[ \t]*transport[ \t]+input[ \t]+(ssh|none)\b",
-                          P.text(dump, "IOSXR_LINES"), re.M | re.I))
+    return all(_line_values(dump, name, "transport input") in (["ssh"], ["none"])
+               for name in _vty_templates(dump))
 
 
 def _console_timeout(dump: str) -> bool:
-    """Absent exec-timeout means the benchmark's default of 10 minutes applies."""
-    text = P.text(dump, "IOSXR_LINES")
-    block = re.search(r"^[ \t]*line[ \t]+console\b(.*?)(?=^[ \t]*line[ \t]|\Z)", text, re.M | re.S | re.I)
-    if not block:
-        return True
-    m = re.search(r"exec-timeout[ \t]+(\d+)", block.group(1), re.I)
-    return not m or int(m.group(1)) <= 10
+    values = _line_values(dump, "console", "exec-timeout")
+    if not values:
+        return True  # Documented default: ten minutes.
+    if len(values) != 1 or not re.fullmatch(r"\d+(?:[ \t]+\d+)?", values[0]):
+        return False
+    minutes, seconds = (list(map(int, values[0].split())) + [0])[:2]
+    return seconds < 60 and 0 < 60 * minutes + seconds <= 600
 
 
 # ── 1.7 banners ────────────────────────────────────────────────────────────
@@ -252,10 +266,12 @@ def _banner(kind: str) -> Callable[[str], bool]:
 # ── 1.9 management plane ───────────────────────────────────────────────────
 
 def _mpp(dump: str) -> bool:
-    text = P.text(dump, "IOSXR_CONTROL")
-    if not re.search(r"^[ \t]*management-plane\b", text, re.M | re.I):
-        return False
-    return bool(re.search(r"^[ \t]*allow[ \t]+\S+[ \t]+\S+", text, re.M | re.I))
+    for block in _blocks(P.text(dump, "IOSXR_CONTROL"), "control-plane"):
+        if "management-plane" in block[1:]:
+            allows = [line for line in block[1:] if line.lower().startswith("allow ")]
+            return bool(allows) and all(re.fullmatch(
+                r"allow (?:ssh|snmp) peer address ipv[46] \S+", line, re.I) for line in allows)
+    return False
 
 
 # ── 2 routing protocol authentication ──────────────────────────────────────
@@ -278,7 +294,8 @@ def _every_block_has(text: str, header: str, pattern: str):
             if len(following) - len(following.lstrip()) <= base:
                 break
             body.append(following.strip())
-        if not any(re.search(pattern, entry, re.I) for entry in body):
+        entries = [entry for entry in body if entry != "!"]
+        if not entries or not any(re.search(pattern, entry, re.I) for entry in entries):
             return False
     return True if matched else None
 
@@ -293,25 +310,35 @@ def _protocol_authenticated(dump: str, name: str, header: str, pattern: str) -> 
     if not header:
         return bool(re.search(pattern, text, re.I))
     result = _every_block_has(text, header, pattern)
-    if result is None:
-        return bool(re.search(pattern, text, re.I))
-    return result
+    return bool(result)
 
 
-def _key_chains(dump: str) -> bool:
-    """Where authentication is configured, the key chain it names must exist."""
-    referenced = set()
-    for name in ("IOSXR_EIGRP", "IOSXR_OSPF", "IOSXR_ISIS", "IOSXR_RIP"):
-        referenced |= set(re.findall(r"keychain[ \t]+(\S+)", P.text(dump, name), re.I))
-    if not referenced:
+_ROUTING_SECTIONS = ("IOSXR_EIGRP", "IOSXR_OSPF", "IOSXR_ISIS", "IOSXR_RIP")
+
+
+def _defined_chains(dump):
+    return {block[0].split()[2] for block in _blocks(P.text(dump, "IOSXR_KEYCHAIN"), "key chain ")
+            if any(re.match(r"key-string[ \t]+\S+", line, re.I) for line in block[1:])}
+
+
+def _key_chains(dump, names):
+    defined = _defined_chains(dump)
+    references = {m[1] for name in names for m in P.matches(
+        dump, name, r"^[ \t]*(?:authentication|lsp-password|hello-password)[ \t]+keychain[ \t]+(\S+)")}
+    return references <= defined
+
+
+def _routing_auth(dump, name, header, pattern):
+    return _protocol_authenticated(dump, name, header, pattern) and _key_chains(dump, [name])
+
+
+def _isis_auth(dump):
+    text = P.text(dump, "IOSXR_ISIS")
+    if not text.startswith("router isis ") and not _blocks(text, "router isis "):
         return True
-    text = P.text(dump, "IOSXR_KEYCHAIN")
-    for chain in referenced:
-        block = re.search(rf"^[ \t]*key[ \t]+chain[ \t]+{re.escape(chain)}\b(.*?)(?=^[ \t]*key[ \t]+chain\b|\Z)",
-                          text, re.M | re.S | re.I)
-        if not block or not re.search(r"key-string[ \t]+\d+[ \t]+\S+", block.group(1), re.I):
-            return False
-    return True
+    return (bool(_every_block_has(text, r"^router isis ", r"^lsp-password keychain \S+"))
+            and _routing_auth(dump, "IOSXR_ISIS", r"^[ \t]+interface \S+",
+                              r"^hello-password keychain \S+"))
 
 
 # ── the rule set ───────────────────────────────────────────────────────────
@@ -320,7 +347,7 @@ def build_rules() -> List[BenchmarkRule]:
     rules: List[BenchmarkRule] = []
 
     # Beyond the benchmark: the release this rule set was written against.
-    _rule(rules, "0.1", "IOS XR is a release the benchmark covers (7.x or newer)", "medium",
+    _rule(rules, "0.1", "IOS XR is a release the benchmark covers (7.x)", "medium",
           _version_ok, lambda d: f"version {_release(d) or 'unknown'}",
           "Upgrade to a supported IOS XR release; older ones no longer receive security fixes.",
           ["IOSXR_VERSION"], source="Beyond CIS")
@@ -341,11 +368,11 @@ def build_rules() -> List[BenchmarkRule]:
     _rule(rules, "1.1.2.2", "vty line authentication", "high",
           _vty_authentication, _show("IOSXR_VTY"),
           "vty-pool default 0 4 line-template default; line default login authentication default",
-          ["IOSXR_VTY", "IOSXR_LINES"])
+          ["IOSXR_VTY", "IOSXR_LINES", "IOSXR_AAA"])
     _rule(rules, "1.1.3.1", "Configure Authorization", "medium",
           _authorization, _show("IOSXR_AAA"),
           "aaa authorization commands default group <group> local; reference the list from the "
-          "line template: line default; authorization commands default", ["IOSXR_AAA", "IOSXR_LINES"],
+          "line template: line default; authorization commands default", ["IOSXR_AAA", "IOSXR_LINES", "IOSXR_VTY"],
           level="L2")
     for _section, _kind, _title in (
             ("1.1.4.1", "exec", "exec accounting"),
@@ -358,7 +385,8 @@ def build_rules() -> List[BenchmarkRule]:
               f"aaa accounting {_kind} default start-stop group <group>"
               + (f"; line default accounting {_kind} default"
                  if _kind in ("exec", "commands") else ""),
-              ["IOSXR_AAA", "IOSXR_LINES"])
+              ["IOSXR_AAA", "IOSXR_LINES", "IOSXR_VTY"]
+              if _kind in ("exec", "commands") else ["IOSXR_AAA"])
     _rule(rules, "1.1.5", "Local users, groups and tasks", "medium",
           lambda d: True, _show("IOSXR_USERS"),
           "Define a group with only the task IDs each role needs and put every administrator in "
@@ -380,14 +408,15 @@ def build_rules() -> List[BenchmarkRule]:
           lambda d: True, _show("IOSXR_CDP"),
           "no cdp (or cdp only on the interfaces that need discovery).", ["IOSXR_CDP"], manual=True)
     _rule(rules, "1.3.2", "Disable TCP and UDP small servers", "medium",
-          _small_servers_off, _show("IOSXR_SMALL_SERVERS"),
+          lambda d: True, _show("IOSXR_SMALL_SERVERS"),
           "Remove every tcp-small-servers and udp-small-servers directive.",
-          ["IOSXR_SMALL_SERVERS"])
+          ["IOSXR_SMALL_SERVERS"], manual=True)
 
     # 1.4 logging
     _rule(rules, "1.4.1", "Enable logging", "medium",
           _logging_enabled, _show("IOSXR_LOGGING_STATE"),
-          "logging trap informational", ["IOSXR_LOGGING_STATE"])
+          "Review the syslog service and destination configuration; confirm syslog is enabled with show logging.",
+          ["IOSXR_LOGGING_STATE"])
     _rule(rules, "1.4.2", "Set 'buffer size'", "low",
           _logging_buffer, _show("IOSXR_LOGGING"),
           "logging buffered 64000 (or larger)", ["IOSXR_LOGGING"])
@@ -439,7 +468,7 @@ def build_rules() -> List[BenchmarkRule]:
     _rule(rules, "1.6.1", "Disable Telnet Access", "high",
           _telnet_off, _show("IOSXR_LINES"),
           "telnet vrf default ipv4 server disable; line default: transport input ssh",
-          ["IOSXR_TELNET", "IOSXR_LINES"])
+          ["IOSXR_TELNET", "IOSXR_LINES", "IOSXR_VTY"])
     _rule(rules, "1.6.2", "Restrict VTY Access", "high",
           lambda d: True, _show("IOSXR_LINES"),
           "line default: access-class <acl> ingress", ["IOSXR_LINES"], manual=True)
@@ -477,35 +506,34 @@ def build_rules() -> List[BenchmarkRule]:
 
     # 2 routing protocol authentication
     _rule(rules, "2.1.1.1", "Authentication (EIGRP)", "medium",
-          lambda d: _protocol_authenticated(
-              d, "IOSXR_EIGRP", r"^[ \t]*interface[ \t]+\S+", r"authentication[ \t]+keychain"),
+          lambda d: _routing_auth(
+              d, "IOSXR_EIGRP", r"^[ \t]*interface[ \t]+\S+", r"^authentication[ \t]+keychain[ \t]+\S+"),
           _show("IOSXR_EIGRP"),
           "router eigrp <asn>; address-family ipv4; interface <name>; authentication keychain "
           "<chain>", ["IOSXR_EIGRP", "IOSXR_KEYCHAIN"], level="L2")
     _rule(rules, "2.1.2.1", "Authentication (OSPF)", "medium",
-          lambda d: _protocol_authenticated(
-              d, "IOSXR_OSPF", r"^[ \t]*area[ \t]+\S+", r"authentication[ \t]+keychain"),
+          lambda d: _routing_auth(
+              d, "IOSXR_OSPF", r"^[ \t]*area[ \t]+\S+", r"^authentication[ \t]+keychain[ \t]+\S+"),
           _show("IOSXR_OSPF"),
           "router ospf <id>; area <area> authentication keychain <chain>",
           ["IOSXR_OSPF", "IOSXR_KEYCHAIN"], level="L2")
     _rule(rules, "2.1.3.1", "Authentication (BGP)", "medium",
-          lambda d: True, _show("IOSXR_KEYCHAIN"),
-          "neighbor <peer>; password <key>", ["IOSXR_KEYCHAIN"], level="L2", manual=True)
+          lambda d: True, _show("IOSXR_BGP"),
+          "neighbor <peer>; password <key>", ["IOSXR_BGP"], level="L2", manual=True)
     _rule(rules, "2.1.4.1", "Authentication (IS-IS)", "medium",
-          lambda d: _protocol_authenticated(
-              d, "IOSXR_ISIS", "", r"(lsp-password|hello-password)[ \t]+keychain"),
+          _isis_auth,
           _show("IOSXR_ISIS"),
           "router isis <id>; lsp-password keychain <chain>; interface <name>; hello-password "
           "keychain <chain>", ["IOSXR_ISIS", "IOSXR_KEYCHAIN"], level="L2")
     _rule(rules, "2.1.5.1", "Authentication (RIP)", "medium",
-          lambda d: _protocol_authenticated(
-              d, "IOSXR_RIP", r"^[ \t]*interface[ \t]+\S+", r"authentication[ \t]+keychain"),
+          lambda d: _routing_auth(
+              d, "IOSXR_RIP", r"^[ \t]*interface[ \t]+\S+", r"^authentication[ \t]+keychain[ \t]+\S+[ \t]+mode[ \t]+md5\b"),
           _show("IOSXR_RIP"),
           "router rip; interface <name>; authentication keychain <chain> mode md5",
           ["IOSXR_RIP", "IOSXR_KEYCHAIN"], level="L2")
     _rule(rules, "2.1.6", "Key chains", "medium",
-          _key_chains, _show("IOSXR_KEYCHAIN"),
-          "key chain <name>; key <id>; key-string <type> <value>", ["IOSXR_KEYCHAIN"], level="L2")
+          lambda d: bool(_defined_chains(d)) and _key_chains(d, _ROUTING_SECTIONS), _show("IOSXR_KEYCHAIN"),
+          "key chain <name>; key <id>; key-string <type> <value>", ["IOSXR_KEYCHAIN", *_ROUTING_SECTIONS], level="L2")
 
     # 2.2 NTP authentication
     _rule(rules, "2.2.1.1", "Set 'ntp authenticate'", "medium",
@@ -548,11 +576,8 @@ def build_rules() -> List[BenchmarkRule]:
 
 
 def rules_for(dump: str) -> List[BenchmarkRule]:
-    raw = section(dump, "IOSXR_VERSION")
-    if raw.startswith(("CMD_ERROR", "SSH_ERROR", "PS_ERROR")):
-        raise ValueError(f"IOS XR did not answer: {raw.splitlines()[0][:200]}")
-    if not raw.strip():
-        raise ValueError("IOS XR could not be queried: no version output")
+    if _unavailable(dump, ["IOSXR_VERSION"]) or not _release(dump):
+        raise ValueError("IOS XR could not be queried: missing or unrecognized version output")
     return build_rules()
 
 

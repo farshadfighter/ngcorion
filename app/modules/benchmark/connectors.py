@@ -545,6 +545,12 @@ class NetCLIConnection:
             raise RuntimeError(f"CMD_ERROR: {rejected[0][:200]}")
         return text or "(no output)"
 
+    def execute_iosxr_candidate(self, block: str) -> str:
+        """Stage the IOS XR template in an exclusive candidate, then commit it."""
+        from app.modules.iosxr.candidate import apply_candidate
+
+        return apply_candidate(self._conn, block)
+
     def execute_timing(self, command: str, confirm: str = "") -> str:
         """Send a command that answers with a prompt (``[y/N]``, ``continue?``) and confirm it.
 

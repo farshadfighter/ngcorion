@@ -3,8 +3,7 @@ Read-only collection for a Cisco IOS XR audit.
 
 `show running-config <keyword>` prints only the block a rule needs, which keeps
 the audit small on a router whose full configuration is large. Nothing secret is
-kept: a username line keeps the account name and its secret type, never the
-hash; a key-chain key-string, a TACACS+/RADIUS key and an SNMP authentication
+kept: a username line keeps the account name, never the hash; a key-chain key-string, a TACACS+/RADIUS key and an SNMP authentication
 secret are masked. An SNMP community string is masked too, except the two
 defaults the benchmark names (public, private) which the checks have to see.
 
@@ -16,7 +15,7 @@ reverse-path forwarding.
 import re
 from typing import Dict
 
-from app.modules.benchmark.rules import assemble
+from app.modules.benchmark.rules import FAILURE_PREFIXES, assemble
 
 COMMANDS: Dict[str, str] = {
     # 1.1 authentication
@@ -52,6 +51,7 @@ COMMANDS: Dict[str, str] = {
     "IOSXR_OSPF": "show running-config router ospf",
     "IOSXR_ISIS": "show running-config router isis",
     "IOSXR_RIP": "show running-config router rip",
+    "IOSXR_BGP": "show running-config router bgp",
     "IOSXR_NTP": "show running-config ntp",
     "IOSXR_VRRP": "show running-config router vrrp",
     "IOSXR_HSRP": "show running-config router hsrp",
@@ -72,34 +72,62 @@ CONFIG_COMMANDS: Dict[str, str] = {
     name: command for name, command in COMMANDS.items() if name not in OPERATIONAL
 }
 
-_SECRET = re.compile(r"^([ \t]*(?:username\s+\S+\s+)?secret)[ \t]+(\d+)[ \t]+\S+", re.M)
-_COMMUNITY = re.compile(r"^(snmp-server\s+community)\s+(\S+)(.*)$", re.M)
-_KEY_STRING = re.compile(r"^([ \t]*key-string[ \t]+\d+[ \t]+)\S+", re.M)
-_SERVER_KEY = re.compile(r"^([ \t]*(?:tacacs|radius)-server[ \t]+host[ \t]+\S+[ \t]+)?([ \t]*key[ \t]+\d+[ \t]+)\S+", re.M)
-_SNMP_SECRET = re.compile(r"\b(auth|priv)\s+(\w+)(\s+\d+)?\s+\S+", re.I)
-
 DEFAULT_COMMUNITIES = ("public", "private")
+ABSENT = "(configuration not present)"
+_ABSENT_REPLY = re.compile(r"^% No such configuration item\(s\)\.?$", re.I | re.M)
+_REJECTED = re.compile(
+    r"^[ \t]*%[ \t]*(?:invalid|incomplete|ambiguous|authorization|access denied|"
+    r"permission denied|not authorized|unknown|error|failed|unsupported|unrecognized|not supported)", re.I | re.M)
+_VALUE = r'(?:"[^"\r\n]*"|\S+)'
+# Match typed and untyped values. A key chain’s numeric `key 1` is not a value.
+_TYPED = rf'(?:(?:\d+|password|clear|encrypted)[ \t]+)?{_VALUE}'
+_CREDENTIAL = re.compile(
+    rf'^([ \t]*(?:(?:username[ \t]+\S+|neighbor[ \t]+\S+)[ \t]+)?'
+    rf'(?:secret|password|key-string|text-authentication))[ \t]+{_TYPED}', re.I)
+_AAA_KEY = re.compile(
+    rf'^([ \t]*(?:(?:tacacs|radius)-server\b.*?[ \t]+)?key)[ \t]+(?!\d+[ \t]*$){_TYPED}', re.I)
+_COMMUNITY = re.compile(rf'^([ \t]*snmp-server community)[ \t]+({_VALUE})', re.I)
+_SNMP_SECRET = re.compile(
+    rf'\b((?:auth|priv)[ \t]+(?:aes(?:[ \t]+(?:128|192|256))?|[\w-]+))[ \t]+{_TYPED}', re.I)
+_NTP_KEY = re.compile(rf'(^[ \t]*(?:ntp[ \t]+)?authentication-key[ \t]+\d+[ \t]+\S+)[ \t]+{_TYPED}', re.I)
+
+
+def _redact_line(line: str) -> str:
+    directive = line.lstrip().lower()
+    line = _COMMUNITY.sub(lambda m: f"{m[1]} " + (
+        m[2].strip('"') if m[2].strip('"').lower() in DEFAULT_COMMUNITIES else "***"), line)
+    if directive.startswith("snmp-server user "):
+        return _SNMP_SECRET.sub(r"\1 ***", line)
+    if directive.startswith("snmp-server host "):
+        return re.sub(rf"(\bversion[ \t]+[12]c?)[ \t]+{_VALUE}", r"\1 ***", line, flags=re.I)
+    if re.match(r"^[ \t]*authentication[ \t]+(?!keychain[ \t])", line, re.I):
+        return re.sub(r"^([ \t]*authentication)[ \t]+.*", r"\1 ***", line, flags=re.I)
+    line = _CREDENTIAL.sub(r"\1 ***", line)
+    line = _AAA_KEY.sub(r"\1 ***", line)
+    return _NTP_KEY.sub(r"\1 ***", line)
 
 
 def redact(dump: str) -> str:
-    """Mask every secret while keeping what the checks need to see: the secret
-    type, that a key exists, which hash an SNMPv3 user chose, and whether a
-    community is one of the two defaults the benchmark names."""
-    out = _SECRET.sub(lambda m: f"{m.group(1)} secret {m.group(2)} ***", dump)
-    out = _COMMUNITY.sub(
-        lambda m: f"{m.group(1)} "
-                  f"{m.group(2) if m.group(2).lower() in DEFAULT_COMMUNITIES else '***'}"
-                  f"{m.group(3)}", out)
-    out = _KEY_STRING.sub(lambda m: f"{m.group(1)}***", out)
-    out = _SERVER_KEY.sub(lambda m: f"{m.group(1) or ''}{m.group(2)}***", out)
-    return _SNMP_SECRET.sub(
-        lambda m: f"{m.group(1)} {m.group(2)}{m.group(3) or ''} ***", out)
+    """Mask credential material before assembling evidence or backup slices."""
+    return "\n".join(_redact_line(line) for line in dump.split("\n"))
+
+
+def rejected(raw: str) -> bool:
+    return bool(_REJECTED.search(raw) or any(line.lstrip().startswith(FAILURE_PREFIXES)
+                                             for line in raw.splitlines()))
+
+
+def read_section(conn, name: str) -> str:
+    try:
+        raw = conn.run(COMMANDS[name]) or ""
+    except Exception:
+        return "COLLECTION_ERROR: IOS XR command could not be read"
+    if rejected(raw):
+        return "COLLECTION_ERROR: IOS XR command failed"
+    if name in CONFIG_COMMANDS and (_ABSENT_REPLY.search(raw) or raw.strip() == "(no output)"):
+        return ABSENT
+    return redact(raw)
 
 
 def collect(conn) -> str:
-    version = conn.run(COMMANDS["IOSXR_VERSION"])
-    out = {"IOSXR_VERSION": version}
-    for name, command in COMMANDS.items():
-        if name != "IOSXR_VERSION":
-            out[name] = conn.run(command)
-    return assemble(out)
+    return assemble({name: read_section(conn, name) for name in COMMANDS})
