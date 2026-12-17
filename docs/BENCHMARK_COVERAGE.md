@@ -1,6 +1,6 @@
 # Benchmark hardening backlog
 
-Total rules **2437** - auto **1286**, params **600**, explained **71**, unfixed **0**, review **480**.
+Total rules **2437** - auto **1277**, params **585**, explained **71**, unfixed **0**, review **504**.
 
 ## Unfixed - the audit scores it, nothing fixes it
 
@@ -627,17 +627,41 @@ Total rules **2437** - auto **1286**, params **600**, explained **71**, unfixed 
 - `NGINX-5.1.1` [other] Ensure allow and deny filters limit access to specific IP addresses
 - `NGINX-5.1.2` [other] Ensure only approved HTTP methods are allowed
 
-### Cisco NX-OS - 14
+### Cisco NX-OS - 38
 
+- `NXOS-1.2.1` [other] Restrict Access to VTY Sessions
+- `NXOS-1.2.2` [other] Configure IP Blocking on Failed Logins
+- `NXOS-1.4.2` [other] Configure Password Encryption
 - `NXOS-1.5.3` [other] Configure Netflow on Strategic Ports
+- `NXOS-1.5.4` [other] Configure Logging Timestamps
+- `NXOS-1.6.1` [other] Configure at least 2 external NTP Servers
 - `NXOS-1.6.3` [other] If a Local Time Zone is used, Configure Daylight Savings
+- `NXOS-1.6.4` [other] Configure NTP Authentication
 - `NXOS-1.7.3` [other] Set SSH Key Modulus Length
 - `NXOS-1.8.1` [other] Enable FIPS Mode
+- `NXOS-1.9.3` [other] Configure source interface for SNMP Traps
 - `NXOS-1.9.4` [other] Ensure Read Write privileges are not configured for SNMP
+- `NXOS-1.10` [other] Use a Dedicated "mgmt" Interface and VRF for Administrative Functions
 - `NXOS-2.1.1` [policy] Configure Control Plane Policing
+- `NXOS-3.1.1.1` [other] Configure EIGRP Authentication on all EIGRP Routing Devices
+- `NXOS-3.1.1.2` [other] Configure EIGRP Passive interfaces for interfaces that do not have peers
 - `NXOS-3.1.1.3` [other] Configure EIGRP log-adjacency-changes
+- `NXOS-3.1.2.1` [other] Configure BGP to Log Neighbor Changes
+- `NXOS-3.1.2.2` [other] If Possible, Limit the BGP Routes Accepted from Peers
+- `NXOS-3.1.2.3` [other] Configure BGP Authentication
+- `NXOS-3.1.3.1` [other] Set Interfaces with no Peers to Passive-Interface
+- `NXOS-3.1.3.2` [other] Authenticate OSPF peers with MD5 authentication keys
+- `NXOS-3.1.3.3` [other] Log OSPF Adjacency Changes
+- `NXOS-3.1.4.1` [other] If VLAN interfaces have IP addresses, configure anti spoofing / ingress filtering
 - `NXOS-3.1.4.2` [device-set] Create and use a single Loopback Address for Routing Protocol Peering
 - `NXOS-3.1.4.3` [other] Use Unicast Routing Protocols Only
+- `NXOS-3.1.4.4` [other] Configure HSRP protections
+- `NXOS-3.2.1.1` [policy] Configure RA Guard
+- `NXOS-3.2.4` [other] Disable IP Directed Broadcasts on all Layer 3 Interfaces
+- `NXOS-3.3.1` [other] Configure DHCP Trust
+- `NXOS-3.3.2` [other] Configure Storm Control
+- `NXOS-3.4.1` [other] Configure LLDP
+- `NXOS-3.4.2` [other] Configure CDP
 - `NXOS-3.5.1` [device-set] Basic Fiber Channel Configuration
 - `NXOS-3.5.2` [other] Configure FCoE Zoning
 - `NXOS-4.1` [policy] Configure Local Configuration Backup Schedule

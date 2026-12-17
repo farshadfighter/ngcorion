@@ -108,15 +108,19 @@ def run_template(spec: ModuleSpec, conn, check_id: str, parameters: Optional[Dic
         return result
 
     errors = []
+    nxos_has_secrets = spec.key == "nxos" and bool(ts.secret_values(check_id, parameters))
     for stmt in statements:
+        output_key = ts.redact(check_id, parameters, stmt)[:100]
         try:
-            out = conn.execute(stmt)
+            out = conn.execute_config(stmt) if spec.key == "nxos" else conn.execute(stmt)
             result["statements_executed"].append(stmt)
-            result["statement_outputs"][stmt[:100]] = out
+            result["statement_outputs"][output_key] = ("Configuration block sent" if nxos_has_secrets else out)
         except Exception as exc:  # noqa: BLE001
-            result["statement_outputs"][stmt[:100]] = f"ERROR: {str(exc)[:200]}"
-            errors.append(str(exc)[:200])
-            logger.error("[%s] %s failed: %s", spec.key, check_id, exc)
+            detail = ("Device rejected the credential configuration block" if nxos_has_secrets
+                      else ts.redact(check_id, parameters, str(exc)))
+            result["statement_outputs"][output_key] = f"ERROR: {detail[:200]}"
+            errors.append(detail[:200])
+            logger.error("[%s] %s failed: %s", spec.key, check_id, detail)
             # Later statements build on earlier ones; stop at the first failure.
             break
 
@@ -311,7 +315,9 @@ class BenchmarkHardeningService:
                 out["backup_created"] = False
                 out["backup_error"] = backup_error or (
                     "No backup content captured" if spec.backup else f"{spec.label} has no configuration backup")
-        final = run.settle(success=True)
+        # NX-OS cannot confirm a batch that applied only part of a failed block.
+        ok = spec.key != "nxos" or all(entry["success"] for entry in results)
+        final = run.settle(success=ok)
         out["run_id"] = run.run.id if run.run else None
         out["run_status"] = final
         if final != "succeeded":

@@ -22,7 +22,7 @@ Two readings are this module's own and are stated where they apply:
 import re
 from typing import Callable, List, Tuple
 
-from app.modules.benchmark.rules import BenchmarkRule, section
+from app.modules.benchmark.rules import BenchmarkRule, FAILURE_PREFIXES, section
 from app.modules.netcli import parse as P
 
 BENCHMARK = "CIS Cisco NX-OS Benchmark v1.2.1"
@@ -33,10 +33,22 @@ def _rule(rules: List[BenchmarkRule], sec: str, title: str, severity: str,
           check: Callable[[str], bool], evidence: Callable[[str], str], remediation: str,
           sections: List[str], level: str = "L1", manual: bool = False,
           source: str = "CIS") -> None:
+    def unavailable(dump: str):
+        for name in sections:
+            raw = section(dump, name)
+            if not raw or raw == "(empty)" or raw.startswith(FAILURE_PREFIXES):
+                return f"{name} missing or collection failed"
+        return None
+
+    def checked(dump: str) -> bool:
+        # The hardening re-audit also calls check_fn directly.
+        return not unavailable(dump) and check(dump)
+
     rules.append(BenchmarkRule(
         id=f"NXOS-{sec}", section=sec, title=title, severity=severity, level=level,
-        check_fn=check, evidence_fn=evidence, remediation=remediation, description=title,
-        manual=manual, data_sections=list(sections), source=source))
+        check_fn=checked, evidence_fn=evidence, remediation=remediation, description=title,
+        manual=manual, data_sections=list(sections), source=source,
+        unavailable_fn=unavailable))
 
 
 def _show(name: str, limit: int = 200) -> Callable[[str], str]:
@@ -78,8 +90,8 @@ def _line_block(dump: str, kind: str) -> str:
 
 
 def _timeout_within(block: str, limit: int) -> bool:
-    m = re.search(r"exec-timeout\s+(\d+)", block, re.I)
-    return bool(m) and int(m.group(1)) <= limit
+    m = re.search(r"^[ \t]+exec-timeout[ \t]+(\d+)(?:[ \t]+(\d+))?[ \t]*$", block, re.M | re.I)
+    return bool(m) and 0 < int(m[1]) * 60 + int(m[2] or 0) <= limit * 60
 
 
 # ── 1.1 authentication ─────────────────────────────────────────────────────
@@ -88,19 +100,24 @@ def _server_family_ok(dump: str, family: str) -> bool:
     """"If applicable": unused passes, used must be complete (two or more hosts,
     a server group, and aaa login pointing at that group)."""
     token = r"tacacs\+" if family == "tacacs" else "radius"
-    hosts = re.findall(rf"^\s*{family}-server\s+host\s+(\S+)",
-                       P.text(dump, f"NXOS_{family.upper()}"), re.M | re.I)
-    if not hosts:
-        return True
-    if len(hosts) < 2:
-        return False
-    groups = re.findall(rf"^\s*aaa\s+group\s+server\s+{token}\s+(\S+)",
-                        P.text(dump, f"NXOS_{family.upper()}"), re.M | re.I)
-    if not groups:
-        return False
+    text = P.text(dump, f"NXOS_{family.upper()}")
+    hosts = {h.lower() for h in re.findall(rf"^{family}-server[ \t]+host[ \t]+(\S+)", text, re.M | re.I)}
+    groups = re.findall(rf"^aaa group server {token}[ \t]+(\S+)[^\n]*\n((?:[ \t]+[^\n]*\n?)*)",
+                        text, re.M | re.I)
     aaa = P.text(dump, "NXOS_AAA")
-    return any(re.search(rf"aaa\s+authentication\s+login\s+default\s+group\s+{re.escape(g)}\b",
-                         aaa, re.I) for g in groups)
+    feature_on = _feature_on(dump, "tacacs+" if family == "tacacs" else family)
+    if not hosts and not groups and not feature_on:
+        return True
+    if family == "tacacs" and not feature_on:
+        return False
+    for group, block in groups:
+        members = {h.lower() for h in re.findall(r"^[ \t]+server[ \t]+(\S+)", block, re.M | re.I)}
+        if len(hosts & members) >= 2 and all(
+            re.search(rf"^aaa authentication login {line} group {re.escape(group)}(?=\s|$)", aaa, re.M)
+            for line in ("default", "console")
+        ):
+            return True
+    return False
 
 
 def _vty_authentication(dump: str) -> bool:
@@ -110,25 +127,17 @@ def _vty_authentication(dump: str) -> bool:
 
 
 def _ssh_keys(dump: str) -> bool:
-    """Every local account authenticates with a key or a password, and at least
-    one account uses a key."""
-    keys = P.lines(dump, "NXOS_SSHKEYS")
-    if not keys:
-        return False
-    accounts = _accounts(dump)
-    if not accounts:
-        return False
-    for _name, rest in accounts:
-        if "sshkey" not in rest.lower() and "password" not in rest.lower():
-            return False
-    return True
+    accounts = {name for name, _rest in _accounts(dump)}
+    keyed = {m[1] for line in P.lines(dump, "NXOS_SSHKEYS")
+             if (m := re.match(r"^username\s+(\S+)\s+sshkey\s+\S+", line, re.I))}
+    return bool(accounts) and accounts <= keyed
 
 
 # ── 1.2 administrative access ──────────────────────────────────────────────
 
 def _ssh_login_attempts(dump: str) -> bool:
     m = re.search(r"^\s*ssh\s+login-attempts\s+(\d+)", P.text(dump, "NXOS_SSH"), re.M | re.I)
-    return bool(m) and int(m.group(1)) <= 3
+    return bool(m) and 1 <= int(m.group(1)) <= 3
 
 
 def _console_timeout(dump: str) -> bool:
@@ -141,7 +150,7 @@ def _vty_timeout(dump: str) -> bool:
 
 def _vty_session_limit(dump: str) -> bool:
     m = re.search(r"session-limit\s+(\d+)", _line_block(dump, "vty"), re.I)
-    return bool(m) and int(m.group(1)) <= 16
+    return bool(m) and 1 <= int(m.group(1)) <= 16
 
 
 def _telnet_off(dump: str) -> bool:
@@ -191,7 +200,7 @@ def _logging_server(dump: str) -> bool:
 
 def _authpriv_logged(dump: str) -> bool:
     m = re.search(r"authpriv\s+(\d+)\s+(\d+)", P.text(dump, "NXOS_AUTHPRIV"), re.I)
-    return bool(m) and int(m.group(2)) <= 5
+    return bool(m) and 5 <= int(m.group(2)) <= 7
 
 
 # ── 1.6 time ───────────────────────────────────────────────────────────────
@@ -209,7 +218,9 @@ def _poap_off(dump: str) -> bool:
 
 
 def _ipxe_off(dump: str) -> bool:
-    return not re.search(r"PXE\s+boot\s+first", P.text(dump, "NXOS_BOOT_ORDER"), re.I)
+    orders = re.findall(r"^[ \t]*BootOrder[ \t]*=[ \t]*([^\n]+)$",
+                        P.text(dump, "NXOS_BOOT_ORDER"), re.M | re.I)
+    return bool(orders) and all(order.strip().lower() == "bootflash only" for order in orders)
 
 
 # ── 1.9 SNMP ───────────────────────────────────────────────────────────────
@@ -249,12 +260,12 @@ def _l3_blocks(dump: str) -> List[Tuple[str, str]]:
             body.append(line)
     if name is not None:
         blocks.append((name, body))
-    return [(n, "\n".join(b)) for n, b in blocks if re.search(r"^\s*ip address", "\n".join(b), re.M)]
+    return [(n, "\n".join(b)) for n, b in blocks if re.search(r"^[ \t]+(?:ip (?:address|unnumbered)\b|no switchport[ \t]*$)", "\n".join(b), re.M | re.I)]
 
 
 def _icmp_redirects_off(dump: str) -> bool:
     blocks = _l3_blocks(dump)
-    return all(re.search(r"^\s*no\s+ip\s+redirects", body, re.M) for _n, body in blocks)
+    return all(re.search(r"^[ \t]+no ip redirects[ \t]*$", body, re.M | re.I) for _n, body in blocks)
 
 
 def _proxy_arp_off(dump: str) -> bool:
@@ -297,7 +308,7 @@ def build_rules() -> List[BenchmarkRule]:
 
     _rule(rules, "1.1.2.1", "vty line authentication", "high",
           _vty_authentication, _show("NXOS_AAA"),
-          "aaa authentication login default group <servergroup>", ["NXOS_AAA"])
+          "aaa authentication login default group <servergroup>", ["NXOS_AAA"], source="Beyond CIS")
 
     # 1.2 administrative access
     _rule(rules, "1.2.1", "Restrict Access to VTY Sessions", "high",
@@ -338,7 +349,7 @@ def build_rules() -> List[BenchmarkRule]:
           "password strength-check", ["NXOS_PWSTRENGTH"])
     _rule(rules, "1.4.2", "Configure Password Encryption", "medium",
           lambda d: True, _show("NXOS_ENCRYPT"),
-          "service password-encryption", ["NXOS_ENCRYPT"], level="L2", manual=True)
+          "Provision the AES master key securely, then enable feature password encryption aes.", ["NXOS_ENCRYPT"], level="L2", manual=True)
     _rule(rules, "1.4.3", "Set password lifetime, warning time and grace time for local "
                           "credentials", "medium", _passphrase_timers, _show("NXOS_PASSLIFE"),
           "userpassphrase default-lifetime 365; default-warntime 10; default-gracetime 10",
@@ -404,7 +415,7 @@ def build_rules() -> List[BenchmarkRule]:
     _rule(rules, "1.9.2", "Configure SNMP Traps", "medium",
           _snmp_traps, _show("NXOS_SNMP_TRAPS"),
           "snmp-server enable traps <feature> for the events your monitoring needs.",
-          ["NXOS_SNMP"])
+          ["NXOS_SNMP", "NXOS_SNMP_TRAPS"])
     _rule(rules, "1.9.3", "Configure source interface for SNMP Traps", "low",
           lambda d: True, _show("NXOS_SNMP_SRC"),
           "snmp-server source-interface traps mgmt0", ["NXOS_SNMP_SRC"], manual=True)
@@ -414,7 +425,7 @@ def build_rules() -> List[BenchmarkRule]:
 
     # 1.10 management plane
     _rule(rules, "1.10", "Use a Dedicated \"mgmt\" Interface and VRF for Administrative Functions",
-          "medium", lambda d: True, _show("NXOS_SRCINT"),
+          "medium", lambda d: True, lambda d: _show("NXOS_SRCINT")(d) + "\n" + _show("NXOS_MGMT")(d),
           "vrf context management; interface mgmt0: vrf member management; point snmp, ntp and "
           "logging at mgmt0.", ["NXOS_SRCINT", "NXOS_MGMT"], level="L2", manual=True)
 

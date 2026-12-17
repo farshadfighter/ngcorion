@@ -25,15 +25,15 @@ COMMANDS: Dict[str, str] = {
     # 1.1 authentication
     "NXOS_VERSION": "show version",
     "NXOS_FEATURES": 'show running-config | include "^feature"',
-    "NXOS_TACACS": 'show running-config | section "tacacs"',
-    "NXOS_RADIUS": 'show running-config | section "radius"',
+    "NXOS_TACACS": "show running-config tacacs+",
+    "NXOS_RADIUS": "show running-config radius",
     "NXOS_AAA": 'show running-config | include "^aaa"',
     "NXOS_USERS": 'show running-config | include "^username"',
     "NXOS_SSHKEYS": 'show running-config | include "sshkey"',
     # 1.2 administrative access
     "NXOS_LINES": 'show running-config | section "line "',
     "NXOS_LOGIN": "show login",
-    "NXOS_SSH": 'show running-config | include "^ssh"',
+    "NXOS_SSH": 'show running-config security all | include "^ssh login-attempts"',
     "NXOS_TELNET": 'show running-config | include "telnet"',
     # 1.3 banners
     "NXOS_BANNER": 'show running-config | include "^banner"',
@@ -71,7 +71,7 @@ COMMANDS: Dict[str, str] = {
     "NXOS_EIGRP": "show running-config eigrp",
     "NXOS_BGP": "show running-config bgp",
     "NXOS_OSPF": "show running-config ospf",
-    "NXOS_L3": 'show running-config | include "^interface |redirects|proxy-arp|directed-broadcast|source-route"',
+    "NXOS_L3": 'show running-config | include "^interface |ip address|ip unnumbered|no switchport|redirects|proxy-arp|directed-broadcast|source-route"',
     "NXOS_IP_INT": "show ip interface brief",
     "NXOS_ROUTING": 'show running-config | include "multicast"',
     "NXOS_HSRP": "show running-config hsrp",
@@ -107,41 +107,40 @@ CONFIG_COMMANDS: Dict[str, str] = {
     name: command for name, command in COMMANDS.items() if name not in OPERATIONAL
 }
 
-_USERNAME = re.compile(r"^(username\s+\S+)(.*)$", re.M)
-_COMMUNITY = re.compile(r"^(snmp-server\s+community)\s+\S+(.*)$", re.M)
-_SNMP_SECRET = re.compile(r"\b(auth|priv)\s+(\w+)\s+\S+", re.I)
-_KEY = re.compile(r"\bkey\s+\d+\s+\S+", re.I)
+# NX-OS can print cleartext, typed hashes and quoted values with spaces.
+_VALUE = r'"[^"\r\n]*"|\S+'
+_SECRET = rf'(?:{_VALUE})'
+_USERNAME = re.compile(r"^([ \t]*username[ \t]+\S+)([^\r\n]*)", re.M | re.I)
+_USER_SECRET = re.compile(rf"\b(password|secret|sshkey)[ \t]+(?:(?:[0-9]+|ssh-\S+|file)[ \t]+)?{_SECRET}", re.I)
+_CREDENTIAL = re.compile(rf"\b(key-string|password|key)[ \t]+(?:[0-9]+[ \t]+)?{_SECRET}", re.I)
+_SNMP_SECRET = re.compile(rf"\b(auth|priv)[ \t]+([\w-]+)[ \t]+{_SECRET}", re.I)
 
 
-def _user(m: "re.Match") -> str:
-    """A username line keeps its name, whether it carries a password or an SSH
-    key, and its role - never the hash."""
-    rest = m.group(2)
-    kept = []
-    if re.search(r"\bpassword\b", rest, re.I):
-        kept.append("password ***")
-    if re.search(r"\bsshkey\b", rest, re.I):
-        kept.append("sshkey ***")
-    role = re.search(r"\brole\s+(\S+)", rest)
-    if role:
-        kept.append(f"role {role.group(1)}")
-    return " ".join([m.group(1)] + kept)
+def _redact_line(line: str) -> str:
+    directive = line.lstrip().lower()
+    user = _USERNAME.match(line)
+    if user:
+        return user[1] + _USER_SECRET.sub(lambda m: f"{m[1]} ***", user[2])
+    if directive.startswith("snmp-server community "):
+        return re.sub(rf"^(\s*snmp-server community)[ \t]+{_SECRET}", r"\1 ***", line, flags=re.I)
+    if directive.startswith("snmp-server user "):
+        return _SNMP_SECRET.sub(lambda m: f"{m[1]} {m[2]} ***", line)
+    if directive.startswith("snmp-server host "):
+        return re.sub(rf"(\bversion[ \t]+[12]c?)[ \t]+{_SECRET}", r"\1 ***", line, flags=re.I)
+    if directive.startswith("ntp authentication-key "):
+        return re.sub(rf"(\bntp authentication-key[ \t]+\d+[ \t]+\S+)[ \t]+{_SECRET}", r"\1 ***", line, flags=re.I)
+    if directive.startswith("ip ospf message-digest-key "):
+        return re.sub(rf"(\bmd5)[ \t]+(?:[0-9]+[ \t]+)?{_SECRET}", r"\1 ***", line, flags=re.I)
+    if directive.startswith(("tacacs-server ", "radius-server ", "password ", "neighbor ",
+                             "key-string ", "authentication md5 ")):
+        return _CREDENTIAL.sub(lambda m: f"{m[1]} ***", line)
+    return line
 
 
 def redact(dump: str) -> str:
-    """Mask every secret while keeping what the checks need to see: that a
-    password or key exists, that a community string exists, which hash
-    algorithm an SNMPv3 user chose."""
-    out = _USERNAME.sub(_user, dump)
-    out = _COMMUNITY.sub(lambda m: f"{m.group(1)} ***{m.group(2)}", out)
-    out = _SNMP_SECRET.sub(lambda m: f"{m.group(1)} {m.group(2)} ***", out)
-    return _KEY.sub("key ***", out)
+    """Mask credential material without removing evidence such as per-user timers."""
+    return "\n".join(_redact_line(line) for line in dump.split("\n"))
 
 
 def collect(conn) -> str:
-    version = conn.run(COMMANDS["NXOS_VERSION"])
-    out = {"NXOS_VERSION": version}
-    for name, command in COMMANDS.items():
-        if name != "NXOS_VERSION":
-            out[name] = conn.run(command)
-    return assemble(out)
+    return assemble({name: redact(conn.run(command)) for name, command in COMMANDS.items()})

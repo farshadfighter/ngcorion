@@ -99,21 +99,21 @@ def _nxos_good(**overrides):
 
 
 def test_nxos_covers_every_control_of_the_benchmark():
-    """The CIS Cisco NX-OS Benchmark v1.2.1 has 62 controls; the release gate is
-    this module's own and is the only rule outside that numbering."""
+    """The CIS Cisco NX-OS Benchmark v1.2.1 has 61 controls; the module adds a release
+    gate and a VTY AAA check."""
     from app.modules.nxos.hardening import TEMPLATES
 
     rules = NX.build_rules()
     assert len(rules) == 63
     assert len({r.section for r in rules}) == 63
-    assert [r for r in rules if r.source == "Beyond CIS"] == [rules[0]]
+    assert {r.section for r in rules if r.source == "Beyond CIS"} == {"0.1", "1.1.2.1"}
     assert len([r for r in rules if not r.manual]) == 25
     assert all(r.id in TEMPLATES.templates for r in rules)
 
 
 def test_nxos_a_compliant_switch_passes_every_automatic_check():
     findings = _findings(_nxos_good(), NX)
-    failed = [fid for fid, f in findings.items() if not f["manual"] and not f["error"] and not f["compliant"]]
+    failed = [fid for fid, f in findings.items() if not f["manual"] and not f["compliant"]]
     assert not failed, failed
 
 
@@ -121,11 +121,11 @@ def test_nxos_a_compliant_switch_passes_every_automatic_check():
     ("NXOS_TELNET", "telnet server enable", "NXOS-1.2.7"),
     ("NXOS_FEATURES", "feature telnet", "NXOS-1.2.7"),
     ("NXOS_AAA", "(no output)", "NXOS-1.1.1.1"),
-    ("NXOS_USERS", "username admin role network-admin", "NXOS-1.1.1.2"),
+    ("NXOS_USERS", "username admin role network-admin\nusername other password ***", "NXOS-1.1.1.2"),
     ("NXOS_SSH", "(no output)", "NXOS-1.2.3"),
     ("NXOS_PASSLEN", "Minimum passphrase length : 8", "NXOS-1.4.4"),
     ("NXOS_SNMP", "snmp-server community public RO", "NXOS-1.9.1"),
-    ("NXOS_AUTHPRIV", "authpriv 3 7", "NXOS-1.5.2"),
+    ("NXOS_AUTHPRIV", "authpriv 3 3", "NXOS-1.5.2"),
 ])
 def test_nxos_a_weak_setting_fails_its_check(section, value, rule):
     findings = _findings(_nxos_good(**{section: value}), NX)
@@ -389,3 +389,27 @@ def test_every_rule_has_a_hardening_state(module):
     templates = import_module(f"app.modules.{module.__name__.split('.')[-2]}.hardening").TEMPLATES
     for rule in module.build_rules():
         assert rule.id in templates.templates, rule.id
+
+
+@pytest.mark.parametrize('reply, expected', [
+    ('ssh login-attempts 3', True),
+    ('ssh login-attempts 4', False),
+    ('CMD_ERROR: show rejected', False),
+])
+def test_nxos_hardening_sends_single_line_as_config_and_reaudits(reply, expected):
+    from app.modules.benchmark.hardening_service import run_template
+    from app.modules.nxos.collect import COMMANDS
+    from app.modules.nxos.spec import SPEC
+
+    class Connection:
+        def execute_config(self, block):
+            assert block == 'ssh login-attempts 3'
+            return 'sent'
+
+        def run(self, command):
+            return {COMMANDS['NXOS_VERSION']: 'system: version 10.2(4)',
+                    COMMANDS['NXOS_SSH']: reply}.get(command, '(no output)')
+
+    result = run_template(SPEC, Connection(), 'NXOS-1.2.3')
+    assert result['statements_executed'] == ['ssh login-attempts 3']
+    assert result['success'] is expected
