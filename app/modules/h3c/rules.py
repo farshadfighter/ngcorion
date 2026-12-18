@@ -41,7 +41,9 @@ def _ssh_on(dump: str) -> bool:
 
 
 def _ssh_v2(dump: str) -> bool:
-    return not P.has(dump, "H3C_SSH", r"compatible-ssh1x\s+enable")
+    # `undo ssh server compatible-ssh1x enable` is the compliant setting; only
+    # the bare `ssh server compatible-ssh1x enable` line enables version 1.
+    return not P.has(dump, "H3C_SSH", r"^\s*ssh\s+server\s+compatible-ssh1x\s+enable")
 
 
 def _telnet_off(dump: str) -> bool:
@@ -49,20 +51,38 @@ def _telnet_off(dump: str) -> bool:
 
 
 def _http_off(dump: str) -> bool:
-    return not P.has(dump, "H3C_HTTP", r"^\s*ip\s+http\s+(enable|secure-server\s+enable)")
+    # `ip https enable` is a separate server from `ip http enable` and both
+    # have to be off; older releases call the HTTPS server `ip http secure-server`.
+    return not P.has(dump, "H3C_HTTP", r"^\s*ip\s+(?:https?\s+enable|http\s+secure-server\b)")
 
 
 def _aaa_login(dump: str) -> bool:
     return P.has(dump, "H3C_VTY", r"authentication-mode\s+scheme")
 
 
+def _local_users(dump: str) -> dict:
+    """Local accounts and the rest of each `local-user` line, grouped by name.
+
+    Comware prints one line per attribute (`class`, `password`, `service-type`,
+    `authorization-attribute`), so an account's password is on one of several
+    lines, not necessarily its first one.
+    """
+    users: dict = {}
+    for ln in P.lines(dump, "H3C_USERS"):
+        m = re.match(r"local-user\s+(\S+)(?:\s+(.*))?$", ln)
+        if m:
+            users.setdefault(m.group(1), []).append(m.group(2) or "")
+    return users
+
+
 def _users_have_password(dump: str) -> bool:
-    users = [ln for ln in P.lines(dump, "H3C_USERS") if ln.startswith("local-user")]
-    return bool(users) and all("password" in ln for ln in users)
+    users = _local_users(dump)
+    return bool(users) and all(
+        any(re.match(r"password\b", attr) for attr in attrs) for attrs in users.values())
 
 
 def _password_policy(dump: str) -> bool:
-    return P.has(dump, "H3C_POLICY", r"^\s*password-control\s+(enable|length)")
+    return P.has(dump, "H3C_POLICY", r"^\s*password-control\s+enable\b")
 
 
 def _syslog(dump: str) -> bool:
@@ -86,8 +106,10 @@ def _header(dump: str) -> bool:
 
 
 def _idle_timeout(dump: str) -> bool:
+    # Comware reads `idle-timeout 0 0` as no timeout at all, so only 1-10 minutes
+    # is a session that times out.
     values = re.findall(r"idle-timeout\s+(\d+)", P.text(dump, "H3C_VTY"), re.M)
-    return bool(values) and all(int(v) <= 10 for v in values)
+    return bool(values) and all(0 < int(v) <= 10 for v in values)
 
 
 def _vty_acl(dump: str) -> bool:
@@ -104,7 +126,7 @@ _GENERIC = {"admin", "root", "administrator", "user", "h3c"}
 
 
 def _generic_users(dump: str) -> List[str]:
-    names = re.findall(r"^local-user (\S+) ", P.text(dump, "H3C_USERS"), re.M)
+    names = _local_users(dump).keys()
     return sorted(n for n in names if n.lower() in _GENERIC)
 
 
@@ -116,7 +138,7 @@ def build_rules() -> List[BenchmarkRule]:
           "Upgrade to a supported Comware release; older ones no longer receive security fixes.",
           ["H3C_VERSION"])
     _rule(rules, "1.2", "No default administrative credentials", "high",
-          lambda d: True, lambda d: f"accounts: {len([ln for ln in P.lines(d, 'H3C_USERS') if ln.startswith('local-user')])}",
+          lambda d: True, lambda d: f"accounts: {len(_local_users(d))}",
           "Remove the factory account and set an administrative password at first login.",
           ["H3C_USERS"], manual=True)
 

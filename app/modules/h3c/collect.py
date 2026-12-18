@@ -59,10 +59,18 @@ def redact(dump: str) -> str:
     return _COMMUNITY.sub(lambda m: f"{m.group(1)} ***", out)
 
 
+# `display current-configuration | include <keyword>` prints nothing when no
+# line matches, which means the setting is not present in the configuration,
+# not that the section could not be read. Replace the empty reply with a marker
+# the engine evaluates instead of reporting the section as not collected.
+ABSENT = "(configuration not present)"
+_ABSENT_REPLY = ("", "(no output)", "(empty)")
+
+
 def collect(conn) -> str:
-    version = conn.run(COMMANDS["H3C_VERSION"])
-    out = {"H3C_VERSION": version}
+    out = {"H3C_VERSION": conn.run(COMMANDS["H3C_VERSION"])}
     for name, command in COMMANDS.items():
         if name != "H3C_VERSION":
-            out[name] = conn.run(command)
+            raw = conn.run(command) or ""
+            out[name] = ABSENT if raw.strip().lower() in _ABSENT_REPLY else raw
     return assemble(out)
