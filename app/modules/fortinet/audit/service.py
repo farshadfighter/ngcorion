@@ -8,7 +8,8 @@ Orchestrates the audit:
 4. Read every control in its correct scope:
      - global / vdom_root controls once,
      - per-VDOM controls once per target VDOM.
-5. Evaluate, score (Manual excluded), and persist results tagged with their VDOM.
+5. Evaluate, score (NOT_APPLICABLE controls excluded), and persist results
+   tagged with their VDOM.
 """
 
 import json

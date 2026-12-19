@@ -1,8 +1,12 @@
 """
 FortiGate CIS Benchmark control catalog.
 
-Exactly the 49 recommendations of the CIS FortiGate Benchmark
-(``docs/forti_cis_benchmark.docx`` — 8 sections, 25 Automated / 24 Manual).
+Covers both CIS FortiGate benchmark editions in ``.cis-extract``:
+  - 7.0.x v1.4.1 (base catalogue, 55 controls),
+  - 7.4.x v1.0.1 (additions/renumbers/level changes layered on the base).
+Sections 3.1 and 3.3 are intentionally not carried; ``FG-USER-001`` (0.1) is a
+beyond-the-benchmark product check. ``resolve_edition`` picks the document for
+the host's FortiOS release so every control is scored against its own edition.
 
 Each control declares a ``scope`` that tells the SSH engine where to read it:
   - "global"     — ``config global`` (or flat top-level on single-VDOM devices)
@@ -15,7 +19,9 @@ Evaluation respects FortiOS "show omits values at their default":
   - numeric defaults -> compare against ``FortiGateRule.default`` when the line is omitted
 
 "Manual" recommendations cannot be reliably verified from config alone; they are
-evidence-only (``is_manual``) and excluded from the compliance score by the service.
+best-effort evidence (``is_manual``, usually ``review_required``). The service
+scores Manual controls like Automated ones; only NOT_APPLICABLE controls (an
+applicability gate matched) are left out of the compliance percentage.
 """
 
 import re
@@ -320,15 +326,15 @@ def get_fortinet_controls() -> List[FortiGateControl]:
              'config system global\n set hostname "NEW-HOSTNAME"\nend'),
         # `get system auto-install` → both auto-install fields must be disable.
         _ctl("FG-SYS-005", "USB firmware/configuration installation disabled", "2.1.7", "Automated",
-             SCOPE_GLOBAL, "High", "L1",
+             SCOPE_GLOBAL, "High", "L2",
              [FortiGateRule(type="get_field_eq", cmd=GAUTOINST, key="auto-install-config", expected="disable"),
               FortiGateRule(type="get_field_eq", cmd=GAUTOINST, key="auto-install-image", expected="disable")],
              "config system auto-install\n set auto-install-config disable\n "
              "set auto-install-image disable\nend"),
-        _ctl("FG-SYS-006", "Static keys for TLS disabled", "2.1.8", "Automated", SCOPE_GLOBAL, "High", "L1",
+        _ctl("FG-SYS-006", "Static keys for TLS disabled", "2.1.8", "Automated", SCOPE_GLOBAL, "High", "L2",
              [FortiGateRule(type="get_field_eq", cmd=GG, key="ssl-static-key-ciphers", expected="disable")],
              "config system global\n set ssl-static-key-ciphers disable\nend"),
-        _ctl("FG-BL-090", "Global Strong Encryption enabled", "2.1.9", "Automated", SCOPE_GLOBAL, "High", "L1",
+        _ctl("FG-BL-090", "Global Strong Encryption enabled", "2.1.9", "Automated", SCOPE_GLOBAL, "High", "L2",
              [FortiGateRule(type="get_field_eq", cmd=GG, key="strong-crypto", expected="enable")],
              "config system global\n set strong-crypto enable\nend"),
         # Parsed from `get system global`: NON-COMPLIANT if admin-https-ssl-versions
@@ -377,7 +383,7 @@ def get_fortinet_controls() -> List[FortiGateControl]:
         # then (2) `get system snmp user` must list at least one SNMPv3 user
         # (see service._snmp_evidence). Both rules must pass to be COMPLIANT.
         _ctl("FG-BL-050", "Only SNMPv3 is enabled", "2.3.1", "Automated",
-             SCOPE_GLOBAL, "High", "L1",
+             SCOPE_GLOBAL, "High", "L2",
              [FortiGateRule(type="snmp_status_enabled", cmd=SNMPINFO),
               FortiGateRule(type="snmp_user_exists", cmd=SNMPUSERG)],
              "config system snmp sysinfo\n set status enable\nend\n"
@@ -386,7 +392,7 @@ def get_fortinet_controls() -> List[FortiGateControl]:
              "(and delete any SNMP v1/v2c communities under config system snmp community)"),
         # `show system snmp user` → best-effort: report users that restrict
         # notify-hosts; "trusted" is site-specific, so keep the review flag.
-        _ctl("FG-SNMP-001", "Only trusted hosts allowed in SNMPv3", "2.3.2", "Manual", SCOPE_GLOBAL, "Medium", "L1",
+        _ctl("FG-SNMP-001", "Only trusted hosts allowed in SNMPv3", "2.3.2", "Manual", SCOPE_GLOBAL, "Medium", "L2",
              [FortiGateRule(type="table_any_match", cmd=SNMPU, key="notify-hosts",
                             pattern=r"set\s+notify-hosts\s+\S")],
              "config system snmp user\n edit <name>\n set notify-hosts <trusted-ip>\nend",
@@ -449,7 +455,7 @@ def get_fortinet_controls() -> List[FortiGateControl]:
 
         # ===== 2.5 High Availability =====
         # `get system ha` → mode != standalone, monitor set, ha-mgmt-status enable.
-        _ctl("FG-HA-004", "High Availability configuration is enabled", "2.5.1", "Automated", SCOPE_GLOBAL, "Medium", "L1",
+        _ctl("FG-HA-004", "High Availability configuration is enabled", "2.5.1", "Automated", SCOPE_GLOBAL, "Medium", "L2",
              [FortiGateRule(type="get_field_ne", cmd=GHA, key="mode", expected="standalone")],
              "config system ha\n set mode a-p\n set group-name <name>\n set hbdev <port> 50\nend"),
         _ctl("FG-HA-005", "Monitor Interfaces for HA is enabled", "2.5.2", "Automated", SCOPE_GLOBAL, "Medium", "L1",
@@ -510,7 +516,7 @@ def get_fortinet_controls() -> List[FortiGateControl]:
         # false NON-COMPLIANT. Best-effort PASS when at least one sensor scans
         # botnet connections (block|monitor); FG-UTM-003 (4.1.2) covers whether
         # sensors are actually applied to policies.
-        _ctl("FG-IPS-001", "Detect Botnet connections", "4.1.1", "Manual", SCOPE_VDOM, "Medium", "L1",
+        _ctl("FG-IPS-001", "Detect Botnet connections", "4.1.1", "Manual", SCOPE_VDOM, "Medium", "L2",
              [FortiGateRule(type="table_any_match", cmd=IPSSENS, key="scan-botnet-connections block/monitor",
                             pattern=r"set\s+scan-botnet-connections\s+(?:block|monitor)")],
              "config ips sensor\n edit <sensor>\n  set scan-botnet-connections block\n next\nend",
@@ -532,7 +538,7 @@ def get_fortinet_controls() -> List[FortiGateControl]:
              "config system autoupdate schedule\n set status enable\n set frequency every\nend"),
         # `show firewall policy` → each ACCEPT policy should carry an AV profile;
         # the report lists every accept Policy ID missing `set av-profile`.
-        _ctl("FG-UTM-002", "Apply Antivirus Security Profile to policies", "4.2.2", "Manual", SCOPE_VDOM, "Medium", "L1",
+        _ctl("FG-UTM-002", "Apply Antivirus Security Profile to policies", "4.2.2", "Manual", SCOPE_VDOM, "Medium", "L2",
              [FortiGateRule(type="policy_field_present", cmd=POL, key="av-profile",
                             scope_pattern=r"set\s+action\s+accept")],
              "On each accept policy missing it:\nconfig firewall policy\n edit <policy ID>\n set av-profile <profile>\nend",
@@ -543,13 +549,13 @@ def get_fortinet_controls() -> List[FortiGateControl]:
         # builds have no such field and use `config antivirus heuristic` (mode:
         # pass|block|disable). rule_combine="any" -> compliant if EITHER form is
         # enabled (the other's field is simply absent on that build).
-        _ctl("FG-AV-003", "AI/heuristic based malware detection enabled", "4.2.4", "Automated", SCOPE_VDOM, "Medium", "L1",
+        _ctl("FG-AV-003", "AI/heuristic based malware detection enabled", "4.2.4", "Automated", SCOPE_VDOM, "Medium", "L2",
              [FortiGateRule(type="get_field_ne", cmd=GAVSET, key="machine-learning-detection", expected="disable"),
               FortiGateRule(type="get_field_ne", cmd=GAVHEUR, key="mode", expected="disable")],
              "config antivirus settings\n set machine-learning-detection enable\nend\n"
              "(on builds without that field: config antivirus heuristic / set mode pass)",
              rule_combine="any"),
-        _ctl("FG-AV-004", "Grayware detection enabled", "4.2.5", "Automated", SCOPE_VDOM, "Low", "L1",
+        _ctl("FG-AV-004", "Grayware detection enabled", "4.2.5", "Automated", SCOPE_VDOM, "Low", "L2",
              [FortiGateRule(type="get_field_eq", cmd=GAVSET, key="grayware", expected="enable")],
              "config antivirus settings\n set grayware enable\nend"),
         # `show antivirus profile` → every protocol block must block the
@@ -572,7 +578,7 @@ def get_fortinet_controls() -> List[FortiGateControl]:
              " set sandbox-inline-scan enable\nend", review_required=True),
 
         # ===== 4.3 DNS Filter =====  (profiles only matter once applied → review)
-        _ctl("FG-DNS-001", "Botnet C&C Domain Blocking enabled in DNS Filter", "4.3.1", "Automated", SCOPE_VDOM, "High", "L1",
+        _ctl("FG-DNS-001", "Botnet C&C Domain Blocking enabled in DNS Filter", "4.3.1", "Automated", SCOPE_VDOM, "High", "L2",
              [FortiGateRule(type="table_any_match", cmd=DNSF, key="block-botnet",
                             pattern=r"set\s+block-botnet\s+(enable|block)")],
              "config dnsfilter profile\n edit <profile>\n set block-botnet enable\nend",
@@ -594,7 +600,7 @@ def get_fortinet_controls() -> List[FortiGateControl]:
                             pattern=r"set\s+(category|risk|application)\s+\S")],
              "config application list\n edit <list>\n config entries\n ... set action block (high risk)\nend",
              review_required=True),
-        _ctl("FG-APP-002", "Block applications running on non-default ports", "4.4.2", "Automated", SCOPE_VDOM, "Medium", "L1",
+        _ctl("FG-APP-002", "Block applications running on non-default ports", "4.4.2", "Automated", SCOPE_VDOM, "Medium", "L2",
              [FortiGateRule(type="table_any_match", cmd=APPL, key="enforce-default-app-port",
                             pattern=r"set\s+enforce-default-app-port\s+enable")],
              "config application list\n edit <list>\n set enforce-default-app-port enable\nend",
@@ -623,7 +629,7 @@ def get_fortinet_controls() -> List[FortiGateControl]:
              "config system automation-action\n edit \"Quarantine on FortiSwitch + FortiAP\"\n"
              " set action-type quarantine\nnext\nend", review_required=True),
         # `get system csf` → Security Fabric status must read enable.
-        _ctl("FG-FAB-002", "Security Fabric is Configured", "5.2.1.1", "Automated", SCOPE_GLOBAL, "Medium", "L1",
+        _ctl("FG-FAB-002", "Security Fabric is Configured", "5.2.1.1", "Automated", SCOPE_GLOBAL, "Medium", "L2",
              [FortiGateRule(type="get_field_eq", cmd=GCSF, key="status", expected="enable")],
              "config system csf\n set status enable\n set group-name <name>\nend"),
 
@@ -632,7 +638,7 @@ def get_fortinet_controls() -> List[FortiGateControl]:
         # cert; ssl-min-proto-ver must be tls1-2 or tls1-3. NOTE: the `get` output
         # field is `ssl-min-proto-ver` with values `tls1-N` (not the config/GUI
         # spelling `ssl-min-proto-version` / `tlsv1-N`).
-        _ctl("FG-VPN-SSL-003", "Trusted signed certificate applied for SSL-VPN portal", "6.1.1", "Manual", SCOPE_VDOM, "High", "L1",
+        _ctl("FG-VPN-SSL-003", "Trusted signed certificate applied for SSL-VPN portal", "6.1.1", "Manual", SCOPE_VDOM, "High", "L2",
              [FortiGateRule(type="get_field_not_match", cmd=GSSLVPN, key="servercert",
                             pattern=r"^(Fortinet_|self-sign)")],
              "config vpn ssl settings\n set servercert <trusted-cert>\nend"),
@@ -640,7 +646,7 @@ def get_fortinet_controls() -> List[FortiGateControl]:
         # field, OR per-version booleans `tlsv1-0/1/2/3 : enable/disable`. The
         # sslvpn_min_tls evaluator handles both (compliant only when no TLS < 1.2
         # is enabled). key is kept for evidence.
-        _ctl("FG-VPN-SSL-001", "Limited TLS versions enabled for SSL VPN", "6.1.2", "Manual", SCOPE_VDOM, "High", "L1",
+        _ctl("FG-VPN-SSL-001", "Limited TLS versions enabled for SSL VPN", "6.1.2", "Manual", SCOPE_VDOM, "High", "L2",
              [FortiGateRule(type="sslvpn_min_tls", cmd=GSSLVPN, key="ssl-min-proto-ver")],
              "config vpn ssl settings\n set ssl-min-proto-ver tls1-2\nend\n"
              "(on builds without ssl-min-proto-ver: set tlsv1-0 disable / set tlsv1-1 disable)"),
@@ -706,7 +712,7 @@ class FortiOSEdition:
 
 
 def _controls_74() -> Tuple[FortiGateControl, ...]:
-    """The eleven controls the 7.4 document adds, plus the six it re-issues."""
+    """The fourteen controls the 7.4 document adds or renumbers."""
     return (
         # 2.1.13 — `get system global` gui-display-hostname must read disable.
         _ctl("FG-SYS-010", "Hostname is not displayed on the login GUI", "2.1.13",

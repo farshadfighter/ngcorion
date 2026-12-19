@@ -3,12 +3,13 @@
 ## Overview
 
 This module audits FortiGate firewalls against the **CIS FortiGate Benchmark**
-(`docs/forti_cis_benchmark.docx`) and applies guided hardening. The control
-catalog implements the benchmark checklist **exactly**:
+and applies guided hardening. The control catalog carries both benchmark
+editions in `.cis-extract` and scores each host against the document for its
+own FortiOS release:
 
-- **49 recommendations** across the benchmark's 8 sections
-- **25 Automated** (verified from configuration and scored) +
-  **24 Manual** (evidence-only, excluded from the compliance score)
+- **7.0.x v1.4.1** — 55 controls (28 Automated / 27 Manual)
+- **7.4.x v1.0.1** — 63 controls (48 Automated / 15 Manual), built from the
+  base by adding, dropping, renumbering and re-designating controls
 - **VDOM-aware**: each control is evaluated in the correct scope
   (`global`, per-VDOM, or management-VDOM) and, on VDOM-enabled devices, the
   per-VDOM controls are evaluated for every active VDOM.
@@ -25,7 +26,7 @@ app/modules/fortinet/
 ├── __init__.py
 ├── audit/
 │   ├── ssh_client.py      # SSH client: VDOM discovery + scoped collection
-│   ├── rules.py           # The 49 CIS controls (catalog / source of truth)
+│   ├── rules.py           # CIS control catalog: 7.0 base + 7.4 edition deltas
 │   ├── cis_map.py         # CIS section ↔ control-ID mapping
 │   ├── service.py         # Audit orchestration, scoring, per-VDOM evaluation
 │   └── router.py          # FastAPI endpoints (/api/audit/fortinet/*)
@@ -58,147 +59,168 @@ Evaluation respects the "show omits defaults" behaviour:
 - numeric thresholds → compared against the control's documented default when the line is omitted
 
 Manual controls cannot be reliably proven from config alone, so they run their
-command, capture evidence, and are **excluded from the compliance score**.
+command and capture evidence for operator review. They are still scored; only
+controls marked NOT_APPLICABLE (an applicability gate matched: feature off or
+absent) are left out of the compliance percentage.
 
 ## Audit Benchmark Checklist
 
-All 49 CIS FortiGate Benchmark recommendations, with the internal control that
-backs each one, the scope it is read in, and the command it inspects.
-**Type** is the benchmark's own classification.
+The catalogue is scored against the CIS document for the host's own FortiOS
+release (`resolve_edition`): 7.0.x hosts get the **v1.4.1** document (55
+controls), 7.4.x hosts get the **v1.0.1** document (63 controls, derived from
+the base by the 7.4 deltas below). Sections 3.1 and 3.3 are not carried, and
+`0.1` is a beyond-the-benchmark product check. Each row names the internal
+control that backs the item, the scope it is read in, and the command it
+inspects. **Type** is the benchmark's own classification.
+
+### 0. Beyond the benchmark
+
+| CIS § | Recommendation | Type | Level | Control ID | Scope | Reads |
+|-------|----------------|------|-------|------------|-------|-------|
+| 0.1 | Maximum login attempts and lockout period configured | Automated | L1 | `FG-USER-001` | per-VDOM | `get user setting` |
 
 ### 1. Network Settings
 
-| CIS § | Recommendation | Type | Control ID | Scope | Reads |
-|-------|----------------|------|------------|-------|-------|
-| 1.1 | Ensure DNS server is configured | Automated | `FG-BL-043` | global | `show system dns` |
-| 1.2 | Ensure intra-zone traffic is not always allowed | Manual | `FG-NET-001` | per-VDOM | `show system zone` |
-| 1.3 | Disable all management related services on WAN port | Manual | `FG-NET-002` | global | `show system interface` |
+| CIS § | Recommendation | Type | Level | Control ID | Scope | Reads |
+|-------|----------------|------|-------|------------|-------|-------|
+| 1.1 | DNS server is configured | Automated | L1 | `FG-BL-043` | global | `get system dns` |
+| 1.2 | Intra-zone traffic is not always allowed | Manual | L1 | `FG-NET-001` | per-VDOM | `show system zone` |
+| 1.3 | Management services disabled on WAN interface | Manual | L1 | `FG-NET-002` | global | `show system interface` |
 
 ### 2. System Settings
 
-#### 2.1 General Settings
-
-| CIS § | Recommendation | Type | Control ID | Scope | Reads |
-|-------|----------------|------|------------|-------|-------|
-| 2.1.1 | Ensure 'Pre-Login Banner' is set | Automated | `FG-BL-092` | global | `show system global` |
-| 2.1.2 | Ensure 'Post-Login-Banner' is set | Automated | `FG-SYS-001` | global | `show system global` |
-| 2.1.3 | Ensure timezone is properly configured | Manual | `FG-SYS-002` | global | `show system global` |
-| 2.1.4 | Ensure correct system time is configured through NTP | Automated | `FG-BL-040` | global | `show system ntp` |
-| 2.1.5 | Ensure hostname is set | Automated | `FG-SYS-003` | global | `show system global` |
-| 2.1.7 | Disable USB Firmware and configuration installation | Automated | `FG-SYS-005` | global | `show system auto-install` |
-| 2.1.8 | Disable static keys for TLS | Automated | `FG-SYS-006` | global | `show system global` |
-| 2.1.9 | Enable Global Strong Encryption | Automated | `FG-BL-090` | global | `show system global` |
-| 2.1.10 | Ensure management GUI listens on secure TLS version | Manual | `FG-BL-005` | global | `show system global` |
-
-#### 2.2 Password Policy
-
-| CIS § | Recommendation | Type | Control ID | Scope | Reads |
-|-------|----------------|------|------------|-------|-------|
-| 2.2.1 | Ensure 'Password Policy' is enabled | Automated | `FG-BL-030` | mgmt-VDOM | `show system password-policy` |
-| 2.2.2 | Ensure administrator password retries and lockout time are configured | Automated | `FG-PW-001` | global | `show system global` |
-
-#### 2.3 SNMP
-
-| CIS § | Recommendation | Type | Control ID | Scope | Reads |
-|-------|----------------|------|------------|-------|-------|
-| 2.3.1 | Ensure only SNMPv3 is enabled | Automated | `FG-BL-050` | global | `show system snmp community` |
-| 2.3.2 | Allow only trusted hosts in SNMPv3 | Manual | `FG-SNMP-001` | global | `show system snmp user` |
-
-#### 2.4 Administrators and Admin Profiles
-
-| CIS § | Recommendation | Type | Control ID | Scope | Reads |
-|-------|----------------|------|------------|-------|-------|
-| 2.4.1 | Ensure default 'admin' password is changed | Manual | `FG-BL-021` | global | `show system admin` |
-| 2.4.2 | Ensure all the login accounts having specific trusted hosts enabled | Manual | `FG-BL-020` | global | `show system admin` |
-| 2.4.3 | Ensure admin accounts with different privileges have their correct profiles assigned | Manual | `FG-ADM-001` | global | `show system admin` |
-| 2.4.4 | Ensure idle timeout time is configured | Automated | `FG-BL-004` | global | `show system global` |
-| 2.4.5 | Ensure only encrypted access channels are enabled | Automated | `FG-BL-002` | global | `show system global` |
-| 2.4.6 | Apply Local-in Policies | Manual | `FG-LIP-001` | per-VDOM | `show firewall local-in-policy` |
-| 2.4.7 | Ensure default Admin ports are changed | Manual | `FG-BL-007` | global | `show system global` |
-
-#### 2.5 High Availability
-
-| CIS § | Recommendation | Type | Control ID | Scope | Reads |
-|-------|----------------|------|------------|-------|-------|
-| 2.5.1 | Ensure High Availability configuration is enabled | Automated | `FG-HA-004` | global | `show system ha` |
-| 2.5.2 | Ensure 'Monitor Interfaces' for High Availability devices is enabled | Automated | `FG-HA-005` | global | `show system ha` |
-| 2.5.3 | Ensure HA Reserved Management Interface is configured | Manual | `FG-HA-006` | global | `show system ha` |
+| CIS § | Recommendation | Type | Level | Control ID | Scope | Reads |
+|-------|----------------|------|-------|------------|-------|-------|
+| 2.1.1 | Pre-Login Banner is set | Automated | L1 | `FG-BL-092` | global | `get system global` |
+| 2.1.2 | Post-Login Banner is set | Automated | L1 | `FG-SYS-001` | global | `get system global` |
+| 2.1.3 | Timezone is properly configured | Manual | L1 | `FG-SYS-002` | global | `get system global` |
+| 2.1.4 | System time configured through NTP | Automated | L1 | `FG-BL-040` | global | `diagnose sys ntp status` |
+| 2.1.5 | Hostname is set | Automated | L1 | `FG-SYS-003` | global | `get system global` |
+| 2.1.7 | USB firmware/configuration installation disabled | Automated | L2 | `FG-SYS-005` | global | `get system auto-install` |
+| 2.1.8 | Static keys for TLS disabled | Automated | L2 | `FG-SYS-006` | global | `get system global` |
+| 2.1.9 | Global Strong Encryption enabled | Automated | L2 | `FG-BL-090` | global | `get system global` |
+| 2.1.10 | Management GUI listens on secure TLS version | Manual | L1 | `FG-BL-005` | global | `get system global` |
+| 2.1.6 | Latest firmware is installed | Manual | L2 | `FG-SYS-007` | global | `get system status` |
+| 2.1.11 | CDN enabled for improved GUI performance | Manual | L2 | `FG-SYS-008` | global | `get system global` |
+| 2.1.12 | Single CPU core overloaded event is logged | Manual | L1 | `FG-SYS-009` | global | `get system global` |
+| 2.2.1 | Password Policy is enabled | Automated | L1 | `FG-BL-030` | global | `get system password-policy` |
+| 2.2.2 | Admin password retries and lockout configured | Automated | L1 | `FG-PW-001` | global | `get system global` |
+| 2.3.1 | Only SNMPv3 is enabled | Automated | L2 | `FG-BL-050` | global | `get system snmp sysinfo`, `get system snmp user` |
+| 2.3.2 | Only trusted hosts allowed in SNMPv3 | Manual | L2 | `FG-SNMP-001` | global | `show system snmp user` |
+| 2.4.1 | Default 'admin' password is changed | Manual | L1 | `FG-BL-021` | global | `show system admin` |
+| 2.4.2 | Login accounts have specific trusted hosts | Manual | L1 | `FG-BL-020` | global | `show system admin` |
+| 2.4.3 | Admin accounts have correct profiles assigned | Manual | L1 | `FG-ADM-001` | global | `show system admin` |
+| 2.4.4 | Idle timeout is configured | Automated | L1 | `FG-BL-004` | global | `get system global` |
+| 2.4.5 | Only encrypted access channels are enabled | Automated | L1 | `FG-BL-002` | global | `show system interface` |
+| 2.4.6 | Local-in policies applied | Manual | L1 | `FG-LIP-001` | per-VDOM | `show firewall local-in-policy` |
+| 2.4.7 | Default admin ports are changed | Manual | L1 | `FG-BL-007` | global | `get system global` |
+| 2.4.8 | Virtual patching on the local-in management interface | Manual | L1 | `FG-LIP-002` | per-VDOM | `show firewall local-in-policy` |
+| 2.5.1 | High Availability configuration is enabled | Automated | L2 | `FG-HA-004` | global | `get system ha` |
+| 2.5.2 | Monitor Interfaces for HA is enabled | Automated | L1 | `FG-HA-005` | global | `get system ha` |
+| 2.5.3 | HA Reserved Management Interface configured | Manual | L1 | `FG-HA-006` | global | `get system ha` |
 
 ### 3. Policy and Objects
 
-| CIS § | Recommendation | Type | Control ID | Scope | Reads |
-|-------|----------------|------|------------|-------|-------|
-| 3.1 | Ensure that unused policies are reviewed regularly | Manual | `FG-POL-001` | per-VDOM | `show firewall policy` |
-| 3.2 | Ensure that policies do not use 'ALL' as Service | Automated | `FG-BL-080` | per-VDOM | `show firewall policy` |
-| 3.3 | Ensure firewall policy denying all traffic to/from Tor, malicious server, or scanner IP addresses using ISDB | Manual | `FG-POL-002` | per-VDOM | `show firewall policy` |
-| 3.4 | Ensure logging is enabled on all firewall policies | Manual | `FG-BL-082` | per-VDOM | `show firewall policy` |
+| CIS § | Recommendation | Type | Level | Control ID | Scope | Reads |
+|-------|----------------|------|-------|------------|-------|-------|
+| 3.2 | Policies do not use 'ALL' as Service | Automated | L1 | `FG-BL-080` | per-VDOM | `show firewall policy` |
+| 3.4 | Logging enabled on all firewall policies | Manual | L1 | `FG-BL-082` | per-VDOM | `show firewall policy` |
 
 ### 4. Security Profiles
 
-#### 4.1 Intrusion Prevention System (IPS)
-
-| CIS § | Recommendation | Type | Control ID | Scope | Reads |
-|-------|----------------|------|------------|-------|-------|
-| 4.1.1 | Detect Botnet connections | Manual | `FG-IPS-001` | per-VDOM | `show firewall policy` |
-| 4.1.2 | Apply IPS Security Profile to Policies | Manual | `FG-UTM-003` | per-VDOM | `show firewall policy` |
-
-#### 4.2 Antivirus
-
-| CIS § | Recommendation | Type | Control ID | Scope | Reads |
-|-------|----------------|------|------------|-------|-------|
-| 4.2.2 | Apply Antivirus Security Profile to Policies | Manual | `FG-UTM-002` | per-VDOM | `show firewall policy` |
-| 4.2.4 | Enable AI/heuristic based malware detection | Automated | `FG-AV-003` | per-VDOM | `show antivirus settings` |
-| 4.2.5 | Enable grayware detection on antivirus | Automated | `FG-AV-004` | per-VDOM | `show antivirus settings` |
-
-#### 4.3 DNS Filter
-
-| CIS § | Recommendation | Type | Control ID | Scope | Reads |
-|-------|----------------|------|------------|-------|-------|
-| 4.3.1 | Enable Botnet C&C Domain Blocking DNS Filter | Automated | `FG-DNS-001` | per-VDOM | `show dnsfilter profile` |
-| 4.3.2 | Ensure DNS Filter logs all DNS queries and responses | Manual | `FG-DNS-002` | per-VDOM | `show dnsfilter profile` |
-| 4.3.3 | Apply DNS Filter Security Profile to Policies | Manual | `FG-DNS-003` | per-VDOM | `show firewall policy` |
-
-#### 4.4 Application Control
-
-| CIS § | Recommendation | Type | Control ID | Scope | Reads |
-|-------|----------------|------|------------|-------|-------|
-| 4.4.1 | Block high risk categories on Application Control | Manual | `FG-APP-001` | per-VDOM | `show application list` |
-| 4.4.2 | Block applications running on non-default ports | Automated | `FG-APP-002` | per-VDOM | `show application list` |
-| 4.4.3 | Ensure all Application Control related traffic is logged | Manual | `FG-APP-003` | per-VDOM | `show application list` |
-| 4.4.4 | Apply Application Control Security Profile to Policies | Manual | `FG-APP-004` | per-VDOM | `show firewall policy` |
+| CIS § | Recommendation | Type | Level | Control ID | Scope | Reads |
+|-------|----------------|------|-------|------------|-------|-------|
+| 4.1.1 | Detect Botnet connections | Manual | L2 | `FG-IPS-001` | per-VDOM | `show ips sensor` |
+| 4.1.2 | Apply IPS Security Profile to policies | Manual | L1 | `FG-UTM-003` | per-VDOM | `show firewall policy` |
+| 4.2.1 | Antivirus definition push updates configured | Automated | L2 | `FG-AV-001` | global | `get system autoupdate schedule` |
+| 4.2.2 | Apply Antivirus Security Profile to policies | Manual | L2 | `FG-UTM-002` | per-VDOM | `show firewall policy` |
+| 4.2.4 | AI/heuristic based malware detection enabled | Automated | L2 | `FG-AV-003` | per-VDOM | `get antivirus settings`, `get antivirus heuristic` |
+| 4.2.5 | Grayware detection enabled | Automated | L2 | `FG-AV-004` | per-VDOM | `get antivirus settings` |
+| 4.2.3 | FortiGuard outbreak prevention database enabled | Automated | L2 | `FG-AV-005` | per-VDOM | `show antivirus profile` |
+| 4.2.6 | Inline scanning with FortiGuard AI-Based Sandbox enabled | Manual | L1 | `FG-AV-006` | global | `get system fortiguard` |
+| 4.3.1 | Botnet C&C Domain Blocking enabled in DNS Filter | Automated | L2 | `FG-DNS-001` | per-VDOM | `show dnsfilter profile` |
+| 4.3.2 | DNS Filter logs all DNS queries and responses | Manual | L1 | `FG-DNS-002` | per-VDOM | `show dnsfilter profile` |
+| 4.3.3 | Apply DNS Filter Security Profile to policies | Manual | L1 | `FG-DNS-003` | per-VDOM | `show firewall policy` |
+| 4.4.1 | Block high risk categories on Application Control | Manual | L1 | `FG-APP-001` | per-VDOM | `show application list` |
+| 4.4.2 | Block applications running on non-default ports | Automated | L2 | `FG-APP-002` | per-VDOM | `show application list` |
+| 4.4.3 | Application Control related traffic is logged | Manual | L1 | `FG-APP-003` | per-VDOM | `show application list` |
+| 4.4.4 | Apply Application Control Security Profile to policies | Manual | L1 | `FG-APP-004` | per-VDOM | `show firewall policy` |
 
 ### 5. Security Fabric
 
-| CIS § | Recommendation | Type | Control ID | Scope | Reads |
-|-------|----------------|------|------------|-------|-------|
-| 5.2.1.1 | Ensure Security Fabric is Configured | Automated | `FG-FAB-002` | global | `show system csf` |
+| CIS § | Recommendation | Type | Level | Control ID | Scope | Reads |
+|-------|----------------|------|-------|------------|-------|-------|
+| 5.1.1 | Compromised host quarantine enabled | Automated | L1 | `FG-FAB-001` | global | `show system automation-action` |
+| 5.2.1.1 | Security Fabric is Configured | Automated | L2 | `FG-FAB-002` | global | `get system csf` |
 
 ### 6. VPN
 
-| CIS § | Recommendation | Type | Control ID | Scope | Reads |
-|-------|----------------|------|------------|-------|-------|
-| 6.1.1 | Apply a Trusted Signed Certificate for VPN Portal | Manual | `FG-VPN-SSL-003` | per-VDOM | `show vpn ssl settings` |
-| 6.1.2 | Enable Limited TLS Versions for SSL VPN | Manual | `FG-VPN-SSL-001` | per-VDOM | `show vpn ssl settings` |
+| CIS § | Recommendation | Type | Level | Control ID | Scope | Reads |
+|-------|----------------|------|-------|------------|-------|-------|
+| 6.1.1 | Trusted signed certificate applied for SSL-VPN portal | Manual | L2 | `FG-VPN-SSL-003` | per-VDOM | `get vpn ssl settings` |
+| 6.1.2 | Limited TLS versions enabled for SSL VPN | Manual | L2 | `FG-VPN-SSL-001` | per-VDOM | `get vpn ssl settings` |
 
-### 7. Users and Authentication
+### 7. Logs and Reports
 
-| CIS § | Recommendation | Type | Control ID | Scope | Reads |
-|-------|----------------|------|------------|-------|-------|
-| 7.1 | Configuring the maximum login attempts and lockout period | Automated | `FG-USER-001` | per-VDOM | `show user setting` |
+| CIS § | Recommendation | Type | Level | Control ID | Scope | Reads |
+|-------|----------------|------|-------|------------|-------|-------|
+| 7.1.1 | Event Logging enabled | Automated | L2 | `FG-LOG-001` | per-VDOM | `get log eventfilter` |
+| 7.2.1 | Log transmission to FortiAnalyzer/FortiManager encrypted | Automated | L1 | `FG-LOG-002` | global | `get log fortianalyzer setting` |
+| 7.3.1 | Centralized Logging and Reporting configured | Automated | L2 | `FG-FAZ-001` | global | `get log fortianalyzer setting` |
 
-### 8. Logs and Reports
+**Base totals (7.0.x):** 55 controls — 28 Automated · 27 Manual.
 
-| CIS § | Recommendation | Type | Control ID | Scope | Reads |
-|-------|----------------|------|------------|-------|-------|
-| 8.1.1 | Enable Event Logging | Automated | `FG-LOG-001` | per-VDOM | `show log eventfilter` |
-| 8.2.1 | Encrypt Log Transmission to FortiAnalyzer / FortiManager | Automated | `FG-LOG-002` | global | `show log fortianalyzer setting` |
-| 8.3.1 | Centralized Logging and Reporting | Automated | `FG-FAZ-001` | global | `show log fortianalyzer setting` |
+### 7.4.x edition changes
 
-**Totals:** 49 controls — 25 Automated (scored) · 24 Manual (evidence-only).
+| CIS § | Recommendation | Type | Level | Control ID | Scope | Reads |
+|-------|----------------|------|-------|------------|-------|-------|
+| 2.1.13 | Hostname is not displayed on the login GUI | Automated | L2 | `FG-SYS-010` | global | `get system global` |
+| 2.3.3 | SNMPv3 query disabled per user | Automated | L2 | `FG-SNMP-003` | global | `get system snmp user` |
+| 2.3.4 | SNMP trap for memory usage | Automated | L1 | `FG-SNMP-004` | global | `get system snmp sysinfo` |
+| 2.5.4 | High Availability Group-ID configured | Automated | L2 | `FG-HA-007` | global | `get system ha` |
+| 4.2.7 | CDR enabled for proxy mode on XLSB, OpenOffice and RTF | Automated | L2 | `FG-AV-007` | per-VDOM | `show antivirus profile` |
+| 4.4.1 | Create a Web Filtering Profile | Automated | L1 | `FG-WEB-001` | per-VDOM | `show webfilter profile` |
+| 4.5.1 | Block high risk categories on Application Control | Manual | L1 | `FG-APP-006` | per-VDOM | `show application list` |
+| 4.5.2 | Block applications running on non-default ports | Automated | L2 | `FG-APP-007` | per-VDOM | `show application list` |
+| 4.5.3 | All Application Control related traffic is logged | Manual | L1 | `FG-APP-008` | per-VDOM | `show application list` |
+| 4.5.4 | Apply Application Control Security Profile to policies | Manual | L1 | `FG-APP-009` | per-VDOM | `show firewall policy` |
+| 7.2.1 | Centralized Logging and Reporting configured | Automated | L2 | `FG-FAZ-002` | global | `get log fortianalyzer setting` |
+| 7.3.1 | Log transmission to FortiAnalyzer/FortiManager encrypted | Automated | L1 | `FG-LOG-003` | global | `get log fortianalyzer setting` |
+| 7.3.2 | Encrypt log transmission to syslog | Manual | L1 | `FG-LOG-004` | global | `get log syslog setting` |
+| 7.3.3 | Encrypt log transmission to syslog | Manual | L1 | `FG-LOG-005` | global | `get log syslog setting` |
 
-> Legend — **Automated**: verified programmatically from configuration and
-> included in the compliance score. **Manual**: requires human review; the
-> command output is captured as evidence but does not affect the score.
+Dropped in 7.4 (present only in 7.0): 4.4.1, 4.4.2, 4.4.3, 4.4.4, 7.2.1, 7.3.1.
+
+Designation changes in 7.4 (base 7.0 → 7.4):
+
+| CIS § | 7.0 | 7.4 |
+|-------|-----|-----|
+| 2.1.3 | Manual / L1 | Automated / L1 |
+| 2.1.4 | Automated / L1 | Manual / L1 |
+| 2.1.10 | Manual / L1 | Automated / L1 |
+| 2.1.11 | Manual / L2 | Automated / L2 |
+| 2.1.12 | Manual / L1 | Automated / L1 |
+| 2.3.1 | Automated / L2 | Automated / L1 |
+| 2.4.1 | Manual / L1 / Default 'admin' password is changed | Automated / L1 / Remove default admin user and create one with another name |
+| 2.4.4 | Automated / L1 / Idle timeout is configured | Automated / L1 / Admin idle timeout time is configured |
+| 2.4.6 | Manual / L1 | Automated / L1 |
+| 2.4.7 | Manual / L1 | Automated / L1 |
+| 2.4.8 | Manual / L1 | Automated / L1 |
+| 2.5.3 | Manual / L1 | Automated / L1 |
+| 3.4 | Manual / L1 | Automated / L1 |
+| 4.1.1 | Manual / L2 | Automated / L2 |
+| 4.2.6 | Manual / L1 | Automated / L1 |
+| 4.3.2 | Manual / L1 | Automated / L1 |
+| 4.3.3 | Manual / L1 | Automated / L1 |
+| 5.2.1.1 | Automated / L2 | Manual / L2 |
+| 6.1.1 | Manual / L2 | Automated / L2 |
+| 6.1.2 | Manual / L2 | Automated / L2 |
+
+> Legend — **Automated**: verified programmatically from configuration.
+> **Manual**: the command output is captured as evidence and the operator is
+> asked to review it. Both kinds are scored (PASS/FAIL) like each other; only
+> controls whose applicability gate matched (feature off/absent) are
+> NOT_APPLICABLE and left out of the compliance percentage.
 
 ## VDOM-aware evaluation
 
@@ -327,6 +349,7 @@ The audit (`AuditingForm`) and hardening (`HardeningConnectionForm`,
 pytest tests/test_fortinet_rules.py tests/test_fortinet_ssh_scope.py
 ```
 
-These assert the catalog is exactly the 49 CIS controls (25 Automated /
-24 Manual), that every `cis_map` section maps 1:1 to a defined control, and that
+These assert the base catalogue covers the 7.0 document and the 7.4 edition
+matches its own document (additions, drops, renumbers, type/level changes), that
+every `cis_map` section maps 1:1 to a defined control in both editions, and that
 each control is collected in its correct VDOM scope.

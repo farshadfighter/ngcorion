@@ -3,9 +3,9 @@ FortiGate CIS Benchmark Mapping
 
 Authoritative mapping of the official CIS FortiGate Benchmark checklist sections
 to the internal control IDs that back them (see rules.py). The "type" field is
-the benchmark's own classification (Automated / Manual). Manual recommendations
-are evidence-only and excluded from the compliance score (see
-FortiGateControl.is_manual).
+the benchmark's own classification (Automated / Manual). Manual controls are
+still scored like Automated ones; only NOT_APPLICABLE controls are left out of
+the compliance percentage.
 
 Two documents are mapped: the 7.0.x benchmark (56 sections) and the 7.4.x
 benchmark (64 sections). Sections 3.1 and 3.3 are mapped by neither: they are

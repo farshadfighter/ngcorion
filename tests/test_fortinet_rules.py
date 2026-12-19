@@ -102,7 +102,7 @@ def test_the_74_map_matches_the_74_catalogue():
 
 def test_the_two_documents_are_read_apart():
     """7.4 replaces the 7.0 application-control controls with a web filtering
-    profile at 4.4.1 and the application controls at 4.5, and adds eleven."""
+    profile at 4.4.1 and the application controls at 4.5, and adds or renumbers fourteen."""
     seven_oh = {c.id for c in controls_for_edition(CONTROLS, EDITIONS[0])}
     seven_four = {c.id for c in controls_for_edition(CONTROLS, EDITIONS[1])}
     assert {"FG-APP-001", "FG-APP-002", "FG-APP-003", "FG-APP-004"} <= seven_oh
@@ -219,7 +219,7 @@ def test_no_definitive_check_uses_presence_heuristics():
 
 
 def test_all_controls_evaluate_without_crash():
-    # All 49 evaluate on a bare device (empty outputs) with no exception.
+    # Every control evaluates on a bare device (empty outputs) with no exception.
     outs = {}
     for c in CONTROLS:
         for r in c.rules:
