@@ -40,10 +40,10 @@ def test_the_11_edition_adds_exactly_one_control():
 
 
 def test_the_11_edition_flips_the_designations_the_document_changed():
-    """Read from the 11 document: five controls became manual and two became
-    automated. 1.2.5 and 8.3 changed too, but their audits are certificate
-    validity, which the configuration cannot decide, so this module reports them
-    for manual review in both editions."""
+    """Read from the 11 document: six controls became manual (1.2.1, 1.2.2,
+    1.2.4, 1.2.5, 6.24, 8.3) and two became automated (1.3.7, 3.3). Of the six,
+    1.2.5 and 8.3 are certificate validity, which the configuration cannot
+    decide, so this module reports them for manual review in both editions."""
     for section in ("1.2.1", "1.2.2", "1.2.4", "6.24"):
         assert _rule(_edition("10"), section).manual is False, section
         assert _rule(_edition("11"), section).manual is True, section
@@ -58,7 +58,7 @@ def test_the_11_edition_flips_the_designations_the_document_changed():
 def test_the_11_edition_carries_the_three_level_changes():
     for section, level in (("1.6.3", "L2"), ("7.1", "L2"), ("8.3", "L2")):
         assert _rule(_edition("11"), section).level == level, section
-    assert _rule(_edition("10"), section).level != "L2"
+        assert _rule(_edition("10"), section).level == "L1", section
 
 
 def test_a_10_host_resolves_to_the_10_edition_and_an_11_host_to_the_11_edition():

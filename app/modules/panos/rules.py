@@ -9,11 +9,14 @@ WildFire, 6.x security profiles, 7.x security policy, 8.x decryption.
 The configuration is read as `set ...` lines. A command the firewall rejected is
 reported as not evaluated, never as compliant.
 
-Controls whose audit is a review of something the configuration cannot hold are
+Controls whose audit needs evidence the configuration alone cannot settle are
 reported for manual verification: certificate validity (1.2.5, 1.6.3, 8.3), the
 Active Directory side of the User-ID service account (2.5-2.8), "appropriate for
 your organization" judgments (2.1, 2.3, 2.4, 5.1, 5.2, 5.4, 5.5, 6.2, 6.5, 6.7,
-6.10, 6.12, 6.14, 6.20, 6.25, 7.3, 7.4, 8.2) and the WildFire region (5.7).
+6.10, 6.12, 6.14, 6.20, 6.25, 7.3, 7.4, 8.2), the WildFire region (5.7) and the
+settings this module does not read (1.1.3, 6.8). The 10 document marks some of
+these Automated; `MANUAL_REVIEW` is the exact list this module reports for
+manual review instead.
 
 The 11 edition is the same document with one added control (5.8), a different
 automated/manual designation on eight controls and three profile levels. Those
@@ -32,6 +35,15 @@ from app.modules.netcli import parse as P
 
 BENCHMARK = "CIS Palo Alto Networks Firewall 10 Benchmark"
 JSON_SECTIONS: frozenset = frozenset()
+
+# The controls the 10 document classifies as Automated that this module reports
+# for manual review because the configuration alone does not settle them. Every
+# other control's manual flag follows the document for its edition.
+MANUAL_REVIEW = frozenset({
+    "1.1.3", "1.2.5", "2.1", "2.3", "2.4", "2.6", "2.8",
+    "5.1", "5.2", "5.4", "5.5", "6.5", "6.7", "6.8", "6.10", "6.12", "6.14",
+    "7.3", "8.3",
+})
 
 
 def _rule(rules: List[BenchmarkRule], sec: str, title: str, severity: str,
@@ -593,7 +605,7 @@ def build_rules() -> List[BenchmarkRule]:
     _rule(rules, "1.6.3", "Ensure that the Certificate Securing Remote Access VPNs is Valid",
           "medium", lambda d: True, _show("PANOS_DEVICE"),
           "Apply a valid, CA-signed certificate to the GlobalProtect portal and gateway.",
-          ["PANOS_DEVICE"], level="L2", manual=True)
+          ["PANOS_DEVICE"], manual=True)
     _rule(rules, "1.7.1", "Enabling Post-Quantum (PQ) on IKEv2 VPNs", "medium",
           lambda d: True, _show("PANOS_NETPROFILES"),
           "On every IKEv2 gateway enable Post-Quantum Pre-Shared Key protection.", ["PANOS_NETPROFILES"],
